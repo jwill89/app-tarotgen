@@ -5,7 +5,7 @@ namespace Tarot\Data;
 /**
  * What My Readings narrows a user's readings to (ReadingData::listByUser() and
  * countByUser()). Every field is optional and they combine with AND; an empty
- * filter matches every reading. Values arrive checked and normalised
+ * filter matches every reading. Values arrive checked and normalized
  * (ReadingInput::filter()), so this only carries them.
  */
 final readonly class ReadingFilter
@@ -16,7 +16,7 @@ final readonly class ReadingFilter
      * @param string|null $spread The spread's name as the reading recorded it, ignoring ASCII case.
      *                            "Free Draw" also matches a free draw that was never placed, as the
      *                            reading page names one.
-     * @param string|null $tag    One tag, normalised as stored.
+     * @param string|null $tag    One tag, normalized as stored.
      * @param string|null $from   Made at or after this UTC time (RFC 3339, as Clock writes it).
      * @param string|null $until  Made before this UTC time.
      * @param bool|null   $daily  true: only daily cards; false: none; null: either.

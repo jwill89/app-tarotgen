@@ -3,7 +3,7 @@
 namespace Tarot\Service;
 
 /**
- * Password strength rules. Following modern (NIST 800-63B) guidance we favour
+ * Password strength rules. Following modern (NIST 800-63B) guidance we favor
  * length over arbitrary composition rules: a long passphrase is encouraged and
  * accepted, while a short "complex" password is not. We only reject passwords
  * that are too short, absurdly long (to bound hashing cost / abuse), or on a

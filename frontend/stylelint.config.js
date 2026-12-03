@@ -4,12 +4,12 @@
 // at the one line it doesn't fit with the reason beside it.
 import { paletteRules } from '@jwill89/lint-web/stylelint'
 
-// A palette colour is defined once, in tokens.css, and used through
+// A palette color is defined once, in tokens.css, and used through
 // var(--myst-*) (a tint is color-mix(in srgb, var(--myst-*) N%, transparent)).
 // Neutral white and black at some alpha — hairlines, hovers, scrims — are not
-// palette colours and may be written inline.
+// palette colors and may be written inline.
 const PALETTE_MESSAGE =
-  'Use a tokens.css colour (var(--myst-*), color-mix() for a tint); only neutral white/black may be written inline'
+  'Use a tokens.css color (var(--myst-*), color-mix() for a tint); only neutral white/black may be written inline'
 
 export default {
   extends: ['@jwill89/lint-web/stylelint'],

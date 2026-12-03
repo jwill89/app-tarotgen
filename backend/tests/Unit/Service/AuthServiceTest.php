@@ -143,7 +143,7 @@ final class AuthServiceTest extends TestCase
         $this->assertArrayHasKey('user', $result);
         $this->assertFalse($result['user']->is_active);
         $this->assertFalse($result['user']->is_admin);
-        // Email is normalised to lowercase.
+        // Email is normalized to lowercase.
         $this->assertSame('person@example.com', $result['user']->email);
         $this->assertArrayHasKey('activation_link', $result);
         $this->assertStringContainsString('/activate?token=', $result['activation_link']);

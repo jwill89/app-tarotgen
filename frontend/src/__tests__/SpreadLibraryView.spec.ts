@@ -12,7 +12,7 @@ import {
   click,
   dialog,
   toasts,
-  labelled,
+  labeled,
   typeInto,
   apiCalls,
 } from './helpers/page'
@@ -152,7 +152,7 @@ describe('SpreadLibraryView', () => {
   it('searches names and descriptions, within the category chosen', async () => {
     stubApi(loads())
     await open()
-    const search = labelled('Search spreads')
+    const search = labeled('Search spreads')
 
     await typeInto(search, 'HEARTS')
     expect(listed()).toEqual(['Two Hearts'])
@@ -170,7 +170,7 @@ describe('SpreadLibraryView', () => {
     await open()
 
     await chooseTab('General')
-    await typeInto(labelled('Search spreads'), 'zodiac')
+    await typeInto(labeled('Search spreads'), 'zodiac')
     expect(document.body.querySelector('.library-empty')?.textContent).toContain(
       'No spreads match “zodiac” in General.',
     )

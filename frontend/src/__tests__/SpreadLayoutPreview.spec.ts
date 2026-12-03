@@ -29,11 +29,11 @@ describe('SpreadLayoutPreview', () => {
     expect(wrapper.attributes('aria-hidden')).toBeUndefined()
   })
 
-  it('zooms a small spread to fill the canvas, centred', async () => {
+  it('zooms a small spread to fill the canvas, centered', async () => {
     const wrapper = await mountPreview([at(1, 40, 50), at(2, 60, 50)])
 
     const [left, right] = wrapper.findAll<HTMLElement>('.spread-card').map((c) => c.element.style)
-    // Centred on the middle, and wider than an unzoomed card (11%).
+    // Centered on the middle, and wider than an unzoomed card (11%).
     expect(parseFloat(left!.left) + parseFloat(right!.left)).toBeCloseTo(100)
     expect(parseFloat(left!.width)).toBeGreaterThan(11)
     expect(left!.getPropertyValue('--rotation')).toBe('0deg')

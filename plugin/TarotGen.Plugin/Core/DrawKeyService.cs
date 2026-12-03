@@ -68,7 +68,7 @@ public sealed class DrawKeyService : IDisposable
                 cts.Token).ConfigureAwait(false);
             if (returned is null)
             {
-                this.Status = cts.IsCancellationRequested ? "Cancelled." : "Timed out — try again.";
+                this.Status = cts.IsCancellationRequested ? "Canceled." : "Timed out — try again.";
                 return;
             }
 
@@ -83,7 +83,7 @@ public sealed class DrawKeyService : IDisposable
         catch (Exception ex)
         {
             // A Cancel() surfaces here (the listener was stopped) — report it as such.
-            this.Status = cts.IsCancellationRequested ? "Cancelled." : $"Couldn't get a draw key: {ex.Message}";
+            this.Status = cts.IsCancellationRequested ? "Canceled." : $"Couldn't get a draw key: {ex.Message}";
             if (!cts.IsCancellationRequested)
                 this.warn($"Getting a draw key failed: {ex.Message}");
         }

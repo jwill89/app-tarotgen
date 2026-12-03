@@ -126,8 +126,8 @@ class GoogleAuthController extends AbstractController
         }
 
         if ($code === '') {
-            // User cancelled or Google returned an error.
-            $error = (string) ($params['error'] ?? 'OAuth was cancelled.');
+            // User canceled or Google returned an error.
+            $error = (string) ($params['error'] ?? 'OAuth was canceled.');
             return $this->redirectToFrontend($response, '/login', $error);
         }
 

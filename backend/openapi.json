@@ -6945,13 +6945,13 @@
                     },
                     "x": {
                         "type": "number",
-                        "description": "Card centre, % of the canvas width.",
+                        "description": "Card center, % of the canvas width.",
                         "minimum": 0,
                         "maximum": 100
                     },
                     "y": {
                         "type": "number",
-                        "description": "Card centre, % of the canvas height.",
+                        "description": "Card center, % of the canvas height.",
                         "minimum": 0,
                         "maximum": 100
                     },
@@ -7867,7 +7867,7 @@
                 "type": "string",
                 "description": "What is wrong with a reported card.",
                 "enum": [
-                    "artefact",
+                    "artifact",
                     "cropping",
                     "quality",
                     "wrong_card",
@@ -8188,7 +8188,7 @@
             },
             "FavoriteSpread": {
                 "type": "object",
-                "description": "A favourited spread: which table it lives in, and its id there.",
+                "description": "A favorited spread: which table it lives in, and its id there.",
                 "properties": {
                     "spread_type": {
                         "type": "string",

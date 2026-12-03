@@ -2,7 +2,7 @@
  * The only Bulma helper classes this app actually uses.
  *
  * The full helpers module ships 1,716 classes (about 15 KB gzipped) so that a
- * handful of margins and text colours can be spelled Bulma's way. These rules
+ * handful of margins and text colors can be spelled Bulma's way. These rules
  * are lifted verbatim from bulma.min.css v1.0.4, so the values are identical —
  * this file just stops us paying for the rest.
  *

@@ -10,7 +10,7 @@ use PHPUnit\Framework\TestCase;
 use Tarot\Data\FavoriteDeckData;
 
 /**
- * A user's favourite decks on the production schema in memory: deck ids in the
+ * A user's favorite decks on the production schema in memory: deck ids in the
  * order they were picked, an idempotent add, and removal scoped to one user.
  */
 #[CoversClass(FavoriteDeckData::class)]
@@ -70,7 +70,7 @@ final class FavoriteDeckDataTest extends TestCase
         $this->favorites->add(2, 2);
 
         $this->assertTrue($this->favorites->remove(1, 2));
-        $this->assertTrue($this->favorites->remove(1, 3)); // never a favourite: nothing to do
+        $this->assertTrue($this->favorites->remove(1, 3)); // never a favorite: nothing to do
 
         $this->assertSame([], $this->favorites->listByUser(1));
         $this->assertSame([2], $this->favorites->listByUser(2));

@@ -9,7 +9,7 @@ namespace TarotGen.Plugin.Windows;
 /// new-reading spread preview: rotated card quads/outlines and order badges.</summary>
 internal static class SpreadDraw
 {
-    /// <summary>Draw a card texture as a rotated quad centred at <paramref name="center"/>.</summary>
+    /// <summary>Draw a card texture as a rotated quad centered at <paramref name="center"/>.</summary>
     public static void RotatedImage(ImDrawListPtr dl, ImTextureID tex, Vector2 center, float w, float h, int rotationDeg, bool reversed)
     {
         var at = SpreadGeometry.Corners(center, w, h, rotationDeg);
@@ -37,7 +37,7 @@ internal static class SpreadDraw
         OrderNumber(dl, center, order);
     }
 
-    /// <summary>Just the position number, centred at <paramref name="center"/>.</summary>
+    /// <summary>Just the position number, centered at <paramref name="center"/>.</summary>
     public static void OrderNumber(ImDrawListPtr dl, Vector2 center, int order)
     {
         var text = order.ToString(CultureInfo.InvariantCulture);

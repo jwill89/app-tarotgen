@@ -91,7 +91,7 @@ describe('usePasskeys.registerPasskey', () => {
     })
   })
 
-  it('reports a cancelled prompt', async () => {
+  it('reports a canceled prompt', async () => {
     routes({
       '/api/auth/passkeys/register/options': fakeResponse({
         publicKey: {
@@ -108,7 +108,7 @@ describe('usePasskeys.registerPasskey', () => {
 
     const result = await usePasskeys().registerPasskey('Laptop')
 
-    expect(result).toEqual({ ok: false, error: 'Passkey creation was cancelled or not allowed.' })
+    expect(result).toEqual({ ok: false, error: 'Passkey creation was canceled or not allowed.' })
   })
 })
 
@@ -190,7 +190,7 @@ describe('usePasskeys.registerPasskey failures', () => {
 
     expect(await usePasskeys().registerPasskey('Laptop')).toEqual({
       ok: false,
-      error: 'Passkey creation was cancelled.',
+      error: 'Passkey creation was canceled.',
     })
   })
 
@@ -212,7 +212,7 @@ describe('usePasskeys.registerPasskey failures', () => {
     expect(passkeys.passkeys.value).toEqual([])
   })
 
-  it('reports an authenticator error it does not recognise', async () => {
+  it('reports an authenticator error it does not recognize', async () => {
     routes({ '/api/auth/passkeys/register/options': creationOptions() })
     vi.stubGlobal('navigator', {
       credentials: {
@@ -253,7 +253,7 @@ describe('usePasskeys.loginWithPasskey failures', () => {
 
     expect(await usePasskeys().loginWithPasskey()).toEqual({
       ok: false,
-      error: 'Passkey authentication was cancelled.',
+      error: 'Passkey authentication was canceled.',
     })
   })
 
@@ -265,11 +265,11 @@ describe('usePasskeys.loginWithPasskey failures', () => {
 
     expect(await usePasskeys().loginWithPasskey()).toEqual({
       ok: false,
-      error: 'Passkey authentication was cancelled or not allowed.',
+      error: 'Passkey authentication was canceled or not allowed.',
     })
   })
 
-  it('reports an authenticator error it does not recognise', async () => {
+  it('reports an authenticator error it does not recognize', async () => {
     routes({ '/api/auth/passkeys/login/options': requestOptions() })
     vi.stubGlobal('navigator', { credentials: { get: vi.fn().mockRejectedValue(new Error('?')) } })
 

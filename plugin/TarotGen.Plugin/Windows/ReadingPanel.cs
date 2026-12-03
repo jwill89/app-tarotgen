@@ -388,7 +388,7 @@ public sealed class ReadingPanel
     private void DrawLightbox()
     {
         var vp = ImGui.GetMainViewport();
-        // Re-centred every frame (the popup can't be moved anyway) so it stays on
+        // Re-centered every frame (the popup can't be moved anyway) so it stays on
         // screen as the report form grows and shrinks it.
         ImGui.SetNextWindowPos(vp.WorkPos + (vp.WorkSize / 2f), ImGuiCond.Always, new Vector2(0.5f, 0.5f));
 

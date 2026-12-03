@@ -9,7 +9,7 @@ import {
   hasButton,
   click,
   toasts,
-  labelled,
+  labeled,
   typeInto,
   choose,
   apiCalls,
@@ -31,8 +31,8 @@ const systems = [system(2, 'Thoth', 'Thoth'), system(1, 'Rider-Waite-Smith', 'RW
 const errorBox = () => document.body.querySelector('.notification.is-danger')
 
 async function fillRequired(): Promise<void> {
-  await typeInto(labelled('Deck Name'), '  Wild Unknown  ')
-  await typeInto(labelled('Artist'), ' Kim Krans ')
+  await typeInto(labeled('Deck Name'), '  Wild Unknown  ')
+  await typeInto(labeled('Artist'), ' Kim Krans ')
 }
 
 describe('SubmitDeckView', () => {
@@ -59,14 +59,14 @@ describe('SubmitDeckView', () => {
     stubApi({ 'GET /deck-systems': { body: systems } })
     await mountPage(SubmitDeckView, { path: '/submit-deck' })
 
-    expect(labelled('Deck System').textContent.trim()).toBe('Rider-Waite-Smith — 78 cards')
+    expect(labeled('Deck System').textContent.trim()).toBe('Rider-Waite-Smith — 78 cards')
   })
 
   it('starts on the first system when there is no RWS', async () => {
     stubApi({ 'GET /deck-systems': { body: [system(2, 'Thoth', 'Thoth')] } })
     await mountPage(SubmitDeckView, { path: '/submit-deck' })
 
-    expect(labelled('Deck System').textContent.trim()).toBe('Thoth — 78 cards')
+    expect(labeled('Deck System').textContent.trim()).toBe('Thoth — 78 cards')
   })
 
   it("says so when the deck systems can't be loaded", async () => {
@@ -83,8 +83,8 @@ describe('SubmitDeckView', () => {
     await mountPage(SubmitDeckView, { path: '/submit-deck' })
     api.mockClear()
 
-    await typeInto(labelled('Deck Name'), 'Wild Unknown')
-    await typeInto(labelled('Artist'), '   ')
+    await typeInto(labeled('Deck Name'), 'Wild Unknown')
+    await typeInto(labeled('Artist'), '   ')
     await click(button('Submit Deck'))
 
     expect(errorBox()?.textContent.trim()).toBe('Name and Artist are required.')
@@ -111,9 +111,9 @@ describe('SubmitDeckView', () => {
     await mountPage(SubmitDeckView, { path: '/submit-deck' })
 
     await fillRequired()
-    await choose(labelled('Deck System'), 'Thoth — 78 cards')
-    await typeInto(labelled('Additional Cards (optional)'), '2')
-    await typeInto(labelled('Purchase URL (optional)'), ' https://example.test/wild ')
+    await choose(labeled('Deck System'), 'Thoth — 78 cards')
+    await typeInto(labeled('Additional Cards (optional)'), '2')
+    await typeInto(labeled('Purchase URL (optional)'), ' https://example.test/wild ')
     api.mockClear()
     await click(button('Submit Deck'))
 

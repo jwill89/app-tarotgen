@@ -1,5 +1,5 @@
 /**
- * Shared application constants. Centralised so values used in more than one
+ * Shared application constants. Centralized so values used in more than one
  * place (e.g. storage keys) can't silently drift apart.
  */
 

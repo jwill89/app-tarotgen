@@ -11,7 +11,7 @@ public readonly record struct CardCorners(Vector2 TopLeft, Vector2 TopRight, Vec
 /// </summary>
 public static class SpreadGeometry
 {
-    /// <summary>The corners of a <paramref name="w"/>×<paramref name="h"/> card centred at
+    /// <summary>The corners of a <paramref name="w"/>×<paramref name="h"/> card centered at
     /// <paramref name="center"/>, turned <paramref name="rotationDeg"/> degrees clockwise
     /// (screen y points down).</summary>
     public static CardCorners Corners(Vector2 center, float w, float h, int rotationDeg)
@@ -31,7 +31,7 @@ public static class SpreadGeometry
         ? new CardCorners(new Vector2(1, 1), new Vector2(0, 1), new Vector2(0, 0), new Vector2(1, 0))
         : new CardCorners(new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1));
 
-    /// <summary>Whether a point falls inside a turned card centred at <paramref name="center"/>.</summary>
+    /// <summary>Whether a point falls inside a turned card centered at <paramref name="center"/>.</summary>
     public static bool HitTest(Vector2 point, Vector2 center, float w, float h, int rotationDeg)
     {
         var rad = -rotationDeg * MathF.PI / 180f;

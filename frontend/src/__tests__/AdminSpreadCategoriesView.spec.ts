@@ -9,7 +9,7 @@ import {
   click,
   answerConfirm,
   toasts,
-  labelled,
+  labeled,
   link,
   pageTitle,
   typeInto,
@@ -69,7 +69,7 @@ describe('admin SpreadCategoriesView', () => {
       },
     })
     await mountPage(SpreadCategoriesView, { path: '/admin/spreads/categories' })
-    await typeInto(labelled('Add a category'), 'Shadow work')
+    await typeInto(labeled('Add a category'), 'Shadow work')
     api.mockClear()
 
     await click(button('Add'))

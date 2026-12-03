@@ -24,7 +24,7 @@ const served = Object.keys(openapi.paths).map(
   (path) => new RegExp('^' + path.replace(/\{[^}]+\}/g, '[^/{}]+') + '$'),
 )
 
-/** Every path in a branch of the registry, with sample ids for the parameterised ones. */
+/** Every path in a branch of the registry, with sample ids for the parameterized ones. */
 function paths(node: unknown, name: string): [string, string][] {
   if (typeof node === 'string') {
     return [[name, node]]
@@ -69,7 +69,7 @@ describe('endpoints', () => {
     expect(admin.readings.clean(30)).toBe('/readings/all?older_than_days=30')
   })
 
-  it('puts both halves of a favourite spread in its URL', () => {
+  it('puts both halves of a favorite spread in its URL', () => {
     expect(endpoints.account.favoriteById('personal', 12)).toBe('/account/favorites/personal/12')
   })
 

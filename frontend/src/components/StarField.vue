@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * A fixed, behind-everything field of stars. Each star gets a randomised
+ * A fixed, behind-everything field of stars. Each star gets a randomized
  * position, size, brightness and — crucially — its own animation duration and
  * (negative) delay, so they twinkle independently rather than pulsing in unison.
  * Generated once on mount; sits at z-index:-1 over the page's nebula gradient.
@@ -20,7 +20,7 @@ interface Star {
 const COUNT = 140
 
 // Neutral tints for the charcoal scheme: white, warm pale-gold, cool pale-silver
-// (no blue: it reads as a colour cast against the neutral palette).
+// (no blue: it reads as a color cast against the neutral palette).
 const TINTS = ['#ffffff', '#ffffff', '#ffffff', '#ffe9c7', '#e2e6ef']
 
 const rand = (min: number, max: number) => Math.random() * (max - min) + min

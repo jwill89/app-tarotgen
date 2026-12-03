@@ -51,11 +51,11 @@ const cards = computed<PreviewCard[]>(() => {
     return Math.abs(lx) <= cardW / 2 && Math.abs(ly) <= cardH / 2
   }
 
-  // Candidate number spots as a fraction of the card's half-size: centre
+  // Candidate number spots as a fraction of the card's half-size: center
   // first, then edge midpoints, then corners.
-  const centre: [number, number] = [0, 0]
+  const center: [number, number] = [0, 0]
   const candidates: [number, number][] = [
-    centre,
+    center,
     [0, -0.68],
     [0, 0.68],
     [-0.68, 0],
@@ -68,7 +68,7 @@ const cards = computed<PreviewCard[]>(() => {
 
   return placed.map((c, i) => {
     const onTop = placed.filter((_, j) => j > i)
-    let chosen = centre
+    let chosen = center
     for (const [fx, fy] of candidates) {
       const lx = fx * (cardW / 2)
       const ly = fy * (cardH / 2)

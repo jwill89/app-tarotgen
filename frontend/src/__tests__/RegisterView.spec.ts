@@ -16,17 +16,17 @@ function button(name: string): HTMLButtonElement {
 }
 
 /** The control a `<label>` with this text points at. */
-function labelled(label: string): HTMLElement {
+function labeled(label: string): HTMLElement {
   const el = [...document.body.querySelectorAll('label')].find((l) => text(l) === label)
   const control = el && document.getElementById(el.htmlFor)
   if (!control) {
-    throw new Error(`Nothing is labelled "${label}"`)
+    throw new Error(`Nothing is labeled "${label}"`)
   }
   return control
 }
 
 function field(label: string): HTMLInputElement {
-  const input = labelled(label)
+  const input = labeled(label)
   if (!(input instanceof HTMLInputElement)) {
     throw new Error(`"${label}" is not a text field`)
   }
@@ -145,7 +145,7 @@ describe('RegisterView', () => {
     await mountWithApp(RegisterView, { path: '/register' })
     expect(field('Password').type).toBe('password')
 
-    await click(labelled('Show password'))
+    await click(labeled('Show password'))
 
     expect(field('Password').type).toBe('text')
     expect(field('Confirm Password').type).toBe('text')

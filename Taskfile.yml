@@ -127,7 +127,7 @@ tasks:
         vars: { DIR: frontend }
 
   lint:
-    desc: Lint, format-check, type-check, and statically analyse everything, the shared docs checks included
+    desc: Lint, format-check, type-check, and statically analyze everything, the shared docs checks included
     cmds:
       - task: lint:frontend
       - task: lint:backend

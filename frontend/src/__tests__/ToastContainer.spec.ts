@@ -21,7 +21,7 @@ describe('ToastContainer', () => {
     await cleanup()
   })
 
-  it('shows each queued message, in order, in a labelled notifications region', async () => {
+  it('shows each queued message, in order, in a labeled notifications region', async () => {
     await mountWithApp(ToastContainer)
 
     toasts.success('Reading saved.')

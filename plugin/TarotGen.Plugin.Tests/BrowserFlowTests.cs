@@ -46,7 +46,7 @@ public class LoopbackCodeFlowTests
 
         var answered = await browser.ComeBack("one-time-code", state: "someone-elses-state");
 
-        Assert.Contains("cancelled", answered, StringComparison.Ordinal);
+        Assert.Contains("canceled", answered, StringComparison.Ordinal);
         await Assert.ThrowsAsync<InvalidOperationException>(() => flow);
     }
 
@@ -138,7 +138,7 @@ public class LinkServiceTests
         link.Cancel();
         await Wait.Until(() => !link.IsBusy, "the link stopped");
 
-        Assert.Equal("Link cancelled.", link.Status);
+        Assert.Equal("Link canceled.", link.Status);
         Assert.Empty(warnings);
     }
 

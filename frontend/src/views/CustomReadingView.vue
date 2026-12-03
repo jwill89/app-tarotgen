@@ -79,7 +79,7 @@ onMounted(() => {
   void fetchFavoriteDecks()
 })
 
-// Spreads offered as base templates, alphabetised.
+// Spreads offered as base templates, alphabetized.
 const sortedSpreads = computed(() =>
   [...spreads.value].sort((a, b) => a.name.localeCompare(b.name)),
 )

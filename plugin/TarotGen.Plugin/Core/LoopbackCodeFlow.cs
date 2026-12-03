@@ -75,7 +75,7 @@ internal static class LoopbackCodeFlow
 
         if (query["state"] != state || string.IsNullOrEmpty(code))
         {
-            RespondHtml(context, "TarotGen: cancelled. You can close this tab.");
+            RespondHtml(context, "TarotGen: canceled. You can close this tab.");
             throw new InvalidOperationException("The browser didn't send this request's code back.");
         }
 

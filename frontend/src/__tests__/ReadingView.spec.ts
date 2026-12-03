@@ -465,7 +465,7 @@ describe('ReadingView', () => {
       expect(lightbox()?.textContent).toContain('The Moon')
     })
 
-    // The highlight is the link between a card and its row, so the class is the behaviour.
+    // The highlight is the link between a card and its row, so the class is the behavior.
     it('highlights the row of the card under the pointer or focus, and the card of the row', async () => {
       loads(reading({ reading_info: spreadInfo }))
       const { wrapper } = await openReading()
@@ -509,7 +509,7 @@ describe('ReadingView', () => {
       expect(wrapper.get('.spread-details .content strong').text()).toBe('classic')
     })
 
-    it('summarises the reading by its spread among the recent ones', async () => {
+    it('summarizes the reading by its spread among the recent ones', async () => {
       loads(reading({ reading_info: spreadInfo }))
       await openReading()
 
@@ -520,7 +520,7 @@ describe('ReadingView', () => {
       signIn(testUser())
       const fourCards: ReadingInfo = {
         ...spreadInfo,
-        draw: [...spreadInfo.draw, { card_id: 20, reversed: false, card_name: 'Judgement' }],
+        draw: [...spreadInfo.draw, { card_id: 20, reversed: false, card_name: 'Judgment' }],
       }
       loads(reading({ reading_info: fourCards, is_owner: true, can_draw_more: true }))
       const { wrapper, router } = await openReading()

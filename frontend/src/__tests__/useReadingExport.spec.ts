@@ -262,9 +262,9 @@ describe('useReadingExport', () => {
     it('lays the cards out four to a row, in draw order', async () => {
       await useReadingExport().exportReading(baseOptions({ cards: fiveCards }))
 
-      const centres = ops2('translate').map((o) => o.args.map(Number))
-      const xs = centres.map(([x]) => x)
-      const ys = centres.map(([, y]) => y)
+      const centers = ops2('translate').map((o) => o.args.map(Number))
+      const xs = centers.map(([x]) => x)
+      const ys = centers.map(([, y]) => y)
       expect(xs.slice(0, 4)).toEqual([...xs.slice(0, 4)].sort((a, b) => a! - b!))
       expect(new Set(ys.slice(0, 4)).size).toBe(1)
       // The fifth starts a second row under the first.

@@ -15,7 +15,7 @@ import {
   tableRows,
   column,
   header,
-  labelled,
+  labeled,
   link,
   pageTitle,
   typeInto,
@@ -71,7 +71,7 @@ describe('admin SpreadsView', () => {
     it('filters by name, category or ID as the admin types', async () => {
       stubApi(loads())
       await mountPage(SpreadsView, { path: '/admin/spreads' })
-      const search = labelled('Search spreads by name, category or ID...')
+      const search = labeled('Search spreads by name, category or ID...')
 
       await typeInto(search, 'celtic')
       expect(column(1)).toEqual(['Celtic Cross'])

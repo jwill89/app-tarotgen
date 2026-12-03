@@ -8,6 +8,18 @@ Releases before 5.0.0 were reconstructed from the Git history; their dates are t
 
 ## [Unreleased]
 
+## [6.1.0] - 2026-12-03
+
+### Changed
+
+- Adopted the shared American English standard: the app's text now reads color, canceled, center, artifact and favorite.
+- The card report reason `artefact` is now `artifact`, in the `reason` of `POST /card-reports` and in the admin card reports' submissions, earlier reports included. `POST /card-reports` still accepts `artefact` and stores it as `artifact`, so plugin builds already installed keep working.
+- FFXIV plugin 0.10.0 reads in American English too, such as "Canceled" and "Scan artifact", and reports a scan problem as `artifact`.
+
+### Fixed
+
+- In a reading drawn without a spread, each card fills its frame, so the rounded corners clip the scan's background. A scan whose shape was a little off the deck's card shape stopped short of the frame, leaving its square corners showing.
+
 ## [6.0.0] - 2026-11-16
 
 ### Changed
@@ -21,9 +33,9 @@ Releases before 5.0.0 were reconstructed from the Git history; their dates are t
 - Starting Google sign-in when it isn't set up returns to the sign-in page with a message, rather than to a bare error.
 - Deploys need a new setting, the server's data folder, and move the site onto a document root that holds no code. Needs a one-time step at deploy (docs/ops.md, Upgrading to 6.0.0).
 - After a backend deploy, the card scans and the site's other images are copied to the developer's machine as well as the database, fetching only what is new or changed (`-NoDbPull` skips both).
-- All text, links, tags and buttons now stand out from their backgrounds at a 7:1 contrast. Hints and grey text are a little lighter, info and danger buttons are lighter with dark text, coloured status text and tags are paler, and form fields have a clearer edge.
+- All text, links, tags and buttons now stand out from their backgrounds at a 7:1 contrast. Hints and gray text are a little lighter, info and danger buttons are lighter with dark text, colored status text and tags are paler, and form fields have a clearer edge.
 - Keyboard focus shows as a solid gold ring instead of a faint glow.
-- On phones, the current page in the menu is underlined as well as coloured.
+- On phones, the current page in the menu is underlined as well as colored.
 - The API reference at `/api/docs` is now Swagger UI, served from the site itself, where it was Scalar from a CDN.
 - FFXIV plugin 0.9.0 shows the site's error messages in their new form, and still reads older servers' messages. Readings' times show in your own time zone.
 
@@ -76,7 +88,7 @@ Releases before 5.0.0 were reconstructed from the Git history; their dates are t
 
 - Forgot Password answered more slowly for an address with an account, so timing it could tell whether an address had one. It now answers before the email is sent.
 - Text on the gold buttons was too faint to read comfortably; it is dark now, as on the aqua buttons.
-- Grey hint text was too faint on the dark surfaces; it is lighter now, and darker when printed.
+- Gray hint text was too faint on the dark surfaces; it is lighter now, and darker when printed.
 - A screen reader could announce a face-down card's name before it was turned. Face-down cards are announced by their position only, and the lightbox shows a face-down card's back with no Report button.
 
 ## [5.4.0] - 2026-10-30
@@ -133,7 +145,7 @@ Releases before 5.0.0 were reconstructed from the Git history; their dates are t
 
 - Daily card: signed-in readers draw one card a day from the Daily Card page, choosing the deck and reversals each time, and look back over a month calendar of past draws. Each is a real one-card reading, marked "Daily card" in My Readings, and the day stays drawn even if its reading is deleted.
 - Card frequency on your Dashboard: which cards turn up most in your readings, upright and reversed, for one deck or all of them, over the last 30 days, 90 days, year or all time.
-- Print a reading: a Print button and a print layout with every card face up and numbered, a table of positions and cards, and your notes, in ink-friendly colours.
+- Print a reading: a Print button and a print layout with every card face up and numbered, a table of positions and cards, and your notes, in ink-friendly colors.
 - Export your journal from Account Settings, as JSON (every reading with its spread and cards) or CSV (one row per card).
 - Sign out of all other devices from Account Settings.
 - Admin: the dashboard counts open card reports, and Errored Cards has Regenerate & resolve: once a new scan is uploaded, one click rebuilds that card's web images, closes the report, and lists the image URLs to purge from the CDN cache.
@@ -142,15 +154,15 @@ Releases before 5.0.0 were reconstructed from the Git history; their dates are t
 
 ### Added
 
-- Reasons on card reports: reporting a card from the lightbox asks what's wrong (scan artefact, cropped or crooked, poor image quality, wrong card, or something else) and optionally for details. The admin Errored Cards page shows each card's reasons, and a View reports dialog lists every report.
+- Reasons on card reports: reporting a card from the lightbox asks what's wrong (scan artifact, cropped or crooked, poor image quality, wrong card, or something else) and optionally for details. The admin Errored Cards page shows each card's reasons, and a View reports dialog lists every report.
 - Nightly database backups, kept for 14 days, and a retention job that removes guest readings after a year. Readings made while signed in are never touched, as the privacy page states.
 
 ### Changed
 
-- A new look, elevated celestial minimalism: neutral charcoal surfaces with gold and silver line art, and a single aqua accent reserved for the primary action and active or selected states. Text uses solid colours that meet WCAG AA contrast, with no opacity-dimmed text.
+- A new look, elevated celestial minimalism: neutral charcoal surfaces with gold and silver line art, and a single aqua accent reserved for the primary action and active or selected states. Text uses solid colors that meet WCAG AA contrast, with no opacity-dimmed text.
 - All headings use the self-hosted Crucial typeface.
 - A new brand mark, a gold four-pointed star in a ring, replaces the old icon everywhere: favicon, app icons, boot loader and the FFXIV plugin icon.
-- Dialogs, menus, popovers, tooltips, comboboxes, selects, switches, segmented controls, number fields, pagination and toasts were rebuilt for consistent behaviour and keyboard accessibility.
+- Dialogs, menus, popovers, tooltips, comboboxes, selects, switches, segmented controls, number fields, pagination and toasts were rebuilt for consistent behavior and keyboard accessibility.
 - The admin dashboard is a console layout, with a grouped side menu showing live counts and insights up top, instead of the old stat-card grid.
 - My Readings loads a page at a time instead of every reading at once.
 - Every API error is a JSON `{ "error": … }` body, Slim's own 404 and 405 included, and the API reference at `/api/docs` describes every endpoint's response as sent.
@@ -165,13 +177,13 @@ Releases before 5.0.0 were reconstructed from the Git history; their dates are t
 
 ### Fixed
 
-- Leftover old-theme colours in the reading image (PNG) export, the Markdown editor's placeholder and the plugin feature icons now use the new palette.
+- Leftover old-theme colors in the reading image (PNG) export, the Markdown editor's placeholder and the plugin feature icons now use the new palette.
 - Deck and spread search never filtered: typing in either picker showed every entry. It filters now, and Enter picks the first match.
 - Every deck list failed once a deck system still in use was deleted, or a deck's artist or purchase link was cleared.
-- Deleting someone else's personal spread answered "deleted" without removing it, but did remove every user's favourites of it.
+- Deleting someone else's personal spread answered "deleted" without removing it, but did remove every user's favorites of it.
 - Reset on New Draw and Recreate Draw kept the owner options, so a password typed earlier still locked the next reading.
 - Forgot Password reported success when the request had failed.
-- Requests that should be refused now get a reason instead of a server error or a false success: duplicate names (409), unknown ids (404), missing required names (400), and a few cases around passkeys, favourites and deleted accounts.
+- Requests that should be refused now get a reason instead of a server error or a false success: duplicate names (409), unknown ids (404), missing required names (400), and a few cases around passkeys, favorites and deleted accounts.
 - A personal spread saved with malformed or no positions stored a 0-card spread; its card count now always follows its positions.
 - A plugin token showed as "last used" from the moment it was issued.
 - Admin: the special-cards list lost the other decks after a save while filtered, and table sorting didn't work from the keyboard.
@@ -200,7 +212,7 @@ Releases before 5.0.0 were reconstructed from the Git history; their dates are t
 ### Added
 
 - A Final Fantasy XIV Dalamud plugin that draws and views readings in-game: pick a public spread or a free draw, see the spread with positioned and rotated cards, open any reading by its share code, and click a card for a full-size lightbox.
-- Optional account linking for the plugin through a browser sign-in, with no copy-paste, which unlocks locking and finalizing a reading, favourites-sorted pickers and My Readings. The link can be revoked under Connected Apps in Account Settings.
+- Optional account linking for the plugin through a browser sign-in, with no copy-paste, which unlocks locking and finalizing a reading, favorites-sorted pickers and My Readings. The link can be revoked under Connected Apps in Account Settings.
 - A chatless reading share: push a reading to another plugin user, who gets a passive in-game popup. Recipients choose who may send to them (party members, anyone, or nobody) and can block a sender.
 - The plugin is published through a custom Dalamud repository (`https://tarotgen.io/plugin/repo.json`) that testers add in Dalamud's settings, with `deploy.ps1 -Target plugin` to build and publish it.
 - Plugin account linking API: `POST /api/plugin/authorize` and `POST /api/plugin/token`, with linked tokens listed and revoked at `GET` and `DELETE /api/account/tokens`. Read-only account routes accept a session or a plugin token; destructive and profile routes stay session-only.
@@ -305,7 +317,7 @@ Releases before 5.0.0 were reconstructed from the Git history; their dates are t
 
 ### Security
 
-- CSRF defence: state-changing requests are rejected unless their origin matches the site.
+- CSRF defense: state-changing requests are rejected unless their origin matches the site.
 - Hardened session cookies (`HttpOnly`, `SameSite=Lax`, `Secure` in production), `X-Frame-Options` and `X-Content-Type-Options` headers, opt-in credentialed CORS (never `*`), and per-address rate limiting on registration, login and password-reset requests.
 
 ## [2.0.0] - 2026-04-17
@@ -332,7 +344,8 @@ Initial release.
 
 - A server-rendered PHP tarot reading generator with a jQuery front end and a lightbox card viewer.
 
-[Unreleased]: https://github.com/jwill89/app-tarotgen/compare/v6.0.0...HEAD
+[Unreleased]: https://github.com/jwill89/app-tarotgen/compare/v6.1.0...HEAD
+[6.1.0]: https://github.com/jwill89/app-tarotgen/compare/v6.0.0...v6.1.0
 [6.0.0]: https://github.com/jwill89/app-tarotgen/compare/v5.6.0...v6.0.0
 [5.6.0]: https://github.com/jwill89/app-tarotgen/compare/v5.5.1...v5.6.0
 [5.5.1]: https://github.com/jwill89/app-tarotgen/compare/v5.5.0...v5.5.1

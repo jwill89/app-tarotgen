@@ -1799,9 +1799,9 @@ export interface components {
             order: number;
             /** @description The slot's label, e.g. "Past". */
             title: string;
-            /** @description Card centre, % of the canvas width. */
+            /** @description Card center, % of the canvas width. */
             x: number;
-            /** @description Card centre, % of the canvas height. */
+            /** @description Card center, % of the canvas height. */
             y: number;
             /** @description Degrees, 0–359. */
             rotation: number;
@@ -2141,7 +2141,7 @@ export interface components {
          * @description What is wrong with a reported card.
          * @enum {string}
          */
-        CardReportReason: "artefact" | "cropping" | "quality" | "wrong_card" | "other";
+        CardReportReason: "artifact" | "cropping" | "quality" | "wrong_card" | "other";
         /** @description One user's report of a card, with their reason. */
         CardReportSubmission: {
             submission_id: number;
@@ -2235,7 +2235,7 @@ export interface components {
             reversed_meaning: string | null;
             reversed_advice: string | null;
         };
-        /** @description A favourited spread: which table it lives in, and its id there. */
+        /** @description A favorited spread: which table it lives in, and its id there. */
         FavoriteSpread: {
             /**
              * @description `public` for an official spread, `personal` for a custom one.

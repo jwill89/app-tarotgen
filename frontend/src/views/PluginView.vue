@@ -35,7 +35,7 @@ const features = [
   {
     icon: byPrefixAndName.fas['triangle-exclamation'],
     title: 'Report a card scan',
-    body: 'Flag a card image with artefacts from the lightbox so it can be re-scanned.',
+    body: 'Flag a card image with artifacts from the lightbox so it can be re-scanned.',
   },
 ] as const
 

@@ -4,7 +4,7 @@ import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { TooltipProvider } from 'reka-ui'
 import ReadingOwnerOptions from '@/components/ReadingOwnerOptions.vue'
 import { mountWithApp, cleanup, signIn, stubApi, testUser } from './helpers/app'
-import { choose, labelled, optionsOf } from './helpers/page'
+import { choose, labeled, optionsOf } from './helpers/page'
 
 async function mountOptions(notes = false) {
   // The notes editor's toolbar tooltips need the provider App.vue mounts.
@@ -57,7 +57,7 @@ describe('ReadingOwnerOptions', () => {
     it('keeps the reading the usual year unless they choose sooner', async () => {
       const { options } = await mountOptions()
 
-      expect(await optionsOf(labelled('Keep This Reading For'))).toEqual([
+      expect(await optionsOf(labeled('Keep This Reading For'))).toEqual([
         'A year (the usual)',
         '30 days',
         '7 days',
@@ -65,13 +65,13 @@ describe('ReadingOwnerOptions', () => {
       ])
       expect(options.vm.collect()).toEqual({})
 
-      await choose(labelled('Keep This Reading For'), '7 days')
+      await choose(labeled('Keep This Reading For'), '7 days')
       expect(options.vm.collect()).toEqual({ expires_in_days: '7' })
     })
 
     it('forgets the chosen expiry on reset', async () => {
       const { options } = await mountOptions()
-      await choose(labelled('Keep This Reading For'), '1 day')
+      await choose(labeled('Keep This Reading For'), '1 day')
 
       options.vm.reset()
       await flushPromises()

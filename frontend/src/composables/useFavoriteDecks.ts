@@ -12,7 +12,7 @@ export function useFavoriteDecks() {
   const { isLoggedIn } = useUser()
 
   function fetchFavoriteDecks(): Promise<void> {
-    // Favourites are account data: for a signed-out visitor this endpoint can
+    // Favorites are account data: for a signed-out visitor this endpoint can
     // only ever answer 401, and both deck-picker pages call it on mount. Guard
     // here rather than at each call site so every caller is covered (mirrors
     // the isLoggedIn checks in useSpreads).
@@ -28,7 +28,7 @@ export function useFavoriteDecks() {
         favoriteDecks.value = res.data
       } else if (res.status !== 401) {
         // A 401 is an expired session, which the router's revalidation handles.
-        useToasts().error(`Couldn't load your favourite decks. ${res.error}`, { detail: res })
+        useToasts().error(`Couldn't load your favorite decks. ${res.error}`, { detail: res })
       }
     })().finally(() => {
       inFlight = null
@@ -68,7 +68,7 @@ export function useFavoriteDecks() {
     const ok = isFavorite(deckId) ? await removeFavorite(deckId) : await addFavorite(deckId)
     // Callers fire-and-forget (the star just doesn't change), so say it here.
     if (!ok) {
-      useToasts().error("Couldn't update your favourite decks. Please try again.")
+      useToasts().error("Couldn't update your favorite decks. Please try again.")
     }
     return ok
   }

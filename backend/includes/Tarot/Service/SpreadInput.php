@@ -62,7 +62,7 @@ final class SpreadInput
     }
 
     /**
-     * A card's centre on one axis, a percentage of the canvas rounded to two
+     * A card's center on one axis, a percentage of the canvas rounded to two
      * places; 50, the middle, when it is absent.
      *
      * @throws ApiException 422 for anything but a number from 0 to 100.

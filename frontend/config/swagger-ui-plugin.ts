@@ -6,7 +6,7 @@ import type { Plugin } from 'vite'
 /** Where the files are served, beside public/swagger-ui/api-docs.js, which starts them. */
 const BASE = '/swagger-ui/'
 
-/** Swagger UI's browser bundle, its licence notices and its stylesheet. */
+/** Swagger UI's browser bundle, its license notices and its stylesheet. */
 const FILES = ['swagger-ui-bundle.js', 'swagger-ui-bundle.js.LICENSE.txt', 'swagger-ui.css']
 
 const TYPES: Record<string, string> = {

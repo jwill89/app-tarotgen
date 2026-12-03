@@ -4,7 +4,7 @@ import { flushPromises } from '@vue/test-utils'
 import { TooltipProvider } from 'reka-ui'
 import SpreadEditor from '@/components/admin/SpreadEditor.vue'
 import { mountWithApp, cleanup } from './helpers/app'
-import { button as bodyButton, choose, labelled, typeInto, valueOf } from './helpers/page'
+import { button as bodyButton, choose, labeled, typeInto, valueOf } from './helpers/page'
 import type { Spread, SpreadCategory, SpreadPosition } from '@/types'
 
 /** What the editor emits on save, as far as these tests read it. */
@@ -234,7 +234,7 @@ describe('SpreadEditor', () => {
     await click('Place card 1')
     await click('Edit position…')
 
-    const about = labelled('What it asks (optional)')
+    const about = labeled('What it asks (optional)')
     expect(about.getAttribute('maxlength')).toBe('280')
     expect(
       document.getElementById(about.getAttribute('aria-describedby') ?? '')?.textContent,
@@ -260,7 +260,7 @@ describe('SpreadEditor', () => {
     await flushPromises()
     await click('Edit position…')
 
-    const about = labelled('What it asks (optional)')
+    const about = labeled('What it asks (optional)')
     expect(valueOf(about)).toBe('What led here')
     await typeInto(about, '   ')
     bodyButton('Done').click()
@@ -276,7 +276,7 @@ describe('SpreadEditor', () => {
   it('picks the library category when given the categories (admin)', async () => {
     const { editor, click } = await mountEditor(threeCard, undefined, categories)
 
-    const picker = labelled('Category')
+    const picker = labeled('Category')
     expect(picker.textContent.trim()).toBe('Love & relationships')
     await choose(picker, 'General')
     await click('Save Spread')
@@ -289,7 +289,7 @@ describe('SpreadEditor', () => {
     await field('Spread Name').setValue('Fork')
     await click('Place card 1')
 
-    expect(labelled('Category').textContent.trim()).toBe('General')
+    expect(labeled('Category').textContent.trim()).toBe('General')
     await click('Save Spread')
     expect(editor.emitted('save')?.[0]?.[0]).toMatchObject({ name: 'Fork', category_id: 1 })
   })
@@ -300,12 +300,12 @@ describe('SpreadEditor', () => {
     await mountWithApp(TooltipProvider, {
       slots: { default: () => h(SpreadEditor, { spread: null, categories: list.value }) },
     })
-    expect(labelled('Category').textContent.trim()).toBe('Choose a category')
+    expect(labeled('Category').textContent.trim()).toBe('Choose a category')
 
     list.value = categories
     await flushPromises()
 
-    expect(labelled('Category').textContent.trim()).toBe('General')
+    expect(labeled('Category').textContent.trim()).toBe('General')
   })
 
   it('keeps the card count in step when an undo brings cards back', async () => {

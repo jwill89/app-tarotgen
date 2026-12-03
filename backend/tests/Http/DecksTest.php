@@ -15,7 +15,7 @@ use Tarot\Repository\UserRepository;
 use Tarot\Structure\Deck;
 
 /**
- * The public deck catalogue — only usable decks are offered — each deck's card
+ * The public deck catalog — only usable decks are offered — each deck's card
  * list for the custom-reading picker, and deck submissions from signed-in
  * visitors, which wait for review: until approved, only an admin sees one.
  */

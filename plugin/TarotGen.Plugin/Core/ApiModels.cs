@@ -153,7 +153,7 @@ public sealed record CardReportReason(string Key, string Label, string Hint, str
 
     public static readonly IReadOnlyList<CardReportReason> All =
     [
-        new("artefact", "Scan artefact", "Dust, scratches, glare, or smudges on the image.",
+        new("artifact", "Scan artifact", "Dust, scratches, glare, or smudges on the image.",
             "Where is it? e.g. a dust speck near the top-left corner"),
         new("cropping", "Cropped or crooked", "Edges cut off, a tilted scan, or uneven borders.",
             "Which edge? e.g. the bottom border is cut off"),

@@ -125,7 +125,7 @@ The material exists but is scattered: about 8,600 lines across 24 files, includi
      - The old root cron backup is retired. Retention runs alone at 10:30 UTC, only when that day's backup exists.
      - Phinx owns the schema. A baseline compares a live database with the expected schema, and refuses, changing nothing, if they differ.
      - The end-to-end suite grew from 2 tests to 18, with axe on the main pages.
-     - Axe and the owner's review fixed the gold buttons' text, the muted grey, and face-down cards that a screen reader named before they were turned.
+     - Axe and the owner's review fixed the gold buttons' text, the muted gray, and face-down cards that a screen reader named before they were turned.
      - The privacy page now says 28 days of backups.
    - **The compression rule's follow-ups** (decided 2026-11-06; done 2026-11-07, in v2.0.0):
      - All five rolled-out projects took v2.0.0 and deployed, which compressed their backups and snapshots.

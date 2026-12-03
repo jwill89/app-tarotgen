@@ -16,7 +16,7 @@ import {
   testUser,
   problem,
 } from './helpers/app'
-import { choose, labelled, optionsOf, typeInto, valueOf } from './helpers/page'
+import { choose, labeled, optionsOf, typeInto, valueOf } from './helpers/page'
 import type { AccountReading, Deck, ReadingSpread, ReadingTag } from '@/types'
 import { soon } from '../../../shared/test/web/wait.js'
 
@@ -335,8 +335,8 @@ describe('AccountReadingsView', () => {
       const { asked, lastFilters } = serve(() => [named('a', 'Career check')])
       const { router } = await open()
 
-      await typeInto(labelled('Search'), 'car')
-      await typeInto(labelled('Search'), 'career ')
+      await typeInto(labeled('Search'), 'car')
+      await typeInto(labeled('Search'), 'career ')
       expect(asked).toHaveLength(1)
 
       vi.advanceTimersByTime(400)
@@ -351,7 +351,7 @@ describe('AccountReadingsView', () => {
       const { lastFilters } = serve(() => [named('a', 'Thoth reading')])
       const { router } = await open()
 
-      await choose(labelled('Deck'), 'Thoth')
+      await choose(labeled('Deck'), 'Thoth')
 
       expect(router.currentRoute.value.query).toEqual({ deck: '2' })
       expect(lastFilters()).toEqual({ deck_id: '2' })
@@ -361,8 +361,8 @@ describe('AccountReadingsView', () => {
       serve(() => [named('a', 'Reading')])
       await open()
 
-      expect(text(labelled('Spread'))).toBe('All spreads')
-      expect(await optionsOf(labelled('Spread'))).toEqual([
+      expect(text(labeled('Spread'))).toBe('All spreads')
+      expect(await optionsOf(labeled('Spread'))).toEqual([
         'All spreads',
         'Celtic Cross (3)',
         'Free Draw (2)',
@@ -373,13 +373,13 @@ describe('AccountReadingsView', () => {
       const { lastFilters } = serve(() => [named('a', 'Free draw')])
       const { router } = await open()
 
-      await choose(labelled('Spread'), 'Free Draw (2)')
+      await choose(labeled('Spread'), 'Free Draw (2)')
 
       expect(router.currentRoute.value.query).toEqual({ spread: 'Free Draw' })
       expect(lastFilters()).toEqual({ spread: 'Free Draw' })
-      expect(text(labelled('Spread'))).toBe('Free Draw (2)')
+      expect(text(labeled('Spread'))).toBe('Free Draw (2)')
 
-      await choose(labelled('Spread'), 'All spreads')
+      await choose(labeled('Spread'), 'All spreads')
 
       expect(router.currentRoute.value.query).toEqual({})
       expect(lastFilters()).toEqual({})
@@ -391,8 +391,8 @@ describe('AccountReadingsView', () => {
       })
       await open()
 
-      expect(await optionsOf(labelled('Spread'))).toEqual(['All spreads'])
-      await choose(labelled('Deck'), 'Thoth')
+      expect(await optionsOf(labeled('Spread'))).toEqual(['All spreads'])
+      await choose(labeled('Deck'), 'Thoth')
       expect(lastFilters()).toEqual({ deck_id: '2' })
       expect(titles()).toEqual(['Reading'])
     })
@@ -401,7 +401,7 @@ describe('AccountReadingsView', () => {
       const { lastFilters } = serve(() => [named('a', 'Tagged', { tags: ['career'] })])
       const { router } = await open()
 
-      await choose(labelled('Tag'), 'career (2)')
+      await choose(labeled('Tag'), 'career (2)')
 
       expect(router.currentRoute.value.query).toEqual({ tag: 'career' })
       expect(lastFilters()).toEqual({ tag: 'career' })
@@ -425,11 +425,11 @@ describe('AccountReadingsView', () => {
       const { lastFilters } = serve(() => [named('a', 'March')])
       const { router } = await open()
 
-      const from = labelled('From') as HTMLInputElement
+      const from = labeled('From') as HTMLInputElement
       from.value = '2026-03-01'
       from.dispatchEvent(new Event('change'))
       await flushPromises()
-      const to = labelled('To') as HTMLInputElement
+      const to = labeled('To') as HTMLInputElement
       to.value = '2026-03-31'
       to.dispatchEvent(new Event('change'))
       await flushPromises()
@@ -445,14 +445,14 @@ describe('AccountReadingsView', () => {
       const { lastFilters } = serve(() => [named('a', 'Reading')])
       const { router } = await open()
 
-      await choose(labelled('Daily Cards'), 'Left out')
+      await choose(labeled('Daily Cards'), 'Left out')
       expect(lastFilters()).toEqual({ daily: 'exclude' })
 
-      await choose(labelled('Daily Cards'), 'Only daily cards')
+      await choose(labeled('Daily Cards'), 'Only daily cards')
       expect(router.currentRoute.value.query).toEqual({ daily: 'only' })
       expect(lastFilters()).toEqual({ daily: 'only' })
 
-      await choose(labelled('Daily Cards'), 'Included')
+      await choose(labeled('Daily Cards'), 'Included')
       expect(router.currentRoute.value.query).toEqual({})
     })
 
@@ -475,12 +475,12 @@ describe('AccountReadingsView', () => {
           tz: 'UTC',
         },
       ])
-      expect(valueOf(labelled('Search'))).toBe('moon')
-      expect(text(labelled('Deck'))).toBe('Rider-Waite')
-      expect(text(labelled('Spread'))).toBe('Celtic Cross (3)')
-      expect(text(labelled('Tag'))).toBe('career (2)')
-      expect((labelled('From') as HTMLInputElement).value).toBe('2026-03-01')
-      expect(text(labelled('Daily Cards'))).toBe('Left out')
+      expect(valueOf(labeled('Search'))).toBe('moon')
+      expect(text(labeled('Deck'))).toBe('Rider-Waite')
+      expect(text(labeled('Spread'))).toBe('Celtic Cross (3)')
+      expect(text(labeled('Tag'))).toBe('career (2)')
+      expect((labeled('From') as HTMLInputElement).value).toBe('2026-03-01')
+      expect(text(labeled('Daily Cards'))).toBe('Left out')
     })
 
     it('keeps a tag or spread from the address that no reading uses any more', async () => {
@@ -488,9 +488,9 @@ describe('AccountReadingsView', () => {
       await open('/account/readings?tag=gone&spread=Horseshoe')
 
       expect(lastFilters()).toEqual({ tag: 'gone', spread: 'Horseshoe' })
-      expect(text(labelled('Tag'))).toBe('gone')
-      expect(text(labelled('Spread'))).toBe('Horseshoe')
-      expect(await optionsOf(labelled('Spread'))).toEqual([
+      expect(text(labeled('Tag'))).toBe('gone')
+      expect(text(labeled('Spread'))).toBe('Horseshoe')
+      expect(await optionsOf(labeled('Spread'))).toEqual([
         'All spreads',
         'Celtic Cross (3)',
         'Free Draw (2)',
@@ -502,7 +502,7 @@ describe('AccountReadingsView', () => {
       const { asked } = serve(() => many(30))
       const { router } = await open('/account/readings?page=2')
 
-      await choose(labelled('Deck'), 'Rider-Waite')
+      await choose(labeled('Deck'), 'Rider-Waite')
 
       expect(router.currentRoute.value.query).toEqual({ deck: '1' })
       expect(asked.at(-1)?.offset).toBe('0')
@@ -512,7 +512,7 @@ describe('AccountReadingsView', () => {
       const { lastFilters } = serve(() => [named('a', 'Reading')])
       const { router } = await open('/account/readings?tag=career')
 
-      await choose(labelled('Deck'), 'Thoth')
+      await choose(labeled('Deck'), 'Thoth')
       expect(lastFilters()).toEqual({ tag: 'career', deck_id: '2' })
 
       router.back()
@@ -520,14 +520,14 @@ describe('AccountReadingsView', () => {
       await flushPromises()
 
       expect(lastFilters()).toEqual({ tag: 'career' })
-      expect(text(labelled('Deck'))).toBe('All decks')
+      expect(text(labeled('Deck'))).toBe('All decks')
     })
 
     it('adds a spread to the other filters, and Back takes it off again', async () => {
       const { lastFilters } = serve(() => [named('a', 'Reading')])
       const { router } = await open('/account/readings?deck=2&tag=career')
 
-      await choose(labelled('Spread'), 'Celtic Cross (3)')
+      await choose(labeled('Spread'), 'Celtic Cross (3)')
       expect(router.currentRoute.value.query).toEqual({
         deck: '2',
         tag: 'career',
@@ -542,7 +542,7 @@ describe('AccountReadingsView', () => {
       await flushPromises()
 
       expect(lastFilters()).toEqual({ deck_id: '2', tag: 'career' })
-      expect(text(labelled('Spread'))).toBe('All spreads')
+      expect(text(labeled('Spread'))).toBe('All spreads')
     })
 
     it('clears every filter at once', async () => {
@@ -555,8 +555,8 @@ describe('AccountReadingsView', () => {
 
       expect(router.currentRoute.value.query).toEqual({})
       expect(lastFilters()).toEqual({})
-      expect(valueOf(labelled('Search'))).toBe('')
-      expect(text(labelled('Spread'))).toBe('All spreads')
+      expect(valueOf(labeled('Search'))).toBe('')
+      expect(text(labeled('Spread'))).toBe('All spreads')
       expect(
         [...document.body.querySelectorAll('button')].some((b) => text(b) === 'Clear filters'),
       ).toBe(false)
@@ -586,9 +586,9 @@ describe('AccountReadingsView', () => {
       await click(button('Edit', row('Morning reflection')))
 
       expect(editDialog()).not.toBeNull()
-      expect(valueOf(labelled('Reading Title'))).toBe('Morning reflection')
-      expect(valueOf(labelled('Question'))).toBe('Should I take the job?')
-      expect(labelled('Hide my display name on this reading').getAttribute('aria-checked')).toBe(
+      expect(valueOf(labeled('Reading Title'))).toBe('Morning reflection')
+      expect(valueOf(labeled('Question'))).toBe('Should I take the job?')
+      expect(labeled('Hide my display name on this reading').getAttribute('aria-checked')).toBe(
         'true',
       )
       expect(editDialog()?.querySelector('[role="textbox"] strong')?.textContent).toBe('Tower')
@@ -605,7 +605,7 @@ describe('AccountReadingsView', () => {
       await open()
 
       await click(button('Edit', row('Morning reflection')))
-      await typeInto(labelled('Reading Title'), '  Evening reflection ')
+      await typeInto(labeled('Reading Title'), '  Evening reflection ')
       await click(button('Private'))
       await click(button('Save'))
 
@@ -671,10 +671,10 @@ describe('AccountReadingsView', () => {
       expect(writes()).toHaveLength(1)
       expect(toastMessages()).toEqual(['Reading deleted.'])
       expect(titles()).toEqual(['Evening reflection'])
-      expect(await optionsOf(labelled('Spread'))).toEqual(['All spreads', 'Celtic Cross (1)'])
+      expect(await optionsOf(labeled('Spread'))).toEqual(['All spreads', 'Celtic Cross (1)'])
     })
 
-    it('keeps the reading when the warning is cancelled', async () => {
+    it('keeps the reading when the warning is canceled', async () => {
       const { writes } = serve(() => [named('a', 'Morning reflection')])
       await open()
 

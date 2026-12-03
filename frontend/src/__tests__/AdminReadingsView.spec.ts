@@ -19,7 +19,7 @@ import {
   tableRows,
   column,
   header,
-  labelled,
+  labeled,
   typeInto,
   choose,
   apiCalls,
@@ -160,7 +160,7 @@ describe('admin ReadingsView', () => {
     it('filters by reading ID, deck, spread or user', async () => {
       stubApi(list(readings))
       await mountPage(ReadingsView, { path: '/admin/readings' })
-      const search = labelled('Search by reading ID, deck, spread, or user...')
+      const search = labeled('Search by reading ID, deck, spread, or user...')
 
       await typeInto(search, 'ccc')
       expect(column(1)).toEqual(['ccc333'])
@@ -263,7 +263,7 @@ describe('admin ReadingsView', () => {
       await mountPage(ReadingsView, { path: '/admin/readings' })
       await click(button('Page 3', pager(0)))
 
-      await typeInto(labelled('Search by reading ID, deck, spread, or user...'), 'r00')
+      await typeInto(labeled('Search by reading ID, deck, spread, or user...'), 'r00')
 
       expect(summary()).toBe('Showing 9 of 9 readings (page 1 of 1)')
       expect(column(1)).toEqual(many(9).map((r) => r.reading_id))
@@ -335,7 +335,7 @@ describe('admin ReadingsView', () => {
       expect(dialog('Clean Guest Readings')?.textContent).toContain(
         'do not belong to a registered user',
       )
-      expect(labelled('Older than').textContent.trim()).toBe('30 days')
+      expect(labeled('Older than').textContent.trim()).toBe('30 days')
     })
 
     it('deletes the guest readings older than the chosen period, then reloads the list', async () => {
@@ -345,7 +345,7 @@ describe('admin ReadingsView', () => {
       })
       await mountPage(ReadingsView, { path: '/admin/readings' })
       await click(button('Clean Readings'))
-      await choose(labelled('Older than'), '90 days')
+      await choose(labeled('Older than'), '90 days')
       api.mockClear()
 
       await click(button('Clean'))

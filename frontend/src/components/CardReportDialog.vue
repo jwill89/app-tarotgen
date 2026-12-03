@@ -248,7 +248,7 @@ async function submit(): Promise<void> {
   background: color-mix(in srgb, var(--myst-gold) 7%, transparent);
 }
 
-/* Optically centred on the label's first line. */
+/* Optically centered on the label's first line. */
 .report-reason__dot {
   flex: none;
   display: inline-flex;

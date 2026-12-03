@@ -70,6 +70,13 @@ final class CardReportsTest extends HttpTestCase
         $this->assertSame(1, $this->reports()[0]['report_count']);
     }
 
+    public function testTheOldSpellingOfArtifactIsStoredAsTheNewOne(): void
+    {
+        $this->assertJsonResponse(201, $this->post('/card-reports', ['deck_id' => $this->deckId, 'card_id' => 2, 'reason' => 'artefact']));
+
+        $this->assertSame('artifact', $this->reports()[0]['reason']);
+    }
+
     public function testIncompleteReportsAreRefused(): void
     {
         $missingCard = $this->post('/card-reports', ['deck_id' => $this->deckId]);

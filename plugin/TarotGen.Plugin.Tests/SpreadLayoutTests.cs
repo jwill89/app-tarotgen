@@ -26,7 +26,7 @@ public class SpreadLayoutTests
     {
         var fit = SpreadLayout.ComputeFit(Positions(3));
 
-        // 50 between the outer centres plus a card's width, to 92% of the canvas.
+        // 50 between the outer centers plus a card's width, to 92% of the canvas.
         Assert.Equal(100f / 61f * 0.92f, fit.Scale, 4);
         Assert.Equal((50f, 50f), (fit.Cx, fit.Cy));
         Assert.Equal(11f * fit.Scale, SpreadLayout.CardSizePct(fit).X, 4);
@@ -66,12 +66,12 @@ public class SpreadLayoutTests
 
 public class SpreadGeometryTests
 {
-    private static readonly Vector2 Centre = new(100, 100);
+    private static readonly Vector2 Center = new(100, 100);
 
     [Fact]
     public void AnUprightCardHasSquareCorners()
     {
-        var at = SpreadGeometry.Corners(Centre, 10, 20, 0);
+        var at = SpreadGeometry.Corners(Center, 10, 20, 0);
 
         Assert.Equal(new CardCorners(new(95, 90), new(105, 90), new(105, 110), new(95, 110)), at);
     }
@@ -79,7 +79,7 @@ public class SpreadGeometryTests
     [Fact]
     public void ACardTurnedAQuarterLiesOnItsSideClockwise()
     {
-        var at = SpreadGeometry.Corners(Centre, 10, 20, 90);
+        var at = SpreadGeometry.Corners(Center, 10, 20, 90);
 
         AssertNear(new Vector2(110, 95), at.TopLeft);
         AssertNear(new Vector2(110, 105), at.TopRight);
@@ -90,7 +90,7 @@ public class SpreadGeometryTests
     [Fact]
     public void ACardTurnedHalfWayHasItsTopAtTheBottom()
     {
-        var at = SpreadGeometry.Corners(Centre, 10, 20, 180);
+        var at = SpreadGeometry.Corners(Center, 10, 20, 180);
 
         AssertNear(new Vector2(105, 110), at.TopLeft);
         AssertNear(new Vector2(95, 90), at.BottomRight);
@@ -117,7 +117,7 @@ public class SpreadGeometryTests
     [InlineData(105, 110, 0, true)]
     [InlineData(150, 100, 45, false)]
     public void AClickLandsOnTheCardAsItIsTurned(float x, float y, int rotation, bool hit) =>
-        Assert.Equal(hit, SpreadGeometry.HitTest(new Vector2(x, y), Centre, 10, 20, rotation));
+        Assert.Equal(hit, SpreadGeometry.HitTest(new Vector2(x, y), Center, 10, 20, rotation));
 
     private static void AssertNear(Vector2 expected, Vector2 actual) =>
         Assert.True(Vector2.Distance(expected, actual) < 0.001f, $"expected {expected}, got {actual}");

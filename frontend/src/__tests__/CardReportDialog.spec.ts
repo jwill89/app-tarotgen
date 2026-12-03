@@ -82,7 +82,7 @@ describe('CardReportDialog', () => {
         r.getAttribute('aria-labelledby'),
       ),
     ).toEqual([
-      'card-report-reason-artefact',
+      'card-report-reason-artifact',
       'card-report-reason-cropping',
       'card-report-reason-quality',
       'card-report-reason-wrong_card',
@@ -104,9 +104,9 @@ describe('CardReportDialog', () => {
     await openForm()
 
     expect(sendButton()?.disabled).toBe(true)
-    await choose('Scan artefact')
+    await choose('Scan artifact')
 
-    expect(radio('Scan artefact')?.getAttribute('aria-checked')).toBe('true')
+    expect(radio('Scan artifact')?.getAttribute('aria-checked')).toBe('true')
     expect(sendButton()?.disabled).toBe(false)
   })
 
@@ -149,7 +149,7 @@ describe('CardReportDialog', () => {
     const api = stubApi({ 'POST /card-reports': { status: 201, body: { status: 'reported' } } })
     const form = await openForm()
 
-    await choose('Scan artefact')
+    await choose('Scan artifact')
     await type('  A speck near the top  ')
     await send()
 
@@ -157,7 +157,7 @@ describe('CardReportDialog', () => {
       deck_id: DECK,
       card_id: 17,
       card_name: 'The Star',
-      reason: 'artefact',
+      reason: 'artifact',
       details: 'A speck near the top',
     })
     expect(useToasts().toasts.value.map((t) => [t.type, t.message])).toEqual([
@@ -186,7 +186,7 @@ describe('CardReportDialog', () => {
     })
     const form = await openForm(card(19, 'The Sun'))
 
-    await choose('Scan artefact')
+    await choose('Scan artifact')
     await send()
 
     expect(document.body.querySelector('[role="alert"]')?.textContent).toBe(
@@ -201,9 +201,9 @@ describe('CardReportDialog', () => {
     // A rejected fetch is how the browser reports being offline.
     const api = stubApi({})
     api.mockRejectedValue(new TypeError('Failed to fetch'))
-    await openForm(card(20, 'Judgement'))
+    await openForm(card(20, 'Judgment'))
 
-    await choose('Scan artefact')
+    await choose('Scan artifact')
     await send()
 
     expect(document.body.querySelector('[role="alert"]')?.textContent).toBe(NETWORK_ERROR_MESSAGE)

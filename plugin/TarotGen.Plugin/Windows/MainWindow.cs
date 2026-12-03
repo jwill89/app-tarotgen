@@ -795,7 +795,7 @@ public sealed class MainWindow : Window, IDisposable
     {
         Ui.Section(FontAwesomeIcon.Link, "Links");
 
-        // Two aligned rows: label + a small coloured link button.
+        // Two aligned rows: label + a small colored link button.
         using (var t = ImRaii.Table("##links", 2, ImGuiTableFlags.SizingFixedFit))
         {
             if (t)

@@ -512,7 +512,7 @@ final class ReadingServiceTest extends TestCase
         $this->assertFalse($info['draw'][1]['reversed']);
         $this->assertSame('The Empress', $info['draw'][1]['card_name']);
 
-        // First position keeps its sanitised coordinates/rotation. (x is
+        // First position keeps its sanitized coordinates/rotation. (x is
         // compared loosely: a whole-number float may round-trip through JSON as
         // an int.)
         $this->assertEqualsWithDelta(10.0, $info['spread']['positions'][0]['x'], 0.001);

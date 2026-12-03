@@ -11,7 +11,7 @@ describe('useFavoriteSpreads', () => {
     useToasts().toasts.value = []
   })
 
-  it('loads the favourites and tells public and personal spreads apart', async () => {
+  it('loads the favorites and tells public and personal spreads apart', async () => {
     stubApi({
       'GET /account/favorites': {
         body: [
@@ -50,13 +50,13 @@ describe('useFavoriteSpreads', () => {
     expect(toastMessages()).toEqual([])
   })
 
-  it("says why the favourites couldn't load", async () => {
+  it("says why the favorites couldn't load", async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     stubApi({ 'GET /account/favorites': { status: 500, body: problem('Database is locked.') } })
 
     await useFavoriteSpreads().fetchFavorites()
 
-    expect(toastMessages()).toEqual(["Couldn't load your favourite spreads. Database is locked."])
+    expect(toastMessages()).toEqual(["Couldn't load your favorite spreads. Database is locked."])
   })
 
   it('stars a spread by POSTing its kind and id', async () => {
@@ -95,7 +95,7 @@ describe('useFavoriteSpreads', () => {
     expect(await toggleFavorite('public', 3)).toBe(false)
 
     expect(favorites.value).toEqual([{ spread_type: 'public', spread_id: 3 }])
-    expect(toastMessages()).toEqual(["Couldn't update your favourite spreads. Please try again."])
+    expect(toastMessages()).toEqual(["Couldn't update your favorite spreads. Please try again."])
   })
 
   it('does not add a star the server never saved', async () => {

@@ -69,7 +69,7 @@ final class SpreadsTest extends HttpTestCase
         $this->assertSame('', $missing->getHeaderLine('Cache-Control'));
     }
 
-    public function testAGuestSubmissionJoinsTheQueueButNotTheCatalogue(): void
+    public function testAGuestSubmissionJoinsTheQueueButNotTheCatalog(): void
     {
         $response = $this->post('/spreads', ['name' => ' Crossroads ', 'description' => 'Two paths', 'positions' => [self::POSITION]]);
 

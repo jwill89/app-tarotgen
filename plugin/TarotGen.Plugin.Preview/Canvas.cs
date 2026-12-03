@@ -8,7 +8,7 @@ namespace TarotGen.Plugin.Preview;
 
 /// <summary>
 /// Paints a frame of ImGui's triangles into a picture, in software. There is no graphics
-/// device here and a still does not need one: ImGui hands over coloured, textured triangles,
+/// device here and a still does not need one: ImGui hands over colored, textured triangles,
 /// its own smoothing included, and this fills them.
 /// </summary>
 internal static unsafe class Canvas
@@ -70,7 +70,7 @@ internal static unsafe class Canvas
         {
             for (var x = left; x < right; x++)
             {
-                // A hair off the pixel's centre, so that no sample sits exactly on an edge two
+                // A hair off the pixel's center, so that no sample sits exactly on an edge two
                 // triangles share and is painted by both.
                 var at = new Vector2(x + 0.5013f, y + 0.5007f);
                 if (at.X < clip.X || at.X >= clip.Z || at.Y < clip.Y || at.Y >= clip.W)

@@ -28,7 +28,7 @@ describe('useSpreadLayout', () => {
     expect(cardSize.value).toEqual({ w: CARD_WIDTH_PCT, h: CARD_WIDTH_PCT * CARD_ASPECT })
   })
 
-  it('centres a small spread and zooms it, cards growing with it', () => {
+  it('centers a small spread and zooms it, cards growing with it', () => {
     const { fit, project, cardSize } = useSpreadLayout([pos(1, 20, 30), pos(2, 40, 30)])
     const { scale } = fit.value
 
@@ -42,7 +42,7 @@ describe('useSpreadLayout', () => {
     expect(cardSize.value.w).toBeCloseTo(CARD_WIDTH_PCT * scale)
   })
 
-  it('positions a card by its centre, size and rotation', () => {
+  it('positions a card by its center, size and rotation', () => {
     const { cardStyle, project, cardSize } = useSpreadLayout([pos(1, 30, 50), pos(2, 70, 50, 90)])
     const { x, y } = project({ x: 70, y: 50 })
 

@@ -7,7 +7,7 @@ describe('storage', () => {
     sessionStorage.clear()
   })
 
-  it('round-trips JSON-serialisable values', () => {
+  it('round-trips JSON-serializable values', () => {
     local.set('prefs', { theme: 'dark', count: 3 })
     expect(local.get('prefs', null)).toEqual({ theme: 'dark', count: 3 })
   })

@@ -13,7 +13,7 @@ describe('useFavoriteDecks.toggleFavorite', () => {
     useToasts().toasts.value = []
   })
 
-  it('adds a favourite on success', async () => {
+  it('adds a favorite on success', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(fakeResponse(null, { status: 201 })))
 
     const { favoriteDecks, toggleFavorite } = useFavoriteDecks()
@@ -34,7 +34,7 @@ describe('useFavoriteDecks.toggleFavorite', () => {
 
     expect(await toggleFavorite(3)).toBe(false)
     expect(favoriteDecks.value).toEqual([])
-    expect(useToasts().toasts.value[0]?.message).toMatch(/Couldn't update your favourite decks/)
+    expect(useToasts().toasts.value[0]?.message).toMatch(/Couldn't update your favorite decks/)
   })
 
   it('does not reject on a network error (callers fire and forget)', async () => {
@@ -55,7 +55,7 @@ describe('useFavoriteDecks.fetchFavoriteDecks', () => {
     useToasts().toasts.value = []
   })
 
-  it("doesn't ask for a signed-out visitor's favourites (it could only be refused)", async () => {
+  it("doesn't ask for a signed-out visitor's favorites (it could only be refused)", async () => {
     signIn(null)
     const api = stubApi({})
 
@@ -95,7 +95,7 @@ describe('useFavoriteDecks.fetchFavoriteDecks', () => {
     })
     await fetchFavoriteDecks()
     expect(useToasts().toasts.value.map((t) => t.message)).toEqual([
-      "Couldn't load your favourite decks. Database is locked.",
+      "Couldn't load your favorite decks. Database is locked.",
     ])
   })
 

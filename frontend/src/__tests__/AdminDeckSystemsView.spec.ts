@@ -15,7 +15,7 @@ import {
   tableRows,
   column,
   header,
-  labelled,
+  labeled,
   link,
   pageTitle,
   typeInto,
@@ -60,7 +60,7 @@ describe('admin DeckSystemsView', () => {
     it('filters by name or short name, and says when nothing matches', async () => {
       stubApi(loads())
       await mountPage(DeckSystemsView, { path: '/admin/deck-systems' })
-      const search = labelled('Search by name or short name...')
+      const search = labeled('Search by name or short name...')
 
       await typeInto(search, 'len')
       expect(column(1)).toEqual(['Lenormand'])

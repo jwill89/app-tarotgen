@@ -73,7 +73,7 @@ public sealed class LinkService : IDisposable
                 cts.Token).ConfigureAwait(false);
             if (returned is null)
             {
-                this.Status = cts.IsCancellationRequested ? "Link cancelled." : "Link timed out — try again.";
+                this.Status = cts.IsCancellationRequested ? "Link canceled." : "Link timed out — try again.";
                 return;
             }
 
@@ -88,7 +88,7 @@ public sealed class LinkService : IDisposable
         catch (Exception ex)
         {
             // A Cancel() surfaces here (the listener was stopped) — report it as such.
-            this.Status = cts.IsCancellationRequested ? "Link cancelled." : $"Link failed: {ex.Message}";
+            this.Status = cts.IsCancellationRequested ? "Link canceled." : $"Link failed: {ex.Message}";
             if (!cts.IsCancellationRequested)
                 this.warn($"Account link failed: {ex.Message}");
         }

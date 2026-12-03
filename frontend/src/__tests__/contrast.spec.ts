@@ -3,7 +3,7 @@ import { parse } from 'postcss-scss'
 import { compileAsync } from 'sass-embedded'
 
 /*
- * WCAG 2.2 contrast of every colour pair the app draws, computed from the live
+ * WCAG 2.2 contrast of every color pair the app draws, computed from the live
  * theme: the Bulma build (src/assets/bulma.scss, compiled here as the app compiles
  * it) with tokens.css over it, and tokens.css's print block for paper. Text is
  * held to AAA, 7:1 (4.5:1 when large: 24px, or 18.66px bold); control edges, the
@@ -11,7 +11,7 @@ import { compileAsync } from 'sass-embedded'
  * A pair that can only reach AA is listed in `exceptions` with its line in
  * docs/decisions.md, and is then held to AA.
  *
- * A new colour, surface or component that sets text or an edge adds its pairs
+ * A new color, surface or component that sets text or an edge adds its pairs
  * here. A control that is disabled is left out: WCAG exempts inactive controls.
  */
 
@@ -26,10 +26,10 @@ interface Rule {
   decls: [string, string][]
 }
 
-/** One colour drawn over a stack of backgrounds, under the names of the places it appears. */
+/** One color drawn over a stack of backgrounds, under the names of the places it appears. */
 interface Pair {
   name: string
-  /** The foreground: any CSS colour, tokens included. */
+  /** The foreground: any CSS color, tokens included. */
   fg: string
   /** Where it sits: each a stack of layers, bottom first, the bottom one opaque. */
   on: Record<string, string[]>
@@ -96,14 +96,14 @@ function scoped(sheet: Rule[], vars: Vars, selectors: string[]): Vars {
       throw new Error(`No rule for ${selector}`)
     }
     for (const [prop, value] of found.flatMap((r) => r.decls)) {
-      // The background shorthand resets the colour: what it sets is the background.
+      // The background shorthand resets the color: what it sets is the background.
       out.set(prop === 'background' ? 'background-color' : prop, value)
     }
   }
   return out
 }
 
-// ── Resolving a colour as the browser does ──────────────────────────────────
+// ── Resolving a color as the browser does ──────────────────────────────────
 
 function closing(text: string, open: number): number {
   let depth = 0
@@ -154,7 +154,7 @@ function substitute(expr: string, vars: Vars, depth = 0): string {
   return out
 }
 
-/** Bulma's calc() in a colour only adds and subtracts lengths of one unit. */
+/** Bulma's calc() in a color only adds and subtracts lengths of one unit. */
 function calc(expr: string): string {
   let out = expr
   for (let at = out.indexOf('calc('); at !== -1; at = out.indexOf('calc(')) {
@@ -217,7 +217,7 @@ function mix(body: string, vars: Vars): Rgba {
 
 function color(expr: string, vars: Vars): Rgba {
   const text = calc(substitute(expr, vars)).trim()
-  // `none` is what a `background` shorthand leaves: no colour at all.
+  // `none` is what a `background` shorthand leaves: no color at all.
   if (text === 'transparent' || text === 'none') {
     return [0, 0, 0, 0]
   }
@@ -245,7 +245,7 @@ function color(expr: string, vars: Vars): Rgba {
   if (fn === 'hsl' || fn === 'hsla') {
     return [...fromHsl(parseFloat(x), parseFloat(y), parseFloat(z)), alpha(a)]
   }
-  throw new Error(`Not a colour: ${text}`)
+  throw new Error(`Not a color: ${text}`)
 }
 
 /** The pixel the screen shows: each channel rounded to 8 bits. */
@@ -313,7 +313,7 @@ const graphic = (name: string, fg: string, on: Record<string, string[]>): Pair =
   on,
   level: 'graphic',
 })
-/** A Bulma component, coloured by its own rules: its text on its background over `under`. */
+/** A Bulma component, colored by its own rules: its text on its background over `under`. */
 const bulma = (
   name: string,
   scope: string[],
@@ -347,7 +347,7 @@ const screen: Pair[] = [
   }),
   text('dim text', token('text-dim'), { ...everywhere, 'the lightbox': lightbox }),
   text('placeholder', token('text-dim'), { 'a field': field, panel, surface }),
-  text('grey text (.has-text-grey)', token('text-grey'), everywhere),
+  text('gray text (.has-text-grey)', token('text-gray'), everywhere),
   text('silver text', token('silver'), { page, surface, panel }),
   text('link', token('gold'), everywhere),
   text('hovered link, chip', token('gold-bright'), {
@@ -439,7 +439,7 @@ const screen: Pair[] = [
 const paper = { page, raised }
 
 const print: Pair[] = [
-  ...['text', 'text-strong', 'text-muted', 'text-dim', 'text-grey', 'gold', 'gold-bright'].map(
+  ...['text', 'text-strong', 'text-muted', 'text-dim', 'text-gray', 'gold', 'gold-bright'].map(
     (name) => text(`--myst-${name}`, token(name), paper),
   ),
   ...states.map((s) =>
@@ -447,7 +447,7 @@ const print: Pair[] = [
   ),
 ]
 
-/** Colour tokens drawn only as decoration (washes, hairlines, glows), or as aliases. */
+/** Color tokens drawn only as decoration (washes, hairlines, glows), or as aliases. */
 const unpaired = [
   'scrim',
   'border',
@@ -571,7 +571,7 @@ describe('the recorded exceptions', () => {
 })
 
 describe('the palette', () => {
-  it('has every colour token in a pair, or listed as decoration', () => {
+  it('has every color token in a pair, or listed as decoration', () => {
     const named = new Set(
       [...screen, ...print].flatMap(
         (p) => [p.fg, ...Object.values(p.on).flat()].join(' ').match(/--myst-[a-z0-9-]+/g) ?? [],

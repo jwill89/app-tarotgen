@@ -21,7 +21,7 @@ use Tarot\Utility\Session;
 /**
  * The account itself: renaming it, changing its password (which signs its other
  * sessions out), and deleting it — which takes the user's readings, spreads,
- * favourites and linked plugins with it and signs it out everywhere, but leaves
+ * favorites and linked plugins with it and signs it out everywhere, but leaves
  * everyone else's data alone.
  */
 #[CoversClass(AccountController::class)]

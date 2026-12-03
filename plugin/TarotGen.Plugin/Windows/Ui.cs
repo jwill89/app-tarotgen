@@ -37,7 +37,7 @@ internal static class Ui
     /// <summary>Draws in the icon font, until disposed.</summary>
     public static IDisposable Icons() => IconFont?.Invoke() ?? ImRaii.PushId("icons");
 
-    /// <summary>Render a FontAwesome glyph inline (default text colour).</summary>
+    /// <summary>Render a FontAwesome glyph inline (default text color).</summary>
     public static void Icon(FontAwesomeIcon icon)
     {
         using (Icons())
@@ -115,7 +115,7 @@ internal static class Ui
 
     // ── buttons (three tiers) ──────────────────────────────────────────────────────
 
-    /// <summary>Primary call-to-action — filled brand colour.</summary>
+    /// <summary>Primary call-to-action — filled brand color.</summary>
     public static bool PrimaryButton(string label, Vector2 size = default)
     {
         using (ImRaii.PushColor(ImGuiCol.Button, Primary))
@@ -153,7 +153,7 @@ internal static class Ui
         return clicked;
     }
 
-    /// <summary>A link-coloured button (icon + text) for a coloured accent link.</summary>
+    /// <summary>A link-colored button (icon + text) for a colored accent link.</summary>
     public static bool ColorButton(string label, Vector4 color, Vector4 hover, Vector4 active)
     {
         using (ImRaii.PushStyle(ImGuiStyleVar.FrameBorderSize, 1f))

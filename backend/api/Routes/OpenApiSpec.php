@@ -12,7 +12,7 @@ use Psr\Log\LoggerInterface;
  * Root OpenAPI document metadata: API info, the same-origin server, the session
  * security scheme, and the tag list that groups operations in the reference UI.
  *
- * This carries no runtime behaviour — it exists purely so `composer docs`
+ * This carries no runtime behavior — it exists purely so `composer docs`
  * (swagger-php) can assemble `backend/openapi.json`, which the Swagger UI page at
  * `GET /api/docs` renders. Per-operation attributes live on the controllers; the
  * response/request schemas are the `#[OA\Schema]`-annotated Structure classes.
@@ -84,8 +84,8 @@ use Psr\Log\LoggerInterface;
     properties: [
         new OAS\Property(property: 'order', schema: new OAS\Schema(description: '1-based: the nth card drawn goes here.', type: 'integer')),
         new OAS\Property(property: 'title', schema: new OAS\Schema(description: 'The slot\'s label, e.g. "Past".', type: 'string', maxLength: 100)),
-        new OAS\Property(property: 'x', schema: new OAS\Schema(description: 'Card centre, % of the canvas width.', type: 'number', maximum: 100, minimum: 0)),
-        new OAS\Property(property: 'y', schema: new OAS\Schema(description: 'Card centre, % of the canvas height.', type: 'number', maximum: 100, minimum: 0)),
+        new OAS\Property(property: 'x', schema: new OAS\Schema(description: 'Card center, % of the canvas width.', type: 'number', maximum: 100, minimum: 0)),
+        new OAS\Property(property: 'y', schema: new OAS\Schema(description: 'Card center, % of the canvas height.', type: 'number', maximum: 100, minimum: 0)),
         new OAS\Property(property: 'rotation', schema: new OAS\Schema(description: 'Degrees, 0–359.', type: 'integer', maximum: 359, minimum: 0)),
         new OAS\Property(property: 'description', schema: new OAS\Schema(description: 'What the position asks about, e.g. "What stands in your way" — never what a card means. Trimmed; absent when it has none.', type: 'string', maxLength: 280)),
     ]

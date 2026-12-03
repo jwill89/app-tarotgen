@@ -24,7 +24,7 @@ function field(label: string): HTMLInputElement {
   const el = [...document.body.querySelectorAll('label')].find((l) => text(l) === label)
   const input = el && document.getElementById(el.htmlFor)
   if (!(input instanceof HTMLInputElement)) {
-    throw new Error(`No field labelled "${label}"`)
+    throw new Error(`No field labeled "${label}"`)
   }
   return input
 }

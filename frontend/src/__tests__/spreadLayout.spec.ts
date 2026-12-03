@@ -15,7 +15,7 @@ describe('computeSpreadFit', () => {
     expect(computeSpreadFit([])).toEqual({ scale: 1, cx: 50, cy: 50 })
   })
 
-  it('centres on the bounding box of the positions', () => {
+  it('centers on the bounding box of the positions', () => {
     const fit = computeSpreadFit([pos(20, 20), pos(60, 80)])
     expect(fit.cx).toBe(40)
     expect(fit.cy).toBe(50)

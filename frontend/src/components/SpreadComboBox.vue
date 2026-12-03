@@ -2,11 +2,11 @@
 /**
  * Spread picker built on Reka UI's Combobox. Its API is `options` +
  * `modelValue` (a SpreadOption or null), `update:modelValue`, and a
- * `free-draw` emit. The null "No Spread (Free Draw)" choice is modelled as a
+ * `free-draw` emit. The null "No Spread (Free Draw)" choice is modeled as a
  * sentinel value so it can live in Reka's value-keyed selection, then mapped back
- * to null + the `free-draw` emit. Favourites, then My Spreads, then the public
+ * to null + the `free-draw` emit. Favorites, then My Spreads, then the public
  * spreads under their library categories (in the categories' order), each item
- * with its favourite star.
+ * with its favorite star.
  */
 import { byPrefixAndName } from '@/fontawesome'
 import { ref, computed } from 'vue'
@@ -224,7 +224,7 @@ function onToggleFavorite(option: SpreadOption): void {
                 v-if="isLoggedIn"
                 :text="option.isFavorite ? 'Remove from favorites' : 'Add to favorites'"
               >
-                <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, vuejs-accessibility/interactive-supports-focus -- a focusable control can't sit inside a listbox option, so keyboard users can't favourite from the list -->
+                <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, vuejs-accessibility/interactive-supports-focus -- a focusable control can't sit inside a listbox option, so keyboard users can't favorite from the list -->
                 <span
                   class="myst-combobox__star ml-auto"
                   :class="{ 'is-active': option.isFavorite }"

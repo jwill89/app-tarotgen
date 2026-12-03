@@ -159,7 +159,7 @@ class DeckData extends AbstractData
     }
 
     /**
-     * Delete a deck. Its special cards, card reports and favourites go with it:
+     * Delete a deck. Its special cards, card reports and favorites go with it:
      * every table that references decks does so ON DELETE CASCADE.
      */
     public function delete(int $deck_id): bool

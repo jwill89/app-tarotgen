@@ -16,7 +16,7 @@ import {
   tableRows,
   column,
   header,
-  labelled,
+  labeled,
   typeInto,
   apiCalls,
 } from './helpers/page'
@@ -106,7 +106,7 @@ describe('admin UsersView', () => {
     it('filters by email, name or ID as the admin types', async () => {
       stubApi({ 'GET /admin/users': { body: users } })
       await mountPage(UsersView, { path: '/admin/users' })
-      const search = labelled('Search by email, name, or ID...')
+      const search = labeled('Search by email, name, or ID...')
 
       await typeInto(search, 'BEA@')
       expect(column(2)).toEqual(['Bea'])

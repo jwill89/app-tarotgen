@@ -15,7 +15,7 @@ import {
   toasts,
   row,
   column,
-  labelled,
+  labeled,
   link,
   pageTitle,
   valueOf,
@@ -93,8 +93,8 @@ describe('admin DeckSystemEditorView', () => {
 
       expect(api).not.toHaveBeenCalled()
       expect(pageTitle()).toBe('Add Deck System')
-      expect(valueOf(labelled('Name'))).toBe('')
-      expect(valueOf(labelled('Total Cards'))).toBe('78')
+      expect(valueOf(labeled('Name'))).toBe('')
+      expect(valueOf(labeled('Total Cards'))).toBe('78')
       expect(cardHeadings()).toHaveLength(78)
       expect(button('Create').disabled).toBe(true)
       expect(document.body.textContent).toContain('All cards must have a title before saving.')
@@ -106,11 +106,11 @@ describe('admin DeckSystemEditorView', () => {
       await browse(NEW)
 
       await nameCards(['Rider', 'Clover', 'Ship'])
-      await enterNumber(labelled('Total Cards'), 2)
+      await enterNumber(labeled('Total Cards'), 2)
       expect(cardHeadings()).toEqual(['1 Rider', '2 Clover'])
       expect(button('Create').disabled).toBe(false)
 
-      await enterNumber(labelled('Total Cards'), 3)
+      await enterNumber(labeled('Total Cards'), 3)
       expect(cardHeadings()).toEqual(['1 Rider', '2 Clover', '3 Untitled Card'])
       expect(button('Create').disabled).toBe(true)
     })
@@ -128,8 +128,8 @@ describe('admin DeckSystemEditorView', () => {
       })
       const router = await browse(LIST, NEW)
 
-      await typeInto(labelled('Name'), 'Lenormand Grand')
-      await typeInto(labelled('Short Name'), 'LG')
+      await typeInto(labeled('Name'), 'Lenormand Grand')
+      await typeInto(labeled('Short Name'), 'LG')
       await nameCards(['Rider', 'Clover'])
       api.mockClear()
       await click(button('Create'))
@@ -163,8 +163,8 @@ describe('admin DeckSystemEditorView', () => {
         },
       })
       const router = await browse(NEW)
-      await typeInto(labelled('Name'), 'Lenormand')
-      await typeInto(labelled('Short Name'), 'Len')
+      await typeInto(labeled('Name'), 'Lenormand')
+      await typeInto(labeled('Short Name'), 'Len')
       await nameCards(['Rider'])
       api.mockClear()
 
@@ -185,9 +185,9 @@ describe('admin DeckSystemEditorView', () => {
 
       expect(apiCalls(api)).toEqual([['GET', '/api/admin/deck-systems/3']])
       expect(pageTitle()).toBe('Edit Deck System')
-      expect(valueOf(labelled('Name'))).toBe('Lenormand')
-      expect(valueOf(labelled('Short Name'))).toBe('Len')
-      expect(valueOf(labelled('Total Cards'))).toBe('2')
+      expect(valueOf(labeled('Name'))).toBe('Lenormand')
+      expect(valueOf(labeled('Short Name'))).toBe('Len')
+      expect(valueOf(labeled('Total Cards'))).toBe('2')
       expect(cardHeadings()).toEqual(['1 Rider', '2 Clover'])
       expect(button('Save').disabled).toBe(false)
       expect(link('Back to Deck Systems').getAttribute('href')).toBe(LIST)
@@ -204,7 +204,7 @@ describe('admin DeckSystemEditorView', () => {
       await arrive(router, 'admin-deck-system-edit')
       const entries = window.history.length
 
-      await typeInto(labelled('Name'), 'Petit Lenormand')
+      await typeInto(labeled('Name'), 'Petit Lenormand')
       api.mockClear()
       await click(button('Save'))
       await arrive(router, 'admin-deck-systems')
@@ -291,7 +291,7 @@ describe('admin DeckSystemEditorView', () => {
       )
       expect(cardHeadings()).toEqual(['1 Mars', '2 Venus'])
 
-      await typeInto(labelled('Short Name'), 'Sola')
+      await typeInto(labeled('Short Name'), 'Sola')
       api.mockClear()
       await click(button('Save'))
       await arrive(router, 'admin-deck-system-submissions')
@@ -422,7 +422,7 @@ describe('admin DeckSystemEditorView', () => {
     it('from a deep link, Cancel goes to the list in place of the editor', async () => {
       stubApi({ ...listing, ...editing })
       const router = await browse(EDIT)
-      expect(valueOf(labelled('Name'))).toBe('Lenormand')
+      expect(valueOf(labeled('Name'))).toBe('Lenormand')
       const entries = window.history.length
 
       await click(button('Cancel'))
@@ -455,7 +455,7 @@ describe('admin DeckSystemEditorView', () => {
     it('asks before Cancel throws edits away, and stays on Keep Editing', async () => {
       stubApi({ ...listing, ...editing })
       const router = await browse(LIST, EDIT)
-      await typeInto(labelled('Name'), 'Petit Lenormand')
+      await typeInto(labeled('Name'), 'Petit Lenormand')
 
       await click(button('Cancel'))
       await soon(() => expect(unsavedPrompt()).toBe(true))
@@ -466,13 +466,13 @@ describe('admin DeckSystemEditorView', () => {
       // The address is put back on the editor once the browser has gone forward.
       await soon(() => expect(window.location.pathname).toBe(EDIT))
       expect(router.currentRoute.value.name).toBe('admin-deck-system-edit')
-      expect(valueOf(labelled('Name'))).toBe('Petit Lenormand')
+      expect(valueOf(labeled('Name'))).toBe('Petit Lenormand')
     })
 
     it('leaves, dropping the edits, on Discard Changes', async () => {
       const api = stubApi({ ...listing, ...editing })
       const router = await browse(LIST, EDIT)
-      await typeInto(labelled('Name'), 'Petit Lenormand')
+      await typeInto(labeled('Name'), 'Petit Lenormand')
       api.mockClear()
 
       await click(link('Back to Deck Systems'))
@@ -511,7 +511,7 @@ describe('admin DeckSystemEditorView', () => {
     it('asks about a new system once anything is entered', async () => {
       stubApi(listing)
       const router = await browse(LIST, NEW)
-      await enterNumber(labelled('Total Cards'), 22)
+      await enterNumber(labeled('Total Cards'), 22)
 
       await click(button('Cancel'))
       await soon(() => expect(unsavedPrompt()).toBe(true))
@@ -535,8 +535,8 @@ describe('admin DeckSystemEditorView', () => {
     it('counts an edit put back as it was as no change', async () => {
       stubApi({ ...listing, ...editing })
       const router = await browse(LIST, EDIT)
-      await typeInto(labelled('Name'), 'Petit Lenormand')
-      await typeInto(labelled('Name'), 'Lenormand')
+      await typeInto(labeled('Name'), 'Petit Lenormand')
+      await typeInto(labeled('Name'), 'Lenormand')
 
       await click(button('Cancel'))
       await arrive(router, 'admin-deck-systems')
@@ -549,7 +549,7 @@ describe('admin DeckSystemEditorView', () => {
       const router = await browse(LIST, EDIT)
       expect(reloadIsHeldBack()).toBe(false)
 
-      await typeInto(labelled('Short Name'), 'PL')
+      await typeInto(labeled('Short Name'), 'PL')
       expect(reloadIsHeldBack()).toBe(true)
 
       await click(button('Cancel'))

@@ -95,7 +95,7 @@ describe('DeckCardListEditor', () => {
   it("labels every one of a card's fields", async () => {
     const { wrapper } = await mountEditor([emptyCard(1)])
 
-    const labelled = wrapper
+    const labeled = wrapper
       .findAll('.deck-card-body input, .deck-card-body textarea')
       .map((field) =>
         wrapper
@@ -103,7 +103,7 @@ describe('DeckCardListEditor', () => {
           .text()
           .replace(' *', ''),
       )
-    expect(labelled).toEqual([
+    expect(labeled).toEqual([
       'Card Title',
       'Keywords',
       'Reversed Keywords',

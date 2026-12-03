@@ -8,7 +8,7 @@ import {
   hasButton,
   click,
   toasts,
-  labelled,
+  labeled,
   valueOf,
   typeInto,
   enterNumber,
@@ -57,7 +57,7 @@ describe('SubmitDeckSystemView', () => {
     stubApi({})
     await mountPage(SubmitDeckSystemView, { path: '/submit-deck-system' })
 
-    expect(valueOf(labelled('Total Cards'))).toBe('78')
+    expect(valueOf(labeled('Total Cards'))).toBe('78')
     expect(cardHeadings()).toHaveLength(78)
     expect(cardHeadings()[0]).toBe('1 Untitled Card')
     expect(submitButton().disabled).toBe(true)
@@ -69,10 +69,10 @@ describe('SubmitDeckSystemView', () => {
     await mountPage(SubmitDeckSystemView, { path: '/submit-deck-system' })
 
     await nameCards(['The Fool', 'The Magician', 'The High Priestess'])
-    await enterNumber(labelled('Total Cards'), 2)
+    await enterNumber(labeled('Total Cards'), 2)
     expect(cardHeadings()).toEqual(['1 The Fool', '2 The Magician'])
 
-    await enterNumber(labelled('Total Cards'), 4)
+    await enterNumber(labeled('Total Cards'), 4)
     expect(cardHeadings()).toEqual([
       '1 The Fool',
       '2 The Magician',
@@ -99,7 +99,7 @@ describe('SubmitDeckSystemView', () => {
     await mountPage(SubmitDeckSystemView, { path: '/submit-deck-system' })
     await nameCards(['The Fool'])
 
-    await typeInto(labelled('System Name'), 'Marseille')
+    await typeInto(labeled('System Name'), 'Marseille')
     await click(submitButton())
 
     expect(errorBox()?.textContent.trim()).toBe('Name and Short Name are required.')
@@ -110,8 +110,8 @@ describe('SubmitDeckSystemView', () => {
     const api = stubApi({ 'POST /deck-systems': { status: 201, body: {} } })
     await mountPage(SubmitDeckSystemView, { path: '/submit-deck-system' })
 
-    await typeInto(labelled('System Name'), ' Marseille ')
-    await typeInto(labelled('Short Name'), ' TdM ')
+    await typeInto(labeled('System Name'), ' Marseille ')
+    await typeInto(labeled('Short Name'), ' TdM ')
     await nameCards(['Le Mat', 'Le Bateleur'])
     const [keywords] = [...document.body.querySelectorAll('label')]
       .filter((l) => l.textContent.trim() === 'Keywords')
@@ -149,8 +149,8 @@ describe('SubmitDeckSystemView', () => {
       'POST /deck-systems': { status: 422, body: problem('A system with that name exists.') },
     })
     await mountPage(SubmitDeckSystemView, { path: '/submit-deck-system' })
-    await typeInto(labelled('System Name'), 'Marseille')
-    await typeInto(labelled('Short Name'), 'TdM')
+    await typeInto(labeled('System Name'), 'Marseille')
+    await typeInto(labeled('Short Name'), 'TdM')
     await nameCards(['Le Mat'])
 
     await click(submitButton())

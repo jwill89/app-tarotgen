@@ -45,7 +45,7 @@ verification are listed at the end so nobody re-chases them.
 | 3 | Performance | 5 | 0 | — |
 | 4 | Duplication | 7 | 0 | — |
 | 5 | Standards | 9 | 0 | — (`eslint-plugin-vuejs-accessibility` is tracked in §6.1) |
-| 6 | Tooling | 5 | 0 | Owner: Dependabot secrets (§6.4). Found and open: keyboard favouriting (§6.1) |
+| 6 | Tooling | 5 | 0 | Owner: Dependabot secrets (§6.4). Found and open: keyboard favoriting (§6.1) |
 | 7 | Dependencies | 4 | 0 | — Held: TypeScript 7 (until vue-tsc supports 7.1), PHPStan 2.3.3 (until Rector catches up). Owner's call: `scrollBehavior` → experimental `ScrollRestoration` (§7.3) |
 | 8 | Tests | 7 | 0 | — (and the owner's decisions the tests raised are implemented: "Open from §8") |
 | 9 | Product | 11 | 4 | §9.6–9.7 and the two large ones; 5.1.0–5.4.0 shipped the rest |
@@ -269,7 +269,7 @@ files, and a broken `vue` augmentation blinded typed ESLint too. Both fixed; see
     plain login → session cookie, remember-me → `Max-Age=2592000`, `/me` slides
     it, logout from a remembered session sends exactly one new-ID session cookie
     (PHP drops the old-ID sliding header queued by `start()`), `/me` afterwards
-    401; no PHP warning after the change. Same `Set-Cookie` behaviour as before,
+    401; no PHP warning after the change. Same `Set-Cookie` behavior as before,
     minus the warning. Aside: a remembered password login still sends the
     30-day header twice (`regenerate(persistent)` then `persist()`) — identical
     values, harmless.
@@ -437,7 +437,7 @@ files, and a broken `vue` augmentation blinded typed ESLint too. Both fixed; see
     2025-10-23); no owned reading is older than a year yet. Same 210 under
     cron's bare environment (`env -i` + the cron file's variables), exit 0; the
     count was unchanged afterwards. **Found:** prod's PHP links SQLite 3.45.1,
-    where `PRAGMA optimize=0x10002` analysed 1 table (the bit is 3.46+) vs 20 for
+    where `PRAGMA optimize=0x10002` analyzed 1 table (the bit is 3.46+) vs 20 for
     plain `ANALYZE` — tested on a root-only temp copy of the nightly backup,
     deleted after. The script now runs `PRAGMA analysis_limit=400; ANALYZE`;
     that change needs a backend deploy before the cron line goes in.
@@ -620,7 +620,7 @@ files, and a broken `vue` augmentation blinded typed ESLint too. Both fixed; see
       (`json_extract` for deck and spread, a decks join for the name, `Guest` and
       `Deck #<id>` fallbacks), a page at a time. The controller's load-every-deck
       loop is gone.
-    - *Arrays that were entities:* the passkey list (`Passkey`), favourite spreads
+    - *Arrays that were entities:* the passkey list (`Passkey`), favorite spreads
       (`FavoriteSpread`) and the admin list are now schemas in the spec. Until now
       their endpoints were documented as a bare `object`. The internal lookups
       fetch into small classes with no schema: `PasskeyCredential`,
@@ -657,7 +657,7 @@ files, and a broken `vue` augmentation blinded typed ESLint too. Both fixed; see
     has no search, filter, or paging.
   - **Fix:** paginate like `listAll` (`?limit&offset`, total) and return a light
     summary (deck id, spread name, card count, name, date, flags) for the list.
-    **Plugin compatibility:** `TarotApiClient.GetMyReadingsAsync` deserialises
+    **Plugin compatibility:** `TarotApiClient.GetMyReadingsAsync` deserializes
     `List<Reading>` and reads `ReadingInfo`; keep `reading_info` in the response
     (or bump the plugin) before changing the shape. Pairs with feature §9.1.
   - **Verify:** payload size for a 200-reading account; plugin "My Readings"
@@ -686,7 +686,7 @@ files, and a broken `vue` augmentation blinded typed ESLint too. Both fixed; see
     idempotent). The constraint is now `fk_special_cards_decks … ON DELETE
     CASCADE`. Orphan rollback tested on a copy. With every table that references
     `decks` cascading, `DeckData::delete` is one `DELETE`. New `AdminDecksTest`:
-    deleting a deck takes its special cards, reports and favourites and leaves the
+    deleting a deck takes its special cards, reports and favorites and leaves the
     other deck's. It fails (500) against the old schema. **Order on prod: back
     up, run this migration, then deploy the backend** — the new `delete()` relies
     on the cascade.
@@ -798,11 +798,11 @@ files, and a broken `vue` augmentation blinded typed ESLint too. Both fixed; see
     given the home cards a 24 px bottom margin on the first (on a phone it sat
     *inside* the card, not between the two) and a faint white resting shadow on
     the second; compared side by side on the live page, the owner confirmed
-    both were artefacts, so they are gone with the modules.
+    both were artifacts, so they are gone with the modules.
     One unused helper removed (`has-text-weight-bold`). Left alone, on purpose:
     `grid/columns` (28 KB, 334 of 357 classes unused, but 2.9 KB gz — hand-
     trimming the grid would make the next `is-offset-2` silently do nothing)
-    and the button colour variants (≈1 KB gz, measured in August).
+    and the button color variants (≈1 KB gz, measured in August).
   - **Verified** with the computed-style walk from the August trim: 35 routes,
     signed in and out, about 7,700 elements × 61 properties, before vs after.
     Identical everywhere except the intended changes listed under §4.6 and the
@@ -992,7 +992,7 @@ files, and a broken `vue` augmentation blinded typed ESLint too. Both fixed; see
 
 - [x] **4.6 The gold tint is typed out 39 times.** [medium] [S]
   - **Where:** `rgba(201, 162, 75, α)` at eight alphas (.06 .1 .12 .2 .25 .4 .55
-    .6) across `style.css`, `HomeView.vue` (27 colour literals in its 666-line
+    .6) across `style.css`, `HomeView.vue` (27 color literals in its 666-line
     style block), `App.vue` (10), and six components; aqua `rgba(67, 179, 167, α)`
     likewise. This contradicts the project's own "tokens.css is the palette
     source of truth" rule.
@@ -1005,10 +1005,10 @@ files, and a broken `vue` augmentation blinded typed ESLint too. Both fixed; see
     copies replaced by `color-mix(in srgb, var(--token) N%, transparent)`, alpha
     for alpha, by script: 39 gold, 12 aqua, 5 status tints (info/success/
     warning/danger), 2 surface-3, and `tokens.css`'s own derived tints
-    (`--myst-hair-gold`, the aqua washes) — so each colour is defined once.
-    `color-mix` over `transparent` computes to the same colour; the style walk
+    (`--myst-hair-gold`, the aqua washes) — so each color is defined once.
+    `color-mix` over `transparent` computes to the same color; the style walk
     confirms no element changed. Off-palette leftovers, which **do** change
-    slightly: the lightbox caption/counter/hint greys (`#ddd/#999/#888` → text
+    slightly: the lightbox caption/counter/hint grays (`#ddd/#999/#888` → text
     tokens) and its orange "(Reversed)" (`#f4a261` → `--myst-warning`, what the
     reading page already uses for it); the toggle's bluish border (`#4a4f63` →
     `--myst-border-strong`); pure-white headings (spread details, changelog
@@ -1061,7 +1061,7 @@ files, and a broken `vue` augmentation blinded typed ESLint too. Both fixed; see
     (344 of 347 casts), empty constructor bodies keep their own lines (44
     files), and multi-line *call arguments* take no trailing comma (61 files;
     arrays already did, everywhere). The risky set was left out: it would add
-    `declare(strict_types=1)` to 139 files, a behaviour change, not a format.
+    `declare(strict_types=1)` to 139 files, a behavior change, not a format.
     One pass fixed 26 files — mostly PHP 8.4's `new Foo()->bar()`, `fn(`
     spacing, `0o775` octals, a few trailing commas on parameter lists. Scope is
     every committed PHP file (`api`, `includes`, `scripts`, `tests`, `og.php`,
@@ -1155,14 +1155,14 @@ files, and a broken `vue` augmentation blinded typed ESLint too. Both fixed; see
   `ApiResult` or toast; §4.2 is the natural moment.
   - **DONE 2026-10-28:** `useDecks`, `useSpreads`, `useFavoriteDecks`,
     `useFavoriteSpreads` (and `useAccount.listReadings` — §2.6) now use
-    `apiRequest` and toast what failed; favourites stay quiet on 401 (expired
+    `apiRequest` and toast what failed; favorites stay quiet on 401 (expired
     session, the router handles it). `useDecks` shares one in-flight request
     and retries on the next call. `toggleFavorite` (called fire-and-forget by
     the comboboxes) toasts on failure and can no longer reject. Specs:
     `useDecks.spec.ts` (rewritten), `useFavoriteDecks.spec.ts`. Seen on dev with
     the API stopped: toasts instead of empty pickers. Known rough edge: a
     *total* outage on New Draw stacks four toasts (decks, spreads, two
-    favourites) — accurate but loud; group them if it ever matters.
+    favorites) — accurate but loud; group them if it ever matters.
 
 - [x] **5.8 Native controls render light on the dark theme.** [low] [S] No
   `color-scheme` is declared anywhere (`getComputedStyle(html).colorScheme`
@@ -1172,7 +1172,7 @@ files, and a broken `vue` augmentation blinded typed ESLint too. Both fixed; see
   tasks that never landed.)
   - **DONE 2026-10-28:** `:root` in `tokens.css` declares `color-scheme: dark`
     and `scrollbar-color: var(--myst-border-strong) transparent` (inherited;
-    colour only, so the modal scroll-lock widths are untouched). Computed on dev:
+    color only, so the modal scroll-lock widths are untouched). Computed on dev:
     `colorScheme` = `dark`, scrollbar `rgba(255,255,255,.16) transparent`.
 
 - [x] **5.9 Slim's own errors don't use the `{ error }` shape.** [low] [S]
@@ -1234,7 +1234,7 @@ plugin is never compiled in CI, and no bot watches dependencies.
       found 34 real ones, fixed:
       - **The table hover was broken in all 11 striped, hoverable tables.** Bulma's
         three hover rules out-ranked ours, so the authored white-3% tint never
-        applied and odd and even rows hovered in two different greys (measured:
+        applied and odd and even rows hovered in two different grays (measured:
         surface vs surface-3). Ours now use Bulma's selectors and win by order.
       - `word-break: break-word` (deprecated) became `overflow-wrap: anywhere`.
       - Duplicate `body` and `.box` rules were merged.
@@ -1258,7 +1258,7 @@ plugin is never compiled in CI, and no bot watches dependencies.
         - group captions (`SegmentedControl`, the aspect-ratio pair, the
           position-title inputs) and `MarkdownEditor` (now a named
           `role="textbox"`) use `aria-labelledby`;
-        - captions that labelled nothing became `<span class="label">`.
+        - captions that labeled nothing became `<span class="label">`.
 
         The browser check caught one cross-component bug the linter can't see:
         `/new` and `/custom` already had `<label for>` on the deck combobox, but
@@ -1273,7 +1273,7 @@ plugin is never compiled in CI, and no bot watches dependencies.
       - **Inline exceptions, each with its reason in the template:** autofocus on
         login, forgot-password, reset and unlock; the lightbox's gesture surface
         (the keyboard has +/- and buttons); the detail rows' mouse shortcut.
-  - **Open, found here:** keyboard users can't favourite a deck or spread. The
+  - **Open, found here:** keyboard users can't favorite a deck or spread. The
     star is the only place to do it, and it sits inside a listbox option, which
     can't hold a focusable control. Needs a design decision (a key on the
     highlighted option, or a star button beside the field). Marked inline in
@@ -1282,7 +1282,7 @@ plugin is never compiled in CI, and no bot watches dependencies.
 - [x] **6.2 Backend.** [medium] [S–M]
   - PHPStan extensions via `phpstan/extension-installer`: `phpstan-strict-rules`,
     `phpstan-deprecation-rules` (would have caught §1.2 at analysis time if the
-    Structures were analysed against real rows — at minimum it flags deprecated
+    Structures were analyzed against real rows — at minimum it flags deprecated
     API use), `phpstan-phpunit`.
   - **Rector** (`rector/rector`) with the PHP 8.5 level set + dead-code set,
     `--dry-run` in CI.
@@ -1388,7 +1388,7 @@ plugin is never compiled in CI, and no bot watches dependencies.
       release job now waits for it too.
 
 - [x] **6.5 "Kindred Nights"** was mentioned as a candidate linter; it is not a
-  tool I recognise. If it meant **Knip**, see §6.1. Otherwise, name the tool and
+  tool I recognize. If it meant **Knip**, see §6.1. Otherwise, name the tool and
   evaluate it against the gaps above rather than adding it on principle.
   - **Resolved 2026-10-28:** Kindred Nights is the owner's sibling repo
     (`C:\Web Projects\Kindred Nights`), and its tooling was the reference:
@@ -1472,7 +1472,7 @@ plugin is never compiled in CI, and no bot watches dependencies.
       only" (`x: ['admin-only' => true]` tells the augmenter).
     - `composer-require-checker.json` lists the new symbols.
     - Full chain green: normalize, deps:check, audit, docs, lint, rector:check,
-      312 tests, PHPStan (with `bin/` now analysed, linted and Rector-checked).
+      312 tests, PHPStan (with `bin/` now analyzed, linted and Rector-checked).
 - [x] **7.3 npm:** 20 packages behind. Minors: `vue` 3.5.44, `vue-router` 5.4.0,
   `vite` 8.3.5, `reka-ui` 2.11.0, `@tiptap/*` 3.32.0, `dompurify` 3.4.17,
   `marked` 18.1.2, `eslint` 10.13.0, `vue-tsc` 3.3.13, `@vitejs/plugin-vue`
@@ -1629,7 +1629,7 @@ from §8", implemented).
     in all.
   - **The next targets — DONE 2026-10-28.** Every controller now has HTTP tests
     (about 350 more): account ownership (one user can't read, change, delete,
-    favourite or submit another's readings, spreads or tokens), the reading
+    favorite or submit another's readings, spreads or tokens), the reading
     lifecycle (password-protected readings, draw more, finalize, placement,
     custom readings, rate limits), the plugin's PKCE link (loopback-only
     redirects, verifier, single use, expiry, what the token opens), every admin
@@ -1638,13 +1638,13 @@ from §8", implemented).
     remember-me), Google sign-in/link/unlink (with a stand-in for Google via the
     new `replaceService()`), and passkeys including a **full WebAuthn ceremony**
     (the test acts as the authenticator, through lbuchs' real verification).
-    Controllers are at 90–100% of lines; what's left is unreachable defence.
+    Controllers are at 90–100% of lines; what's left is unreachable defense.
     `assertDocumented()` now runs on every documented 2xx body and understands
     `allOf`; the endpoints whose bodies the spec didn't describe (17 of them, and
     `GET /account/favorite-decks`, documented as `Deck[]` but sending ids) are
     documented, so the frontend types for them come from the spec.
   - **`tests/Unit` is under PHPStan now** (184 findings fixed, no suppressions),
-    so all of `tests/` is analysed at level 8 + strict rules. `phpunit.xml` fails
+    so all of `tests/` is analyzed at level 8 + strict rules. `phpunit.xml` fails
     on PHPUnit's own deprecations, notices and warnings too, so a move to
     PHPUnit 14 (13.4.5 is the newest stable) is a bump and a run.
 - [x] **8.2 Untested Data classes:** `ChangelogData`, `SpecialCardData`,
@@ -1708,18 +1708,18 @@ Each has a test that fails without its fix.
   non-null `Deck` property): `/decks`, `/admin/decks`, everything. The SELECT
   now COALESCEs them.
 - **`DELETE /account/spreads/{someone else's id}` answered 204 and deleted every
-  user's favourites of that spread** (`UserSpreadData::delete()` returned
+  user's favorites of that spread** (`UserSpreadData::delete()` returned
   `execute()`, always true). Now 404, nothing removed.
 - **Pressing Reset on New Draw / Recreate Draw kept the owner options**: a
   password typed earlier still locked the next reading.
 - **The plugin's loopback check** read `http://evil.example\@127.0.0.1/` as
   127.0.0.1 (a browser goes to evil.example). Not exploitable on its own (the
-  SPA checks too, and OriginGuard), but the server check is the real defence;
+  SPA checks too, and OriginGuard), but the server check is the real defense;
   it now matches the SPA's pattern.
 - A deleted account's leftover session could still submit decks and deck
   systems, and its contact messages and spread submissions failed as a 500
   (they now go in as a guest's).
-- 500s where the client should hear why: favouriting an unknown deck,
+- 500s where the client should hear why: favoriting an unknown deck,
   registering a passkey already on file, a duplicate deck or deck-system name.
 - Forgot Password showed the green "sent" notice when the request failed
   (rate limit, offline), and hid the form.
@@ -1823,7 +1823,7 @@ only go up.
     reading page (cards face up and numbered, a table, the notes; light, no
     chrome), and `GET /account/readings/export?format=json|csv` from Account
     Settings (JSON in the `JournalExport` schema; CSV one row per card, UTF-8
-    with a BOM for Excel, formula cells neutralised).
+    with a BOM for Excel, formula cells neutralized).
 - [x] **9.5 Daily card** with a calendar view of past draws. [low] [S–M]
   Needs one draw stored per user per day (a reading flagged as the daily card,
   or a small table) and a calendar page.
@@ -1854,7 +1854,7 @@ only go up.
   text in notes/question) in **My Readings**, which already pages (§2.6). A
   migration, query parameters on `GET /account/readings`, and the UI.
   - **DONE 2026-10-31 (5.2.0):** `question`, `querent` and tags (`reading_tags`,
-    normalised lower-case, 10 × 30 chars) — owner-only everywhere (shared and
+    normalized lower-case, 10 × 30 chars) — owner-only everywhere (shared and
     locked payloads, og.php meta). My Readings filters: `q`, `deck_id`,
     `spread` (the recorded name; "Free Draw" for unplaced), `tag`, `from`/`to`
     (in the reader's zone via `tz`), `daily`; state in the URL. `GET
@@ -1953,7 +1953,7 @@ only go up.
 
 - ~~**Reversal rate setting**~~ (none / light / standard / heavy) — **declined
   2026-10-29, stays an on/off toggle.** Readers consulted said choosing a
-  percentage takes the spirit out of the draw. Reversals are already modelled
+  percentage takes the spirit out of the draw. Reversals are already modeled
   on a reader's physical "cut and turn" (`ReadingService::cutAndTurn()`: random
   packets, each turned with probability `REVERSAL_TURN_PROBABILITY`, so
   reversals come in realistic runs). Don't re-propose a rate control.
@@ -1972,7 +1972,7 @@ except §1.7's first live run. **Remaining, revised 2026-10-28 (end of day):**
    `vue-router/experimental` (owner's call, §7.3).
 3. ~~**Tests**~~ done 2026-10-28 (§8). PHPUnit 13.4.5 is the newest stable.
    The owner's decisions it found are listed under "Open from §8".
-4. **Open from §6.1:** keyboard favouriting (a design call).
+4. **Open from §6.1:** keyboard favoriting (a design call).
 5. **Features:** in §9's order, smallest first.
 
 ---

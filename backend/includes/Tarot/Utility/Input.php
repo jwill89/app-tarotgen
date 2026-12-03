@@ -7,7 +7,7 @@ use Tarot\Exception\ApiException;
 /**
  * Small, stateless helpers for coercing and bounding untrusted request input.
  *
- * Centralises the two idioms that recur across services and controllers — a
+ * Centralizes the two idioms that recur across services and controllers — a
  * boolean from a possibly-stringy flag, and a trimmed text field with a length
  * limit — so they behave identically everywhere and the intent reads at a glance.
  */

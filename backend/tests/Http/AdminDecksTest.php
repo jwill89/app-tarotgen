@@ -21,7 +21,7 @@ use Tarot\Structure\CardReportReason;
 #[CoversClass(AdminDeckController::class)]
 final class AdminDecksTest extends HttpTestCase
 {
-    public function testDeletingADeckTakesItsSpecialCardsReportsAndFavourites(): void
+    public function testDeletingADeckTakesItsSpecialCardsReportsAndFavorites(): void
     {
         $system = $this->service(DeckSystemData::class)->store(['name' => 'Rider-Waite-Smith', 'short_name' => 'RWS']);
         $this->assertNotNull($system);

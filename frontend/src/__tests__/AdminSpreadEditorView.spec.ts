@@ -13,7 +13,7 @@ import {
   toasts,
   row,
   column,
-  labelled,
+  labeled,
   link,
   pageTitle,
   valueOf,
@@ -87,10 +87,10 @@ describe('admin SpreadEditorView', () => {
 
       expect(apiCalls(api)).toEqual([['GET', '/api/admin/spread-categories']])
       expect(pageTitle()).toBe('Add Spread')
-      expect(valueOf(labelled('Spread Name'))).toBe('')
-      expect(labelled('Category').textContent.trim()).toBe('General')
+      expect(valueOf(labeled('Spread Name'))).toBe('')
+      expect(labeled('Category').textContent.trim()).toBe('General')
 
-      await typeInto(labelled('Spread Name'), '  Daily Draw  ')
+      await typeInto(labeled('Spread Name'), '  Daily Draw  ')
       await typeInto(descriptionField(), 'One card for the day.')
       await placeNextCard()
       api.mockClear()
@@ -116,7 +116,7 @@ describe('admin SpreadEditorView', () => {
     it("won't save until every card is placed", async () => {
       const api = stubApi({ 'GET /admin/spread-categories': { body: categories } })
       await mountPage(SpreadEditorView, { path: '/admin/spreads/new' })
-      await typeInto(labelled('Spread Name'), 'Daily Draw')
+      await typeInto(labeled('Spread Name'), 'Daily Draw')
       api.mockClear()
 
       await click(button('Save Spread'))
@@ -141,12 +141,12 @@ describe('admin SpreadEditorView', () => {
         ['GET', '/api/admin/spreads/1'],
       ])
       expect(pageTitle()).toBe('Edit Spread')
-      expect(valueOf(labelled('Spread Name'))).toBe('Three Card')
-      expect(valueOf(labelled('Number of Cards'))).toBe('3')
+      expect(valueOf(labeled('Spread Name'))).toBe('Three Card')
+      expect(valueOf(labeled('Number of Cards'))).toBe('3')
 
-      await typeInto(labelled('Spread Name'), 'Past, Present, Future')
-      expect(labelled('Category').textContent.trim()).toBe('Love & relationships')
-      await choose(labelled('Category'), 'Career')
+      await typeInto(labeled('Spread Name'), 'Past, Present, Future')
+      expect(labeled('Category').textContent.trim()).toBe('Love & relationships')
+      await choose(labeled('Category'), 'Career')
       api.mockClear()
       await click(button('Save Spread'))
 
@@ -257,7 +257,7 @@ describe('admin SpreadEditorView', () => {
       const router = await browse('/admin/spreads')
       await click(button('Edit', row('Three Card')))
       await arrive(router, 'admin-spread-edit')
-      expect(valueOf(labelled('Spread Name'))).toBe('Three Card')
+      expect(valueOf(labeled('Spread Name'))).toBe('Three Card')
       const entries = window.history.length
       api.mockClear()
 
@@ -323,7 +323,7 @@ describe('admin SpreadEditorView', () => {
         'GET /admin/spreads/7': { body: spread(7, 'Horseshoe', [position(1, 'Past')]) },
       })
       const router = await browse('/admin/spreads/7/edit')
-      expect(valueOf(labelled('Spread Name'))).toBe('Horseshoe')
+      expect(valueOf(labeled('Spread Name'))).toBe('Horseshoe')
       const entries = window.history.length
 
       await click(button('Cancel'))

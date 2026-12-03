@@ -63,7 +63,7 @@ function composite($src, int $size, float $inner, string $path): void
         imageline($dst, 0, $y, $size, $y, $c);
     }
 
-    // Scale the mark into the central safe zone and centre it.
+    // Scale the mark into the central safe zone and center it.
     $target = (int) round($size * $inner);
     $offset = (int) round(($size - $target) / 2);
     imagecopyresampled($dst, $src, $offset, $offset, 0, 0, $target, $target, imagesx($src), imagesy($src));

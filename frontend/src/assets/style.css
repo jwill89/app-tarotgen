@@ -211,7 +211,7 @@ body.has-fixed-nav {
        than the viewport it can be scrolled. Using margin:auto on the child to
        center — rather than align-items:center — keeps tall content fully
        reachable (flexbox centering would clip the top and block scrolling).
-       DialogContent is nested INSIDE this element so that centring survives
+       DialogContent is nested INSIDE this element so that centering survives
        while the backdrop stays genuinely "outside" the content, which is what
        Reka reads to dismiss. */
   overflow-y: auto;
@@ -277,7 +277,7 @@ body.has-fixed-nav {
 }
 
 .lightbox-reversed-tag {
-  /* The same colour the reading page gives "(Reversed)". */
+  /* The same color the reading page gives "(Reversed)". */
   color: var(--myst-warning);
   font-style: italic;
   font-weight: normal;
@@ -570,7 +570,11 @@ body.has-fixed-nav {
   user-select: none;
 }
 
-.spread-card img {
+/* A scan fills its slot whatever its own ratio, so the slot's rounded corners
+   clip the scan's square background. Faces sit outside .spread-card in the
+   free-draw grid. */
+.spread-card img,
+.spread-face img {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -964,7 +968,7 @@ html {
   scrollbar-gutter: stable;
 
   /* Neutral graphite glow (no violet), with one faint warm gold pool low on the
-     page so the canvas has depth without a colour cast. */
+     page so the canvas has depth without a color cast. */
   background-image:
     radial-gradient(1200px 620px at 15% -10%, rgb(255 255 255 / 5%), transparent 60%),
     radial-gradient(1000px 700px at 110% 6%, rgb(255 255 255 / 3.5%), transparent 55%),
@@ -1059,13 +1063,13 @@ body {
   border-top: none;
 }
 
-/* Neutralise Bulma's zebra striping — the hairline separators carry the rows. */
+/* Neutralize Bulma's zebra striping — the hairline separators carry the rows. */
 .table.is-striped tbody tr:not(.is-selected):nth-child(even) {
   background-color: transparent;
 }
 
 /* One hover tint for every row. Bulma's three hover rules out-rank a plain
-   `tr:hover` and colour odd and even rows differently, which would bring the zebra
+   `tr:hover` and color odd and even rows differently, which would bring the zebra
    striping back on hover; these are its selectors, so ours win by coming later. */
 .table.is-hoverable tbody tr:not(.is-selected):hover,
 .table.is-hoverable.is-striped tbody tr:not(.is-selected):hover,
@@ -1085,7 +1089,7 @@ body {
 }
 
 /* ── Quiet row-action icon buttons (IconButton.vue) ──────────
-   Calm at rest — a muted glyph, no fill; the intent colour and a soft tint only
+   Calm at rest — a muted glyph, no fill; the intent color and a soft tint only
    emerge on hover/focus, so a row of actions reads as one restrained cluster
    instead of a saturated rainbow. Labels are carried by the wrapping Tooltip. */
 .row-actions {
@@ -1187,7 +1191,7 @@ body {
 
 /* ── Data-table chips + status pills ─────────────────────────
    Neutral chip for system/type labels and a dot+label status pill — instead of
-   stacks of saturated is-*-light tags, so a row reads calm, with colour reserved
+   stacks of saturated is-*-light tags, so a row reads calm, with color reserved
    for the one status that matters. */
 .data-chip {
   display: inline-flex;
@@ -1269,7 +1273,7 @@ body {
 }
 
 /* A link in the callout's sentences: the gold alone sits too close to the text
-   around it (2:1, where WCAG asks 3:1 for a link told apart by colour alone),
+   around it (2:1, where WCAG asks 3:1 for a link told apart by color alone),
    so it is underlined as well. */
 .myst-callout p a {
   text-decoration: underline;
@@ -2209,7 +2213,7 @@ body {
   padding-right: 4.2em;
 }
 
-/* Reka pagination (admin readings, My Readings): page buttons in a centred row,
+/* Reka pagination (admin readings, My Readings): page buttons in a centered row,
    the current page in the aqua pop. */
 .pagination-list-reka {
   display: flex;

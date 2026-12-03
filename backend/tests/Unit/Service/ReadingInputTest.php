@@ -68,7 +68,7 @@ final class ReadingInputTest extends TestCase
     }
 
     #[DataProvider('tagSpellings')]
-    public function testATagIsNormalised(string $raw, string $tag): void
+    public function testATagIsNormalized(string $raw, string $tag): void
     {
         $this->assertSame($tag, ReadingInput::tag($raw));
     }
@@ -179,7 +179,7 @@ final class ReadingInputTest extends TestCase
         $this->assertEquals(new ReadingFilter(), ReadingInput::filter(['q' => ' ', 'deck_id' => '', 'tag' => '#', 'tz' => '']));
     }
 
-    public function testFiltersAreNormalised(): void
+    public function testFiltersAreNormalized(): void
     {
         $filter = ReadingInput::filter([
             'q' => '  ' . str_repeat('x', 100), 'deck_id' => '12', 'spread' => ' Celtic Cross ', 'tag' => ' #Career ', 'daily' => 'exclude',

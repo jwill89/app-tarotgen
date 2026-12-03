@@ -312,9 +312,9 @@ describe('LightboxOverlay', () => {
 
   describe('pointer and touch', () => {
     // jsdom lays nothing out: give the image a size, so a zoomed image has
-    // somewhere to pan to (at 250%, 200x300 leaves 150px either side), centred
+    // somewhere to pan to (at 250%, 200x300 leaves 150px either side), centered
     // at (150, 100), where the zooms below are aimed so they don't shift it.
-    const centre = { clientX: 150, clientY: 100 }
+    const center = { clientX: 150, clientY: 100 }
     function sizeImage(): void {
       const img = image()
       if (!img) {
@@ -354,7 +354,7 @@ describe('LightboxOverlay', () => {
     it('pans a zoomed image by dragging, no further than its edges', async () => {
       await openLightbox(0)
       sizeImage()
-      viewport()?.dispatchEvent(new MouseEvent('dblclick', { ...centre, bubbles: true }))
+      viewport()?.dispatchEvent(new MouseEvent('dblclick', { ...center, bubbles: true }))
       await nextTick()
 
       viewport()?.dispatchEvent(

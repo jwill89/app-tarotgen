@@ -51,7 +51,7 @@ public static class SpreadLayout
         return new Vector2(w, w * CardAspect);
     }
 
-    /// <summary>Project a position to its on-canvas centre (canvas-percent, 0–100).</summary>
+    /// <summary>Project a position to its on-canvas center (canvas-percent, 0–100).</summary>
     public static Vector2 Project(Fit fit, double x, double y)
         => new(50f + ((float)x - fit.Cx) * fit.Scale, 50f + ((float)y - fit.Cy) * fit.Scale);
 }

@@ -19,9 +19,9 @@ describe('renderMarkdown', () => {
     expect(html).toContain('href="https://example.com"')
   })
 
-  // Documents the security contract: admin-authored markdown is sanitised
+  // Documents the security contract: admin-authored markdown is sanitized
   // before it ever reaches the DOM.
-  it('strips script tags (XSS sanitisation)', () => {
+  it('strips script tags (XSS sanitization)', () => {
     const html = renderMarkdown('hello <script>alert(1)</script> world')
     expect(html).not.toContain('<script>')
     expect(html).not.toContain('alert(1)')

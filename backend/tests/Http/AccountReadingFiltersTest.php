@@ -61,7 +61,7 @@ final class AccountReadingFiltersTest extends HttpTestCase
         yield 'spread by name' => ['spread=celtic+cross', ['celtic']];
         yield 'a personal spread by name' => ['spread=My+Own+Spread', ['mine']];
         yield 'free draws' => ['spread=Free+Draw', ['notes', 'free']];
-        yield 'tag, normalised' => ['tag=%23Career', ['free', 'celtic']];
+        yield 'tag, normalized' => ['tag=%23Career', ['free', 'celtic']];
         yield 'from a day' => ['from=2026-03-10', ['notes', 'free']];
         yield 'to a day, included' => ['to=2026-03-05', ['mine', 'celtic']];
         yield 'a range' => ['from=2026-03-02&to=2026-03-10', ['free', 'mine']];

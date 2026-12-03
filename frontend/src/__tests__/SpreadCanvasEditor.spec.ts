@@ -115,7 +115,7 @@ async function placeAll(canvas: Canvas): Promise<void> {
 describe('SpreadCanvasEditor', () => {
   afterEach(cleanup)
 
-  it('holds unplaced cards in a labelled tray and placed ones on the canvas', async () => {
+  it('holds unplaced cards in a labeled tray and placed ones on the canvas', async () => {
     const { wrapper, tray, cards } = await mountCanvas([
       slot('Past', { placed: true, x: 20, y: 30, rotation: 90 }),
       slot('Present'),
@@ -263,7 +263,7 @@ describe('SpreadCanvasEditor', () => {
     expect(canvas.slots.value.map((s) => s.y)).toEqual([20, 60, 40])
   })
 
-  it('centres the whole layout in the panel, keeping the spacing', async () => {
+  it('centers the whole layout in the panel, keeping the spacing', async () => {
     const canvas = await mountCanvas([
       slot('A', { placed: true, x: 10, y: 10 }),
       slot('B', { placed: true, x: 30, y: 20 }),

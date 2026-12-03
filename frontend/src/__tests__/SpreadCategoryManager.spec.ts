@@ -11,7 +11,7 @@ import {
   confirmDialog,
   answerConfirm,
   toasts,
-  labelled,
+  labeled,
   typeInto,
   valueOf,
   apiCalls,
@@ -72,7 +72,7 @@ describe('SpreadCategoryManager', () => {
       'POST /admin/spread-categories': { status: 201, body: category(4, 'Shadow work') },
     })
     const { changed } = await mountManager()
-    const name = labelled('Add a category')
+    const name = labeled('Add a category')
     expect(button('Add').disabled).toBe(true)
 
     await typeInto(name, '  Shadow work ')
@@ -95,11 +95,11 @@ describe('SpreadCategoryManager', () => {
     })
     const { changed } = await mountManager()
 
-    await typeInto(labelled('Add a category'), 'career')
+    await typeInto(labeled('Add a category'), 'career')
     await click(button('Add'))
 
     expect(toasts()).toEqual(['A spread category with that name already exists.'])
-    expect(valueOf(labelled('Add a category'))).toBe('career')
+    expect(valueOf(labeled('Add a category'))).toBe('career')
     expect(changed.value).toBe(0)
   })
 
@@ -110,7 +110,7 @@ describe('SpreadCategoryManager', () => {
     const { changed } = await mountManager()
 
     await click(button('Rename Love & relationships'))
-    const input = labelled('New name for Love & relationships')
+    const input = labeled('New name for Love & relationships')
     expect(document.activeElement).toBe(input)
     expect(valueOf(input)).toBe('Love & relationships')
     await typeInto(input, ' Love ')
@@ -128,10 +128,10 @@ describe('SpreadCategoryManager', () => {
     await click(button('Rename Career'))
     await click(button('Save'))
     await click(button('Rename Career'))
-    await typeInto(labelled('New name for Career'), '  ')
+    await typeInto(labeled('New name for Career'), '  ')
     await click(button('Save'))
     await click(button('Rename Career'))
-    labelled('New name for Career').dispatchEvent(
+    labeled('New name for Career').dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
     )
     await flushPromises()

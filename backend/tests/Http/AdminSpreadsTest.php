@@ -134,7 +134,7 @@ final class AdminSpreadsTest extends HttpTestCase
         $this->assertSame([['spread_id' => $spread->spread_id, 'name' => 'Three Card']], $this->rows('SELECT spread_id, name FROM spreads'));
     }
 
-    public function testDeletingASpreadDropsTheFavouritesThatPointAtIt(): void
+    public function testDeletingASpreadDropsTheFavoritesThatPointAtIt(): void
     {
         $doomed = $this->spread('Three Card', 3);
         $kept = $this->spread('Celtic Cross', 10);

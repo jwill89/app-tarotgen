@@ -8,12 +8,12 @@ use Tarot\Config\Env;
 use Tarot\Database\Connection;
 
 /**
- * Centralised session management. Handles starting, persisting ("remember me"),
+ * Centralized session management. Handles starting, persisting ("remember me"),
  * sliding cookie refresh, and cleanup — all in one place so controllers and
  * middleware don't duplicate session logic.
  *
  * Sessions are stored in the database (DbSessionHandler), not on the host's
- * filesystem, so an external GC cron / neighbouring vhost can't prune active
+ * filesystem, so an external GC cron / neighboring vhost can't prune active
  * sessions after ~24 minutes. We control expiry and garbage collection here.
  */
 final class Session
@@ -90,7 +90,7 @@ final class Session
         // Re-enable PHP's probabilistic GC (disabled by default on Debian-based
         // hosts) so our DbSessionHandler::gc() sweeps expired rows on ~1% of
         // requests — no cron required. Strict mode makes PHP reject session ids
-        // the store doesn't recognise (session-fixation defence).
+        // the store doesn't recognize (session-fixation defense).
         //
         // Note: session.gc_maxlifetime is intentionally NOT set. With a custom
         // save handler it is only passed as the (ignored) $max_lifetime arg to

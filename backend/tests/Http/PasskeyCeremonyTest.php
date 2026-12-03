@@ -150,7 +150,7 @@ final class PasskeyCeremonyTest extends HttpTestCase
         $this->signInAs($this->reader->user_id);
         $this->assertJsonResponse(201, $this->post('/auth/passkeys/register', $this->attestation($this->registrationChallenge())));
 
-        // Browsers skip an excluded credential, but nothing makes a client honour the list.
+        // Browsers skip an excluded credential, but nothing makes a client honor the list.
         $this->assertSame(
             'This passkey is already registered.',
             $this->assertProblem(409, $this->post('/auth/passkeys/register', $this->attestation($this->registrationChallenge())))

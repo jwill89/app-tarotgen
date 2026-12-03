@@ -6,7 +6,7 @@ import type { SpreadPosition } from '@/types'
  *
  * The canvas is square, so x/y percentages share one pixel scale. A card is a
  * fixed fraction of the canvas width with a tarot aspect ratio. This composable
- * centralises the "fit the bounding box and zoom" math that the reading view and
+ * centralizes the "fit the bounding box and zoom" math that the reading view and
  * the new-reading preview both need, so the two can't drift apart.
  */
 
@@ -62,7 +62,7 @@ export function useSpreadLayout(source: MaybeRefOrGetter<SpreadPosition[]>) {
     return { w, h: w * CARD_ASPECT }
   })
 
-  /** Project a position to its on-canvas centre (in canvas-percent). */
+  /** Project a position to its on-canvas center (in canvas-percent). */
   function project(p: Pick<SpreadPosition, 'x' | 'y'>): { x: number; y: number } {
     const { scale, cx, cy } = fit.value
     return { x: 50 + (p.x - cx) * scale, y: 50 + (p.y - cy) * scale }

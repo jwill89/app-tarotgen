@@ -131,7 +131,7 @@ export function tableRows(root: ParentNode = document.body): string[][] {
   )
 }
 
-/** The column header labelled `label` under `root` (click it to sort). */
+/** The column header labeled `label` under `root` (click it to sort). */
 export function header(label: string, root: ParentNode = document.body): HTMLElement {
   const found = [...root.querySelectorAll('th')].filter((th) => text(th) === label)
   const [only] = found
@@ -169,7 +169,7 @@ export function column(index: number, root: ParentNode = document.body): string[
  * The form control named `name`: by the text of the `<label>` pointing at it (a
  * trailing required-field `*` may be left off), else by its aria-label.
  */
-export function labelled(name: string): HTMLElement {
+export function labeled(name: string): HTMLElement {
   const labels = [...document.body.querySelectorAll('label')].filter(
     (l) => text(l) === name || text(l).replace(/\s*\*$/, '') === name,
   )
@@ -234,7 +234,7 @@ export async function pointer(
   await nextTick()
 }
 
-/** Open a BaseSelect by its trigger and pick the option labelled `label`. */
+/** Open a BaseSelect by its trigger and pick the option labeled `label`. */
 export async function choose(trigger: HTMLElement, label: string): Promise<void> {
   // Reka's Select opens on pointerdown and picks an option on pointerup, not click.
   trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse' }))
@@ -285,7 +285,7 @@ function cardTitleInputs(): HTMLElement[] {
 
 /** Size the system to `names.length` cards (Total Cards), then name each one. */
 export async function nameCards(names: string[]): Promise<void> {
-  await enterNumber(labelled('Total Cards'), names.length)
+  await enterNumber(labeled('Total Cards'), names.length)
   await click(button('Expand All'))
   const inputs = cardTitleInputs()
   for (const [i, name] of names.entries()) {

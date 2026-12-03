@@ -104,7 +104,7 @@ describe('ChangelogDialog', () => {
     expect(rendered?.querySelector('li strong')?.textContent).toBe('Journal fields.')
   })
 
-  it('sanitises the notes', async () => {
+  it('sanitizes the notes', async () => {
     await open({
       version: '0.0.1',
       date: '',

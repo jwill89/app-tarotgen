@@ -15,7 +15,7 @@ function input(cardId: number, overrides: Partial<CardReportInput> = {}): CardRe
     deckId: 1,
     cardId,
     cardName: 'The Star',
-    reason: 'artefact',
+    reason: 'artifact',
     details: '',
     ...overrides,
   }

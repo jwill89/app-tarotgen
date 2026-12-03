@@ -70,7 +70,7 @@ describe('useSpreads', () => {
     ])
   })
 
-  it("lists a signed-in user's own spreads first and marks their favourites", async () => {
+  it("lists a signed-in user's own spreads first and marks their favorites", async () => {
     signIn(testUser())
     stubApi({
       'GET /spreads': { body: [publicSpread(3, 'Two Paths'), publicSpread(4, 'Crossroads')] },

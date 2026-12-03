@@ -60,7 +60,7 @@ const {
   initialDir: 'desc',
 })
 
-// Each row summarises its current problem: the reasons given since the card was
+// Each row summarizes its current problem: the reasons given since the card was
 // last resolved, plus the newest description so an admin can often act without
 // opening the full list.
 const tableRows = computed(() =>

@@ -131,12 +131,12 @@ internal sealed unsafe class CardFaces : ICardTextures, IDisposable
             using var numberFont = new Font("Georgia", 64, FontStyle.Bold, GraphicsUnit.Pixel);
             using var nameFont = new Font("Georgia", 26, FontStyle.Regular, GraphicsUnit.Pixel);
             using var ink = new SolidBrush(Color.FromArgb(240, 228, 200));
-            using var centred = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            g.DrawString(cardId.ToString(System.Globalization.CultureInfo.InvariantCulture), numberFont, ink, new RectangleF(0, 200, Width, 120), centred);
+            using var centered = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+            g.DrawString(cardId.ToString(System.Globalization.CultureInfo.InvariantCulture), numberFont, ink, new RectangleF(0, 200, Width, 120), centered);
             g.FillRectangle(night, 28, Height - 104, Width - 56, 72);
             g.DrawRectangle(gold, 28, Height - 104, Width - 56, 72);
             var name = this.names.TryGetValue((deckId, cardId), out var known) && known.Length > 0 ? known : $"Card {cardId}";
-            g.DrawString(name, nameFont, ink, new RectangleF(28, Height - 104, Width - 56, 72), centred);
+            g.DrawString(name, nameFont, ink, new RectangleF(28, Height - 104, Width - 56, 72), centered);
         }
 
         // Four bytes a pixel, red first, where Windows keeps them blue first.

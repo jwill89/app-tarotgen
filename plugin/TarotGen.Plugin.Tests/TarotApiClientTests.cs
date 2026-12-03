@@ -396,7 +396,7 @@ public class ApiModelTests
     [Fact]
     public void OnlyOtherNeedsDetails()
     {
-        Assert.Equal(["artefact", "cropping", "quality", "wrong_card", "other"], CardReportReason.All.Select(r => r.Key));
+        Assert.Equal(["artifact", "cropping", "quality", "wrong_card", "other"], CardReportReason.All.Select(r => r.Key));
         Assert.Equal(["other"], CardReportReason.All.Where(r => r.RequiresDetails).Select(r => r.Key));
     }
 }

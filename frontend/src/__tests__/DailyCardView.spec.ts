@@ -22,11 +22,11 @@ function button(name: string): HTMLButtonElement {
   return found
 }
 
-function labelled(label: string): HTMLElement {
+function labeled(label: string): HTMLElement {
   const el = [...document.body.querySelectorAll('label')].find((l) => text(l) === label)
   const control = el && document.getElementById(el.htmlFor)
   if (!control) {
-    throw new Error(`Nothing is labelled "${label}"`)
+    throw new Error(`Nothing is labeled "${label}"`)
   }
   return control
 }
@@ -137,8 +137,8 @@ describe('DailyCardView', () => {
 
       expect(asked).toEqual(['2026-10'])
       expect(pageText()).toContain('Today ·')
-      expect((labelled('Deck') as HTMLInputElement).value).toBe('Thoth')
-      expect(labelled('Reversed Cards').getAttribute('aria-checked')).toBe('true')
+      expect((labeled('Deck') as HTMLInputElement).value).toBe('Thoth')
+      expect(labeled('Reversed Cards').getAttribute('aria-checked')).toBe('true')
       expect(button("Draw today's card").disabled).toBe(false)
     })
 
@@ -148,8 +148,8 @@ describe('DailyCardView', () => {
 
       await mountPage()
 
-      expect((labelled('Deck') as HTMLInputElement).value).toBe('Rider-Waite')
-      expect(labelled('Reversed Cards').getAttribute('aria-checked')).toBe('false')
+      expect((labeled('Deck') as HTMLInputElement).value).toBe('Rider-Waite')
+      expect(labeled('Reversed Cards').getAttribute('aria-checked')).toBe('false')
     })
 
     it("draws the day's card, shows it and remembers the choice", async () => {

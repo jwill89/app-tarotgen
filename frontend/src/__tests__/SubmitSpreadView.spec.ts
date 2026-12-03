@@ -8,7 +8,7 @@ import {
   hasButton,
   click,
   toasts,
-  labelled,
+  labeled,
   valueOf,
   typeInto,
   apiCalls,
@@ -43,7 +43,7 @@ function descriptionField(): HTMLElement {
 
 /** Fill in the Daily Draw spread and place its one card, ready to save. */
 async function designDailyDraw(): Promise<void> {
-  await typeInto(labelled('Spread Name'), dailyDraw.name)
+  await typeInto(labeled('Spread Name'), dailyDraw.name)
   await typeInto(descriptionField(), dailyDraw.description)
   const token = document.body.querySelector<HTMLElement>('button[title="Place card 1"]')
   if (!token) {
@@ -98,7 +98,7 @@ describe('SubmitSpreadView', () => {
       await click(button('Create Another'))
 
       expect(document.body.textContent).not.toContain(thanks)
-      expect(valueOf(labelled('Spread Name'))).toBe('')
+      expect(valueOf(labeled('Spread Name'))).toBe('')
     })
 
     it('goes home from "Back to Home" after submitting', async () => {
@@ -126,10 +126,10 @@ describe('SubmitSpreadView', () => {
 
       expect(document.body.textContent).toContain('Too many submissions. Please try again later.')
       expect(document.body.textContent).not.toContain(thanks)
-      expect(valueOf(labelled('Spread Name'))).toBe('Daily Draw')
+      expect(valueOf(labeled('Spread Name'))).toBe('Daily Draw')
     })
 
-    it('goes home when the editor is cancelled', async () => {
+    it('goes home when the editor is canceled', async () => {
       const api = stubApi({})
       const { router } = await mountPage(SubmitSpreadView, { path: '/create-spread' })
 

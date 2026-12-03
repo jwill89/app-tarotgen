@@ -97,7 +97,7 @@ export function usePasskeys() {
         },
       })) as PublicKeyCredential | null
       if (!credential) {
-        return { ok: false, error: 'Passkey creation was cancelled.' }
+        return { ok: false, error: 'Passkey creation was canceled.' }
       }
 
       const attestationResponse = credential.response as AuthenticatorAttestationResponse
@@ -122,7 +122,7 @@ export function usePasskeys() {
       return { ok: true }
     } catch (e: unknown) {
       if (e instanceof DOMException && e.name === 'NotAllowedError') {
-        return { ok: false, error: 'Passkey creation was cancelled or not allowed.' }
+        return { ok: false, error: 'Passkey creation was canceled or not allowed.' }
       }
       return { ok: false, error: 'An unexpected error occurred during passkey registration.' }
     }
@@ -150,7 +150,7 @@ export function usePasskeys() {
         },
       })) as PublicKeyCredential | null
       if (!assertion) {
-        return { ok: false, error: 'Passkey authentication was cancelled.' }
+        return { ok: false, error: 'Passkey authentication was canceled.' }
       }
 
       const assertionResponse = assertion.response as AuthenticatorAssertionResponse
@@ -174,7 +174,7 @@ export function usePasskeys() {
       return { ok: true }
     } catch (e: unknown) {
       if (e instanceof DOMException && e.name === 'NotAllowedError') {
-        return { ok: false, error: 'Passkey authentication was cancelled or not allowed.' }
+        return { ok: false, error: 'Passkey authentication was canceled or not allowed.' }
       }
       return { ok: false, error: 'An unexpected error occurred during passkey login.' }
     }

@@ -78,7 +78,7 @@ describe('SpreadComboBox', () => {
     expect((input.element as HTMLInputElement).value).toBe(FREE_DRAW)
   })
 
-  it('lists free draw first, then favourites, my spreads and public spreads', async () => {
+  it('lists free draw first, then favorites, my spreads and public spreads', async () => {
     const { input } = await mountPicker()
     await openList(input)
 
@@ -127,7 +127,7 @@ describe('SpreadComboBox', () => {
       'Self-reflection',
       'Public Spreads',
     ])
-    // A favourite is listed once, under Favorites.
+    // A favorite is listed once, under Favorites.
     expect(listed()).toEqual([
       FREE_DRAW,
       'Three Card',
@@ -266,14 +266,14 @@ describe('SpreadComboBox', () => {
     expect(listed()).toHaveLength(5)
   })
 
-  it('offers no favourite stars to a guest', async () => {
+  it('offers no favorite stars to a guest', async () => {
     const { input } = await mountPicker()
     await openList(input)
 
     expect(document.body.querySelector('.myst-combobox__star')).toBeNull()
   })
 
-  it("toggles a signed-in user's favourite from the star without picking the spread", async () => {
+  it("toggles a signed-in user's favorite from the star without picking the spread", async () => {
     signIn(testUser())
     const api = stubApi({
       'POST /account/favorites': { status: 201, body: {} },
@@ -304,7 +304,7 @@ describe('SpreadComboBox', () => {
     expect(picker.emitted('update:modelValue')).toBeUndefined()
   })
 
-  it('favourites a personal spread by its user-spread id', async () => {
+  it('favorites a personal spread by its user-spread id', async () => {
     signIn(testUser())
     const api = stubApi({ 'POST /account/favorites': { status: 201, body: {} } })
     const { input } = await mountPicker()

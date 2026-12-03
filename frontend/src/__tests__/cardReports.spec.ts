@@ -43,7 +43,7 @@ function report(overrides: Partial<CardReport> = {}): CardReport {
 describe('REPORT_REASONS', () => {
   it('lists every reason once, with copy for each', () => {
     const values = REPORT_REASONS.map((r) => r.value)
-    expect(values).toEqual(['artefact', 'cropping', 'quality', 'wrong_card', 'other'])
+    expect(values).toEqual(['artifact', 'cropping', 'quality', 'wrong_card', 'other'])
     for (const r of REPORT_REASONS) {
       expect(r.label).not.toBe('')
       expect(r.hint).not.toBe('')
@@ -53,7 +53,7 @@ describe('REPORT_REASONS', () => {
 })
 
 describe('isReportReason / reasonLabel', () => {
-  it('recognises only known reasons', () => {
+  it('recognizes only known reasons', () => {
     expect(isReportReason('wrong_card')).toBe(true)
     expect(isReportReason('toString')).toBe(false)
     expect(isReportReason('')).toBe(false)
@@ -61,7 +61,7 @@ describe('isReportReason / reasonLabel', () => {
   })
 
   it('labels a known reason and shows an unknown one as-is', () => {
-    expect(reasonLabel('artefact')).toBe('Scan artefact')
+    expect(reasonLabel('artifact')).toBe('Scan artifact')
     expect(reasonLabel('smudged_aura')).toBe('smudged_aura')
   })
 })
@@ -69,7 +69,7 @@ describe('isReportReason / reasonLabel', () => {
 describe('current / earlier submissions', () => {
   it('splits submissions by whether they belong to the current round', () => {
     const fresh = submission('wrong_card', 2, 'Shows The Moon')
-    const old = submission('artefact', 1, 'Dust, top left')
+    const old = submission('artifact', 1, 'Dust, top left')
     const r = report({ round: 2, report_count: 2, submissions: [fresh, old] })
 
     expect(currentSubmissions(r)).toEqual([fresh])
@@ -77,7 +77,7 @@ describe('current / earlier submissions', () => {
   })
 
   it('treats everything as current before a card has been resolved and re-reported', () => {
-    const r = report({ submissions: [submission('artefact'), submission('quality')] })
+    const r = report({ submissions: [submission('artifact'), submission('quality')] })
     expect(currentSubmissions(r)).toHaveLength(2)
     expect(earlierSubmissions(r)).toHaveLength(0)
   })
@@ -86,13 +86,13 @@ describe('current / earlier submissions', () => {
 describe('reportsWithoutReason', () => {
   it('counts reports that never stored a reason', () => {
     expect(
-      reportsWithoutReason(report({ report_count: 3, submissions: [submission('artefact')] })),
+      reportsWithoutReason(report({ report_count: 3, submissions: [submission('artifact')] })),
     ).toBe(2)
   })
 
   it('is zero when every report has a reason', () => {
     expect(
-      reportsWithoutReason(report({ report_count: 1, submissions: [submission('artefact')] })),
+      reportsWithoutReason(report({ report_count: 1, submissions: [submission('artifact')] })),
     ).toBe(0)
   })
 })
@@ -102,13 +102,13 @@ describe('tallyReasons', () => {
     const tally = tallyReasons([
       submission('other'),
       submission('quality'),
-      submission('artefact'),
+      submission('artifact'),
       submission('quality'),
     ])
 
     expect(tally).toEqual([
       { reason: 'quality', label: 'Poor image quality', count: 2 },
-      { reason: 'artefact', label: 'Scan artefact', count: 1 },
+      { reason: 'artifact', label: 'Scan artifact', count: 1 },
       { reason: 'other', label: 'Something else', count: 1 },
     ])
   })

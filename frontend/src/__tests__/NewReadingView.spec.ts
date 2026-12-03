@@ -11,7 +11,7 @@ import { useRecentReadings } from '@/composables/useRecentReadings'
 import { useToasts } from '@/composables/useToasts'
 import { STORAGE_KEYS } from '@/constants'
 import { mountWithApp, cleanup, signIn, stubApi, testUser, lazyLoad, problem } from './helpers/app'
-import { choose, labelled } from './helpers/page'
+import { choose, labeled } from './helpers/page'
 import type { Deck, Reading, Spread, UserSpread } from '@/types'
 
 function deck(deck_id: number, name: string, extra: Partial<Deck> = {}): Deck {
@@ -105,7 +105,7 @@ function loads(extra: Parameters<typeof stubApi>[0] = {}) {
 }
 
 async function openPage(path = '/new') {
-  // The pickers' favourite stars sit in tooltips, under the provider App.vue mounts.
+  // The pickers' favorite stars sit in tooltips, under the provider App.vue mounts.
   const { wrapper, router } = await mountWithApp(
     { render: () => h(TooltipProvider, null, () => h(NewReadingView)) },
     { path },
@@ -346,7 +346,7 @@ describe('NewReadingView', () => {
     const { wrapper } = await openPage('/new?spread=8')
 
     await pick(wrapper, 'new-reading-spread', 'past')
-    // A later reload of the lists (favourites, say) doesn't put the link's back.
+    // A later reload of the lists (favorites, say) doesn't put the link's back.
     useFavoriteSpreads().favorites.value = [{ spread_type: 'public', spread_id: 8 }]
     await flushPromises()
 
@@ -427,7 +427,7 @@ describe('NewReadingView', () => {
     const api = loads({ 'POST /readings/generate': { body: drawn } })
     const { wrapper } = await openPage()
 
-    await choose(labelled('Keep This Reading For'), '30 days')
+    await choose(labeled('Keep This Reading For'), '30 days')
     await generate(wrapper)
 
     expect(sentFields(api)).toMatchObject({ expires_in_days: '30' })

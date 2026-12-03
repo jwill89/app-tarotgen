@@ -461,7 +461,7 @@ describe('AccountSettingsView', () => {
       await click(button('Add Passkey'))
 
       expect(calledWith(api)).not.toContain('POST /auth/passkeys/register')
-      expect(pageText()).toContain('Passkey creation was cancelled.')
+      expect(pageText()).toContain('Passkey creation was canceled.')
       expect(field('Passkey name').value).toBe('Phone')
     })
 
@@ -622,7 +622,7 @@ describe('AccountSettingsView', () => {
       expect(button('Disable Password Login')).toBeTruthy()
     })
 
-    it('keeps password login on when the warning is cancelled', async () => {
+    it('keeps password login on when the warning is canceled', async () => {
       signIn(testUser({ has_passkeys: true }))
       supportPasskeys()
       const api = stub({ 'GET /auth/passkeys': { body: [passkey(3, 'Phone')] } })
@@ -811,7 +811,7 @@ describe('AccountSettingsView', () => {
       await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('home'), lazyLoad)
     })
 
-    it('does nothing when the warning is cancelled', async () => {
+    it('does nothing when the warning is canceled', async () => {
       const api = stub()
       await mountSettings()
 

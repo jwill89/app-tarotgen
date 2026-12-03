@@ -108,7 +108,7 @@ final class CardFrequencyDataTest extends TestCase
         $this->db->exec("INSERT INTO readings (reading_id, reading_info, user_id) VALUES ('broken', '{\"deck_id\": 1, \"draw\": [', 1)");
         $this->db->exec("INSERT INTO readings (reading_id, reading_info, user_id) VALUES ('nodraw', '{\"deck_id\": 1}', 1)");
 
-        // A blank name is no name: card 2 is labelled by its number.
+        // A blank name is no name: card 2 is labeled by its number.
         $this->assertSame(['Card #2', 'The Fool'], array_map(static fn(CardCount $c): string => $c->card_name, $this->data->cardCounts(1, null, null)));
         $this->assertSame(['Card #2', 'The Fool'], array_map(static fn(CardCount $c): string => $c->card_name, $this->data->cardCounts(1, 1, null)));
         $this->assertSame(2, $this->data->countReadings(1, null, null));

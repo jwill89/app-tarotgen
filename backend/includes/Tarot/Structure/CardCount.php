@@ -11,7 +11,7 @@ use OpenApi\Spec as OAS;
  * Over all decks a card is its name, so "The Tower" counts once whichever deck
  * it came from; card_id and deck_id are then null. Within one deck it is the
  * deck's card. A card drawn before its deck named it is that deck's card either
- * way, labelled `Card #<id>`.
+ * way, labeled `Card #<id>`.
  *
  * Properties use asymmetric visibility (PHP 8.4): public reads, private writes.
  */

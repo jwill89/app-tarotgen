@@ -109,7 +109,8 @@ class CardReportController extends AbstractController
         } catch (ApiException $e) {
             return Problem::fromException($response, $e);
         }
-        $reason = CardReportReason::tryFrom($reasonKey);
+        // Older plugin builds send `artefact` for `artifact`.
+        $reason = CardReportReason::tryFrom($reasonKey === 'artefact' ? 'artifact' : $reasonKey);
 
         // A deck deleted since its card was shown (a stale tab, an old plugin
         // build) would otherwise fail the foreign key as a 500.
@@ -121,7 +122,7 @@ class CardReportController extends AbstractController
         }
 
         // No reason at all is an older plugin build, accepted as a bare count bump;
-        // a reason we don't recognise is a client bug worth surfacing.
+        // a reason we don't recognize is a client bug worth surfacing.
         if ($reasonKey !== '' && $reason === null) {
             return Problem::invalid($response, 'body.reason', "Please choose what's wrong with this card.");
         }

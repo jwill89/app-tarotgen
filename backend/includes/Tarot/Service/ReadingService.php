@@ -21,7 +21,7 @@ use Tarot\Utility\Input;
  * of cards) into a persisted {@see Reading}.
  *
  * This is pure domain logic with no knowledge of HTTP. Client-facing failures
- * are signalled by throwing {@see ApiException}; controllers translate those
+ * are signaled by throwing {@see ApiException}; controllers translate those
  * into responses. Persistence and card-name lookups are injected so the engine
  * can be unit-tested in isolation.
  */

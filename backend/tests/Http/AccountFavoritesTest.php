@@ -14,7 +14,7 @@ use Tarot\Repository\FavoriteDeckRepository;
 use Tarot\Repository\FavoriteSpreadRepository;
 
 /**
- * Favourite spreads and decks: adding (idempotent), listing and removing, each
+ * Favorite spreads and decks: adding (idempotent), listing and removing, each
  * scoped to the signed-in user, and what is refused.
  */
 #[CoversClass(AccountController::class)]
@@ -32,7 +32,7 @@ final class AccountFavoritesTest extends HttpTestCase
         $this->userId = $this->createUser('reader@example.test')->user_id;
     }
 
-    public function testFavouriteSpreadsAreListedInTheOrderTheyWereAdded(): void
+    public function testFavoriteSpreadsAreListedInTheOrderTheyWereAdded(): void
     {
         $this->signInAs($this->userId);
 
@@ -52,7 +52,7 @@ final class AccountFavoritesTest extends HttpTestCase
     /**
      * @return iterable<string,array{string,mixed}>
      */
-    public static function invalidFavourites(): iterable
+    public static function invalidFavorites(): iterable
     {
         yield 'an unknown type' => ['official', 3];
         yield 'id zero' => ['public', 0];
@@ -60,8 +60,8 @@ final class AccountFavoritesTest extends HttpTestCase
         yield 'a non-numeric id' => ['public', 'three'];
     }
 
-    #[DataProvider('invalidFavourites')]
-    public function testAnInvalidFavouriteSpreadIsRefused(string $type, mixed $id): void
+    #[DataProvider('invalidFavorites')]
+    public function testAnInvalidFavoriteSpreadIsRefused(string $type, mixed $id): void
     {
         $this->signInAs($this->userId);
         $invalid = 'Invalid spread type or ID.';
@@ -71,7 +71,7 @@ final class AccountFavoritesTest extends HttpTestCase
         $this->assertSame(0, $this->rowCount('user_favorite_spreads'));
     }
 
-    public function testRemovingAFavouriteSpreadLeavesEveryoneElsesAlone(): void
+    public function testRemovingAFavoriteSpreadLeavesEveryoneElsesAlone(): void
     {
         $other = $this->createUser('other@example.test');
         $favorites = $this->service(FavoriteSpreadRepository::class);
@@ -92,7 +92,7 @@ final class AccountFavoritesTest extends HttpTestCase
         $this->assertSame([['spread_type' => 'personal', 'spread_id' => 3]], $this->assertJsonResponse(200, $this->get('/account/favorites')));
     }
 
-    public function testFavouriteDecksCanBeAddedListedAndRemoved(): void
+    public function testFavoriteDecksCanBeAddedListedAndRemoved(): void
     {
         $first = $this->deck('First Deck');
         $second = $this->deck('Second Deck');
@@ -119,7 +119,7 @@ final class AccountFavoritesTest extends HttpTestCase
         );
     }
 
-    public function testAnInvalidFavouriteDeckIsRefused(): void
+    public function testAnInvalidFavoriteDeckIsRefused(): void
     {
         $this->signInAs($this->userId);
         $invalid = 'Invalid deck ID.';
@@ -129,7 +129,7 @@ final class AccountFavoritesTest extends HttpTestCase
         $this->assertSame($invalid, $this->assertProblem(422, $this->request('DELETE', '/account/favorite-decks/0')));
     }
 
-    public function testADeckThatDoesNotExistCannotBeFavourited(): void
+    public function testADeckThatDoesNotExistCannotBeFavorited(): void
     {
         $this->signInAs($this->userId);
 

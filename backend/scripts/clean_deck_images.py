@@ -3,21 +3,21 @@
 """
 Clean scanned tarot card images: trim the white/shadowed scanner halo around
 each card, erase the remaining background to transparency, optionally deskew,
-and optionally normalise every card in a deck to a uniform size — without ever
+and optionally normalize every card in a deck to a uniform size — without ever
 touching the originals.
 
 How it detects the card (and why it keeps the card's OWN border):
     The scanner bed shows up as a near-uniform background with a faint shadow
     ring where the card sits on it. We build a "not background" mask by measuring
-    each pixel's colour distance from the sampled background colour, then close it
+    each pixel's color distance from the sampled background color, then close it
     so the shadow ring forms a solid outline of the physical card. The largest
     contour of that mask is the card — including any white/cream border the card
     design has, because the shadow encloses the whole card, not just the art. So
     we crop to the card edge rather than to "where the white starts".
 
 Background erasure:
-    After cropping, any lingering scanner-bed colour at the edges (especially
-    around rounded corners) is made transparent using a feathered colour-distance
+    After cropping, any lingering scanner-bed color at the edges (especially
+    around rounded corners) is made transparent using a feathered color-distance
     mask, giving clean edges that composit well on any background.
 
 Originals are never modified: output goes to a separate folder, and the script
@@ -32,7 +32,7 @@ USAGE
     # Every deck under a root (mirrors <id>/ subfolders into the output):
     python scripts/clean_deck_images.py --input assets/decks --output cleaned --per-deck
 
-    # Normalise all cards to a uniform 500x860 (transparent padding, no crop):
+    # Normalize all cards to a uniform 500x860 (transparent padding, no crop):
     python scripts/clean_deck_images.py --input assets/decks/1 --output cleaned/1 --size 500x860
 
     # Keep the background opaque (skip erasure):
@@ -92,7 +92,7 @@ def load_bgra(path: Path):
 
 
 def estimate_bg(bgr) -> np.ndarray:
-    """Median colour of a thin frame around the edges = the scanner bed colour."""
+    """Median color of a thin frame around the edges = the scanner bed color."""
     h, w = bgr.shape[:2]
     t = max(2, int(min(h, w) * 0.02))
     frame = np.concatenate([
@@ -107,7 +107,7 @@ def estimate_bg(bgr) -> np.ndarray:
 def foreground_mask(bgra, fuzz: float) -> np.ndarray:
     """
     Mask of pixels that differ from the background. Uses the alpha channel
-    directly when the image already has transparency; otherwise colour distance
+    directly when the image already has transparency; otherwise color distance
     from the sampled background. The result is morphologically closed so the
     shadow ring becomes a solid card outline.
     """
@@ -197,45 +197,45 @@ def estimate_corner_radius(contour, rect_w: int, rect_h: int) -> int:
 
 def estimate_corner_radius_from_pixels(bgra) -> int:
     """
-    Estimate the corner radius by examining actual pixel colours in the corner
+    Estimate the corner radius by examining actual pixel colors in the corner
     regions of an already-cropped card image. This works even when the contour
     detection can't distinguish rounded corners (e.g. tight crops where the
     morphological close fills the corner gap).
 
-    Walks diagonally inward from each corner and looks for a sharp colour edge
+    Walks diagonally inward from each corner and looks for a sharp color edge
     (gradient spike) indicating where the scanner bed meets the card. The diagonal
     distance to that edge gives us the radius via: r = diagonal / (sqrt(2) - 1).
     """
     h, w = bgra.shape[:2]
     bgr = bgra[:, :, :3].astype(np.float64)
 
-    # Sample the corner colour (median of the 4 corner 3x3 patches).
+    # Sample the corner color (median of the 4 corner 3x3 patches).
     corner_samples = np.concatenate([
         bgr[0:3, 0:3].reshape(-1, 3),
         bgr[0:3, w-3:w].reshape(-1, 3),
         bgr[h-3:h, 0:3].reshape(-1, 3),
         bgr[h-3:h, w-3:w].reshape(-1, 3),
     ])
-    corner_colour = np.median(corner_samples, axis=0)
+    corner_color = np.median(corner_samples, axis=0)
 
-    # Sample the centre of each edge to get the card border colour.
+    # Sample the center of each edge to get the card border color.
     mid_h, mid_w = h // 2, w // 2
     edge_strip = max(5, int(min(h, w) * 0.01))
     card_edge_samples = np.concatenate([
-        bgr[0:edge_strip, mid_w-5:mid_w+5].reshape(-1, 3),       # top edge centre
-        bgr[h-edge_strip:h, mid_w-5:mid_w+5].reshape(-1, 3),     # bottom edge centre
-        bgr[mid_h-5:mid_h+5, 0:edge_strip].reshape(-1, 3),       # left edge centre
-        bgr[mid_h-5:mid_h+5, w-edge_strip:w].reshape(-1, 3),     # right edge centre
+        bgr[0:edge_strip, mid_w-5:mid_w+5].reshape(-1, 3),       # top edge center
+        bgr[h-edge_strip:h, mid_w-5:mid_w+5].reshape(-1, 3),     # bottom edge center
+        bgr[mid_h-5:mid_h+5, 0:edge_strip].reshape(-1, 3),       # left edge center
+        bgr[mid_h-5:mid_h+5, w-edge_strip:w].reshape(-1, 3),     # right edge center
     ])
-    card_edge_colour = np.median(card_edge_samples, axis=0)
+    card_edge_color = np.median(card_edge_samples, axis=0)
 
-    # If corner colour is the same as the card edge, there's no rounding.
-    colour_diff = np.abs(corner_colour - card_edge_colour).sum()
-    if colour_diff < 40:
+    # If corner color is the same as the card edge, there's no rounding.
+    color_diff = np.abs(corner_color - card_edge_color).sum()
+    if color_diff < 40:
         return 0
 
-    # Walk diagonally inward from each corner. Look for where we reach a colour
-    # that's close to the card edge colour (i.e., we've left the scanner bed).
+    # Walk diagonally inward from each corner. Look for where we reach a color
+    # that's close to the card edge color (i.e., we've left the scanner bed).
     max_walk = min(int(min(h, w) * 0.10), 150)
     walk_results = []
 
@@ -250,9 +250,9 @@ def estimate_corner_radius_from_pixels(bgra) -> int:
             if py < 0 or py >= h or px < 0 or px >= w:
                 break
             pixel = bgr[py, px]
-            # Distance from card edge colour (target) — when close, we've arrived.
-            dist_to_card = np.abs(pixel - card_edge_colour).sum()
-            if dist_to_card < colour_diff * 0.4:
+            # Distance from card edge color (target) — when close, we've arrived.
+            dist_to_card = np.abs(pixel - card_edge_color).sum()
+            if dist_to_card < color_diff * 0.4:
                 transition_dist = step
                 break
 
@@ -316,7 +316,7 @@ def crop_card(bgra, contour, pad: int, deskew: bool, max_rotation: float,
     if deskew:
         rect = cv2.minAreaRect(contour)
         angle = rect[2]
-        # Normalise minAreaRect angle into [-45, 45].
+        # Normalize minAreaRect angle into [-45, 45].
         if angle < -45:
             angle += 90
         if abs(angle) <= max_rotation and abs(angle) > 0.3:
@@ -359,7 +359,7 @@ def fuzz_trim(bgra, fuzz: float):
 
 
 def normalize_size(bgra, target_w: int, target_h: int):
-    """Scale to fit within target box (no crop) and centre on a transparent canvas."""
+    """Scale to fit within target box (no crop) and center on a transparent canvas."""
     h, w = bgra.shape[:2]
     scale = min(target_w / w, target_h / h)
     new_w, new_h = max(1, int(round(w * scale))), max(1, int(round(h * scale)))
@@ -400,7 +400,7 @@ def process_one(bgra, args):
                     corner_radius = detected_r
                     radius_src = "contour"
                 else:
-                    # Fall back to pixel-based corner colour analysis on the
+                    # Fall back to pixel-based corner color analysis on the
                     # cropped region (not full image — which may have large borders).
                     hull = cv2.convexHull(contour)
                     x, y, cw, ch = cv2.boundingRect(hull)
@@ -436,7 +436,7 @@ def thumb(bgra, height: int):
     h, w = bgra.shape[:2]
     scale = height / h
     img = cv2.resize(bgra, (max(1, int(w * scale)), height), interpolation=cv2.INTER_AREA)
-    # Composite over a mid-grey so transparent padding is visible in the review sheet.
+    # Composite over a mid-gray so transparent padding is visible in the review sheet.
     bg = np.full((img.shape[0], img.shape[1], 3), 90, np.uint8)
     a = img[:, :, 3:4].astype(np.float32) / 255.0
     return (img[:, :, :3] * a + bg * (1 - a)).astype(np.uint8)
@@ -663,7 +663,7 @@ def main() -> int:
     else:
         print("Corner radius: auto-detect")
     if args.size:
-        print(f"Normalise to: {args.size[0]}×{args.size[1]}")
+        print(f"Normalize to: {args.size[0]}×{args.size[1]}")
     print()
 
     total, total_fail = 0, 0

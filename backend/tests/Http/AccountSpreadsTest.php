@@ -12,8 +12,8 @@ use Tarot\Repository\FavoriteSpreadRepository;
 use Tarot\Repository\UserSpreadRepository;
 
 /**
- * A user's personal spreads: create, list, edit, delete (taking its favourites
- * with it) and submit a copy for the public catalogue. Another account's spread
+ * A user's personal spreads: create, list, edit, delete (taking its favorites
+ * with it) and submit a copy for the public catalog. Another account's spread
  * can't be touched through any of them.
  */
 #[CoversClass(AccountController::class)]
@@ -202,7 +202,7 @@ final class AccountSpreadsTest extends HttpTestCase
         $this->assertSame([['name' => 'After', 'card_count' => 3]], $this->rows('SELECT name, card_count FROM user_spreads'));
     }
 
-    public function testDeletingASpreadAlsoDropsTheFavouritesPointingAtIt(): void
+    public function testDeletingASpreadAlsoDropsTheFavoritesPointingAtIt(): void
     {
         $id = $this->storeSpread($this->userId, 'Doomed');
         $this->signInAs($this->userId);
@@ -269,7 +269,7 @@ final class AccountSpreadsTest extends HttpTestCase
     {
         $owner = $this->createUser('owner@example.test');
         $theirs = $this->storeSpread($owner->user_id, 'Theirs');
-        // The owner's own favourite of it must survive a stranger's attempt to delete it.
+        // The owner's own favorite of it must survive a stranger's attempt to delete it.
         $this->service(FavoriteSpreadRepository::class)->add($owner->user_id, 'personal', $theirs);
         $this->signInAs($this->userId);
 

@@ -5,11 +5,11 @@ namespace Tarot\Structure;
 use OpenApi\Spec as OAS;
 
 /**
- * A spread the user has favourited: an official spread, or one of their own.
+ * A spread the user has favorited: an official spread, or one of their own.
  *
  * Properties use asymmetric visibility (PHP 8.4): public reads, private writes.
  */
-#[OAS\Schema(description: 'A favourited spread: which table it lives in, and its id there.')]
+#[OAS\Schema(description: 'A favorited spread: which table it lives in, and its id there.')]
 class FavoriteSpread extends AbstractStructure
 {
     #[OAS\Property(schema: new OAS\Schema(type: 'string', enum: ['public', 'personal'], description: '`public` for an official spread, `personal` for a custom one.'))]

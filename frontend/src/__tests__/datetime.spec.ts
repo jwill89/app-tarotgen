@@ -11,7 +11,7 @@ describe('parseTimestamp', () => {
     expect(parseTimestamp('2026-11-07 09:18:09')?.toISOString()).toBe('2026-11-07T09:18:09.000Z')
   })
 
-  it('honours an explicit offset', () => {
+  it('honors an explicit offset', () => {
     expect(parseTimestamp('2026-11-07T11:18:09+02:00')?.toISOString()).toBe(
       '2026-11-07T09:18:09.000Z',
     )

@@ -131,7 +131,7 @@ for (const { title, path, heading, shows } of pages) {
     await page.goto(typeof path === 'string' ? path : path())
     await expect(page.getByRole('heading', { level: 1, name: heading, exact: true })).toBeVisible()
     await shows(page)
-    // A first visit's cookie notice slides in: axe would read its colours mid-fade.
+    // A first visit's cookie notice slides in: axe would read its colors mid-fade.
     await expect(page.getByRole('region', { name: 'Cookie notice' })).toHaveCSS('opacity', '1')
 
     expect(await axeViolations(page, { tags: [...WCAG_22_AA, 'wcag2aaa'] })).toEqual([])

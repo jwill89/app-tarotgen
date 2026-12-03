@@ -117,7 +117,7 @@ const imageTransform = computed(() => {
   return `translate(${panX.value}px, ${panY.value}px) scale(${zoom.value * sign}, ${zoom.value * sign})`
 })
 
-/** Largest distance the image can be panned from centre on each axis. */
+/** Largest distance the image can be panned from center on each axis. */
 function panBounds() {
   const el = imgEl.value
   if (!el) {
@@ -143,7 +143,7 @@ function resetZoom() {
 
 /**
  * Set a new zoom level while keeping the point at (clientX, clientY) anchored
- * under the cursor/finger. Falls back to the image centre when no point given.
+ * under the cursor/finger. Falls back to the image center when no point given.
  */
 function zoomTo(newZoom: number, clientX?: number, clientY?: number) {
   const el = imgEl.value
@@ -408,7 +408,7 @@ onUnmounted(() => {
       <!--
         The overlay is BOTH the backdrop and the scroll container, with
         DialogContent nested INSIDE it. That keeps a tall image fully reachable
-        (margin:auto centring — align-items:center would clip the top and block
+        (margin:auto centering — align-items:center would clip the top and block
         scrolling) while leaving the backdrop genuinely outside the content, so
         Reka's outside-interaction close still works. Reka keys that off
         pointer-DOWN, so a pan-drag that starts on the image and releases over

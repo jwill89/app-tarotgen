@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * Quiet, tooltip-labelled icon button for data-table row actions, in place of
+ * Quiet, tooltip-labeled icon button for data-table row actions, in place of
  * clusters of saturated per-intent text buttons that would make the admin
- * tables read as a rainbow. Calm at rest; the intent colour only appears on
+ * tables read as a rainbow. Calm at rest; the intent color only appears on
  * hover (styling lives in the global .myst-iconbtn rules).
  *
  *   <IconButton :icon="byPrefixAndName.fas['pen-to-square']" label="Edit" @click="edit(row)" />

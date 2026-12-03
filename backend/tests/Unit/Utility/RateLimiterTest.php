@@ -38,7 +38,7 @@ final class RateLimiterTest extends TestCase
         }
     }
 
-    /** Mirrors RateLimiter::file(): the namespace is sanitised to [A-Za-z0-9_]. */
+    /** Mirrors RateLimiter::file(): the namespace is sanitized to [A-Za-z0-9_]. */
     private function backingFile(): string
     {
         $safe = preg_replace('/[^A-Za-z0-9_]/', '_', $this->namespace);

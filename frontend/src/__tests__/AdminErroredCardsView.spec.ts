@@ -17,7 +17,7 @@ import {
   tableRows,
   column,
   header,
-  labelled,
+  labeled,
   typeInto,
   apiCalls,
 } from './helpers/page'
@@ -38,7 +38,7 @@ const submission = (
   submitted_at: `2026-10-${String(submission_id).padStart(2, '0')}T12:00:00Z`,
 })
 
-/** The Fool: reported twice for an artefact since it was last fixed, once for cropping before. */
+/** The Fool: reported twice for an artifact since it was last fixed, once for cropping before. */
 const fool: CardReport = {
   report_id: 1,
   deck_id: 3,
@@ -51,8 +51,8 @@ const fool: CardReport = {
   last_reported_at: '2026-10-12T12:00:00Z',
   round: 2,
   submissions: [
-    submission(12, 1, 2, 'artefact', 'A dust speck near the top-left corner'),
-    submission(11, 1, 2, 'artefact', ''),
+    submission(12, 1, 2, 'artifact', 'A dust speck near the top-left corner'),
+    submission(11, 1, 2, 'artifact', ''),
     submission(10, 1, 1, 'cropping', 'Bottom border cut off'),
   ],
 }
@@ -104,7 +104,7 @@ describe('admin ErroredCardsView', () => {
           'Thoth Tarot',
           'The Fool #1',
           // Only the current round's reasons, then the newest description quoted beneath.
-          'Scan artefact ×2' + '“A dust speck near the top-left corner”',
+          'Scan artifact ×2' + '“A dust speck near the top-left corner”',
           '5',
           formatDateTime(fool.last_reported_at),
           '',
@@ -173,7 +173,7 @@ describe('admin ErroredCardsView', () => {
     it('finds reports by deck, card, reason or description, earlier rounds included', async () => {
       stubApi({ 'GET /admin/card-reports': { body: [fool, orphan] } })
       await mountPage(ErroredCardsView, { path: '/admin/card-reports' })
-      const search = labelled('Search by deck, card, or reason...')
+      const search = labeled('Search by deck, card, or reason...')
 
       await typeInto(search, 'thoth')
       expect(column(1)).toEqual(['Thoth Tarot'])
@@ -281,7 +281,7 @@ describe('admin ErroredCardsView', () => {
       return [...open.querySelectorAll('li code')].map((c) => c.textContent.trim())
     }
 
-    it('asks first, saying the new scan must be uploaded, and sends nothing when cancelled', async () => {
+    it('asks first, saying the new scan must be uploaded, and sends nothing when canceled', async () => {
       const api = stubApi({ 'GET /admin/card-reports': { body: [fool] } })
       await mountPage(ErroredCardsView, { path: '/admin/card-reports' })
       api.mockClear()
@@ -427,8 +427,8 @@ describe('admin ErroredCardsView', () => {
       })
       const [current, earlier] = open.querySelectorAll('ul')
       expect(entries(current)).toEqual([
-        'Scan artefact | A dust speck near the top-left corner',
-        'Scan artefact | No details given.',
+        'Scan artifact | A dust speck near the top-left corner',
+        'Scan artifact | No details given.',
       ])
       expect(open.textContent).toContain('Resolved earlier')
       expect(entries(earlier)).toEqual(['Cropped or crooked | Bottom border cut off'])

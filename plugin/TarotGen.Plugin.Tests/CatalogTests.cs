@@ -45,9 +45,9 @@ public class CatalogTests
     [Fact]
     public void SpreadsFromBeforeCategoriesAreOneListWithNoHeading()
     {
-        var uncategorised = Spreads.Select(s => new Spread { SpreadId = s.SpreadId, Name = s.Name, CardCount = s.CardCount }).ToList();
+        var uncategorized = Spreads.Select(s => new Spread { SpreadId = s.SpreadId, Name = s.Name, CardCount = s.CardCount }).ToList();
 
-        var group = Assert.Single(new Catalog(Decks, uncategorised).SpreadGroups);
+        var group = Assert.Single(new Catalog(Decks, uncategorized).SpreadGroups);
 
         Assert.Null(group.Header);
         Assert.Equal(4, group.Spreads.Count);

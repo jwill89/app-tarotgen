@@ -63,7 +63,7 @@ final class CardReportDataTest extends TestCase
 
     public function testFirstReportCreatesRowWithCountOneAndDeckName(): void
     {
-        $this->reports->report(1, 0, 'The Fool', CardReportReason::Artefact, '');
+        $this->reports->report(1, 0, 'The Fool', CardReportReason::Artifact, '');
 
         $rows = $this->reports->get(false);
         $this->assertCount(1, $rows);
@@ -78,7 +78,7 @@ final class CardReportDataTest extends TestCase
 
     public function testReReportingTheSameCardIncrementsTheCounter(): void
     {
-        $this->reports->report(1, 5, 'The Hierophant', CardReportReason::Artefact, '');
+        $this->reports->report(1, 5, 'The Hierophant', CardReportReason::Artifact, '');
         $this->reports->report(1, 5, 'The Hierophant', CardReportReason::Quality, '');
         $this->reports->report(1, 5, 'The Hierophant', CardReportReason::Cropping, '');
 
@@ -90,9 +90,9 @@ final class CardReportDataTest extends TestCase
 
     public function testDifferentCardsAndDecksAreSeparateRows(): void
     {
-        $this->reports->report(1, 5, 'A', CardReportReason::Artefact, '');
-        $this->reports->report(1, 6, 'B', CardReportReason::Artefact, '');
-        $this->reports->report(2, 5, 'C', CardReportReason::Artefact, '');
+        $this->reports->report(1, 5, 'A', CardReportReason::Artifact, '');
+        $this->reports->report(1, 6, 'B', CardReportReason::Artifact, '');
+        $this->reports->report(2, 5, 'C', CardReportReason::Artifact, '');
 
         $rows = $this->reports->get(false);
         $this->assertCount(3, $rows);
@@ -103,8 +103,8 @@ final class CardReportDataTest extends TestCase
 
     public function testEmptyCardNameDoesNotOverwriteAnExistingName(): void
     {
-        $this->reports->report(1, 5, 'The Hierophant', CardReportReason::Artefact, '');
-        $this->reports->report(1, 5, '', CardReportReason::Artefact, '');
+        $this->reports->report(1, 5, 'The Hierophant', CardReportReason::Artifact, '');
+        $this->reports->report(1, 5, '', CardReportReason::Artifact, '');
 
         $rows = $this->reports->get(false);
         $this->assertSame('The Hierophant', $rows[0]->card_name);
@@ -125,7 +125,7 @@ final class CardReportDataTest extends TestCase
     public function testReportWithoutAReasonOnlyBumpsTheCounter(): void
     {
         // Older plugin builds report without a reason; their details are never stored.
-        $this->reports->report(1, 5, 'The Hierophant', CardReportReason::Artefact, 'Dust, top left.');
+        $this->reports->report(1, 5, 'The Hierophant', CardReportReason::Artifact, 'Dust, top left.');
         $this->reports->report(1, 5, 'The Hierophant', null, 'ignored');
 
         $report = $this->reports->get(false)[0];
@@ -136,7 +136,7 @@ final class CardReportDataTest extends TestCase
 
     public function testSubmissionsAreListedNewestFirst(): void
     {
-        $this->reports->report(1, 5, 'The Hierophant', CardReportReason::Artefact, 'first');
+        $this->reports->report(1, 5, 'The Hierophant', CardReportReason::Artifact, 'first');
         $this->reports->report(1, 5, 'The Hierophant', CardReportReason::Quality, 'second');
 
         // Same-second reports fall back to insertion order, newest first.
@@ -149,7 +149,7 @@ final class CardReportDataTest extends TestCase
 
     public function testResolveHidesFromOpenListButReopensOnNewReport(): void
     {
-        $this->reports->report(1, 5, 'The Hierophant', CardReportReason::Artefact, '');
+        $this->reports->report(1, 5, 'The Hierophant', CardReportReason::Artifact, '');
         $id = $this->reports->get(false)[0]->report_id;
 
         $this->assertTrue($this->reports->setResolved($id, true));
@@ -157,7 +157,7 @@ final class CardReportDataTest extends TestCase
         $this->assertCount(1, $this->reports->get(true));            // still visible with all
 
         // A fresh report reopens it and bumps the count.
-        $this->reports->report(1, 5, 'The Hierophant', CardReportReason::Artefact, '');
+        $this->reports->report(1, 5, 'The Hierophant', CardReportReason::Artifact, '');
         $open = $this->reports->get(false);
         $this->assertCount(1, $open);
         $this->assertNull($open[0]->resolved_at);
@@ -166,7 +166,7 @@ final class CardReportDataTest extends TestCase
 
     public function testReportingAResolvedCardStartsANewRound(): void
     {
-        $this->reports->report(1, 5, 'The Hierophant', CardReportReason::Artefact, 'old problem');
+        $this->reports->report(1, 5, 'The Hierophant', CardReportReason::Artifact, 'old problem');
         $this->reports->setResolved($this->reports->get(false)[0]->report_id, true);
 
         $this->reports->report(1, 5, 'The Hierophant', CardReportReason::WrongCard, 'new problem');
@@ -178,8 +178,8 @@ final class CardReportDataTest extends TestCase
 
     public function testFurtherReportsOnAnOpenCardStayInTheSameRound(): void
     {
-        $this->reports->report(1, 5, 'The Hierophant', CardReportReason::Artefact, 'one');
-        $this->reports->report(1, 5, 'The Hierophant', CardReportReason::Artefact, 'two');
+        $this->reports->report(1, 5, 'The Hierophant', CardReportReason::Artifact, 'one');
+        $this->reports->report(1, 5, 'The Hierophant', CardReportReason::Artifact, 'two');
 
         $report = $this->reports->get(false)[0];
         $this->assertSame(1, $report->round);
@@ -189,7 +189,7 @@ final class CardReportDataTest extends TestCase
     public function testAdminReopenKeepsTheSameRound(): void
     {
         // Reopening undoes a resolve; it isn't a new problem, so the reasons stay current.
-        $this->reports->report(1, 5, 'The Hierophant', CardReportReason::Artefact, 'still dusty');
+        $this->reports->report(1, 5, 'The Hierophant', CardReportReason::Artifact, 'still dusty');
         $id = $this->reports->get(false)[0]->report_id;
 
         $this->reports->setResolved($id, true);
@@ -204,7 +204,7 @@ final class CardReportDataTest extends TestCase
     {
         $this->reports->report(1, 6, 'The Lovers', CardReportReason::Quality, 'blurry');
         // Reported twice, so it lists first.
-        $this->reports->report(2, 5, 'The Hierophant', CardReportReason::Artefact, 'dusty');
+        $this->reports->report(2, 5, 'The Hierophant', CardReportReason::Artifact, 'dusty');
         $this->reports->report(2, 5, 'The Hierophant', CardReportReason::Cropping, 'crooked');
         $id = $this->reports->get(false)[0]->report_id;
         $this->reports->setResolved($id, true);
@@ -223,8 +223,8 @@ final class CardReportDataTest extends TestCase
 
     public function testOpenReportsSortBeforeResolvedOnes(): void
     {
-        $this->reports->report(1, 5, 'A', CardReportReason::Artefact, '');
-        $this->reports->report(1, 6, 'B', CardReportReason::Artefact, '');
+        $this->reports->report(1, 5, 'A', CardReportReason::Artifact, '');
+        $this->reports->report(1, 6, 'B', CardReportReason::Artifact, '');
 
         // Resolve either one; the open one must still sort first in the full list.
         $this->reports->setResolved($this->reports->get(false)[0]->report_id, true);

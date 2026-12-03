@@ -15,7 +15,7 @@ import {
   row,
   tableRows,
   column,
-  labelled,
+  labeled,
   link,
   pageTitle,
   apiCalls,
@@ -184,8 +184,8 @@ describe('admin SpreadSubmissionsView', () => {
     await mountPage(SpreadSubmissionsView, { path: '/admin/spreads/submissions' })
     await click(button('Preview', row('Crossroads')))
 
-    expect(labelled('Publish in').textContent.trim()).toBe('General')
-    await choose(labelled('Publish in'), 'Career')
+    expect(labeled('Publish in').textContent.trim()).toBe('General')
+    await choose(labeled('Publish in'), 'Career')
     await click(button('Approve', preview()))
 
     expect(apiCalls(api)).toContainEqual([

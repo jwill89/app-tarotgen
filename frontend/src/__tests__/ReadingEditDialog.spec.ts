@@ -5,7 +5,7 @@ import { TooltipProvider } from 'reka-ui'
 import ReadingEditDialog from '@/components/ReadingEditDialog.vue'
 import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import { mountWithApp, cleanup, signIn, stubApi, testUser, problem } from './helpers/app'
-import { apiCalls, button, click, labelled, typeInto, valueOf } from './helpers/page'
+import { apiCalls, button, click, labeled, typeInto, valueOf } from './helpers/page'
 import type { AccountReading } from '@/types'
 
 const stored: AccountReading = {
@@ -66,9 +66,9 @@ describe('ReadingEditDialog', () => {
   it('opens with the reading as it is', async () => {
     await openDialog()
 
-    expect(valueOf(labelled('Reading Title'))).toBe('Morning reflection')
-    expect(valueOf(labelled('Question'))).toBe('Should I take the job?')
-    expect(valueOf(labelled('For'))).toBe('My sister')
+    expect(valueOf(labeled('Reading Title'))).toBe('Morning reflection')
+    expect(valueOf(labeled('Question'))).toBe('Should I take the job?')
+    expect(valueOf(labeled('For'))).toBe('My sister')
     expect(
       [...document.body.querySelectorAll('.tag-input__chip')].map((c) => c.textContent),
     ).toEqual(['career'])
@@ -77,8 +77,8 @@ describe('ReadingEditDialog', () => {
       dialog()?.querySelector('.myst-segmented__btn[data-state="on"]')?.textContent.trim(),
     ).toBe('Password')
     // The reading has a password already: a blank field keeps it.
-    expect(labelled('New Password (optional)')).toBeTruthy()
-    expect(labelled('Hide my display name on this reading').getAttribute('aria-checked')).toBe(
+    expect(labeled('New Password (optional)')).toBeTruthy()
+    expect(labeled('Hide my display name on this reading').getAttribute('aria-checked')).toBe(
       'true',
     )
   })
@@ -89,10 +89,10 @@ describe('ReadingEditDialog', () => {
     })
     const { wrapper, saved, current } = await openDialog()
 
-    await typeInto(labelled('Question'), '  Will it last? ')
-    await typeInto(labelled('For'), '')
+    await typeInto(labeled('Question'), '  Will it last? ')
+    await typeInto(labeled('For'), '')
     wrapper.findComponent(MarkdownEditor).vm.$emit('update:modelValue', '## Past')
-    await click(labelled('Hide my display name on this reading'))
+    await click(labeled('Hide my display name on this reading'))
     await click(button('Save'))
 
     expect(apiCalls(api)).toEqual([
@@ -118,7 +118,7 @@ describe('ReadingEditDialog', () => {
     const api = stubApi({ 'PATCH /account/readings/abc123': { body: stored } })
     await openDialog()
 
-    await typeInto(labelled('New Password (optional)'), 'n3w-secret')
+    await typeInto(labeled('New Password (optional)'), 'n3w-secret')
     await click(button('Save'))
 
     expect(apiCalls(api)[0]?.[2]).toMatchObject({ visibility: 'password', password: 'n3w-secret' })

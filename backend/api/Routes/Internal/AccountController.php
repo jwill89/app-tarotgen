@@ -853,7 +853,7 @@ class AccountController extends AbstractController
         $deckId = (int) ($params['deck_id'] ?? 0);
 
         // An unknown deck (e.g. one deleted while the page was open) would fail the
-        // favourite's foreign key as a 500. A pending submission
+        // favorite's foreign key as a 500. A pending submission
         // gets the same answer: only admins may learn that its id exists.
         $deck = $deckId < 1 ? null : $this->decks->get($deckId);
         if (!$deck instanceof Deck || !$deck->approved) {

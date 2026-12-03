@@ -16,7 +16,7 @@ import {
   row,
   tableRows,
   column,
-  labelled,
+  labeled,
   valueOf,
   typeInto,
   enterNumber,
@@ -132,7 +132,7 @@ describe('admin DecksView', () => {
     it('filters by name, artist or ID as the admin types', async () => {
       stubApi(loads())
       await mountPage(DecksView, { path: '/admin/decks' })
-      const search = labelled('Search decks by name, artist, or ID...')
+      const search = labeled('Search decks by name, artist, or ID...')
 
       await typeInto(search, 'celest')
       expect(column(1, approvedTable())).toEqual(['Celestial Tarot'])
@@ -210,11 +210,11 @@ describe('admin DecksView', () => {
       await click(button('Add Deck'))
 
       expect(dialog('Add Deck')).not.toBeNull()
-      expect(valueOf(labelled('Name'))).toBe('')
-      expect(labelled('Deck System').textContent.trim()).toBe('Rider-Waite-Smith — 78 cards')
-      expect(valueOf(labelled('Additional Cards'))).toBe('0')
-      expect(valueOf(labelled('Width'))).toBe('5')
-      expect(valueOf(labelled('Height'))).toBe('8.6')
+      expect(valueOf(labeled('Name'))).toBe('')
+      expect(labeled('Deck System').textContent.trim()).toBe('Rider-Waite-Smith — 78 cards')
+      expect(valueOf(labeled('Additional Cards'))).toBe('0')
+      expect(valueOf(labeled('Width'))).toBe('5')
+      expect(valueOf(labeled('Height'))).toBe('8.6')
     })
 
     it('creates the deck from the form, then refreshes both lists and closes', async () => {
@@ -223,12 +223,12 @@ describe('admin DecksView', () => {
       await mountPage(DecksView, { path: '/admin/decks' })
       await click(button('Add Deck'))
 
-      await typeInto(labelled('Name'), 'Wild Unknown')
-      await typeInto(labelled('Artist'), 'Kim Krans')
-      await typeInto(labelled('Purchase URL'), 'https://example.test/wild')
-      await choose(labelled('Deck System'), 'Thoth — 78 cards')
-      await enterNumber(labelled('Additional Cards'), 2)
-      await enterNumber(labelled('Height'), 9)
+      await typeInto(labeled('Name'), 'Wild Unknown')
+      await typeInto(labeled('Artist'), 'Kim Krans')
+      await typeInto(labeled('Purchase URL'), 'https://example.test/wild')
+      await choose(labeled('Deck System'), 'Thoth — 78 cards')
+      await enterNumber(labeled('Additional Cards'), 2)
+      await enterNumber(labeled('Height'), 9)
       api.mockClear()
       await click(button('Create'))
 
@@ -260,7 +260,7 @@ describe('admin DecksView', () => {
       })
       await mountPage(DecksView, { path: '/admin/decks' })
       await click(button('Add Deck'))
-      await typeInto(labelled('Name'), 'Wild Unknown')
+      await typeInto(labeled('Name'), 'Wild Unknown')
       api.mockClear()
 
       await click(button('Create'))
@@ -269,7 +269,7 @@ describe('admin DecksView', () => {
         'POST /api/admin/decks',
       ])
       expect(toasts()).toEqual(['Could not create the deck.'])
-      expect(valueOf(labelled('Name'))).toBe('Wild Unknown')
+      expect(valueOf(labeled('Name'))).toBe('Wild Unknown')
     })
 
     it('falls back to the first system when there is no RWS', async () => {
@@ -278,7 +278,7 @@ describe('admin DecksView', () => {
 
       await click(button('Add Deck'))
 
-      expect(labelled('Deck System').textContent.trim()).toBe('Thoth — 78 cards')
+      expect(labeled('Deck System').textContent.trim()).toBe('Thoth — 78 cards')
     })
 
     it('closes on Cancel without saving', async () => {
@@ -304,9 +304,9 @@ describe('admin DecksView', () => {
 
       await click(button('Edit', row('Celestial Tarot')))
       expect(dialog('Edit Deck #2')).not.toBeNull()
-      expect(valueOf(labelled('Artist'))).toBe('Kay Steventon')
+      expect(valueOf(labeled('Artist'))).toBe('Kay Steventon')
 
-      await typeInto(labelled('Name'), 'Celestial Tarot (2nd ed.)')
+      await typeInto(labeled('Name'), 'Celestial Tarot (2nd ed.)')
       api.mockClear()
       await click(button('Save'))
 
@@ -326,7 +326,7 @@ describe('admin DecksView', () => {
       await click(button('Edit', row('Golden Tarot')))
 
       expect(dialog('Edit Deck #9')).not.toBeNull()
-      expect(valueOf(labelled('Name'))).toBe('Golden Tarot')
+      expect(valueOf(labeled('Name'))).toBe('Golden Tarot')
     })
   })
 

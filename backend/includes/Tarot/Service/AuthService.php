@@ -321,7 +321,7 @@ class AuthService
             return ['ok' => false, 'reason' => 'missing', 'error' => 'Account not found.'];
         }
 
-        // Allow keeping the same name (e.g. a capitalisation change); otherwise
+        // Allow keeping the same name (e.g. a capitalization change); otherwise
         // the name must be free.
         if (
             mb_strtolower($displayName) !== mb_strtolower($current->display_name)

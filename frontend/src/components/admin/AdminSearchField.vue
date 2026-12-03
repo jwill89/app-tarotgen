@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** The search box above an admin table, optionally labelled when it shares a row with filters. */
+/** The search box above an admin table, optionally labeled when it shares a row with filters. */
 import { useId } from 'vue'
 import { byPrefixAndName } from '@/fontawesome'
 

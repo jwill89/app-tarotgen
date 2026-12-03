@@ -75,7 +75,7 @@ final class ListPayloadsTest extends HttpTestCase
         $this->assertSame(['cred-abc'], array_column($list, 'credential_id'));
     }
 
-    public function testTheFavouritesListSendsWhatItDocuments(): void
+    public function testTheFavoritesListSendsWhatItDocuments(): void
     {
         $user = $this->createUser('fan@example.test');
         $this->service(FavoriteSpreadData::class)->add($user->user_id, 'personal', 7);

@@ -11,7 +11,7 @@ use Tarot\Utility\Clock;
 use Tarot\Utility\Input;
 
 /**
- * What a reader may send about a reading, checked and normalised in one place:
+ * What a reader may send about a reading, checked and normalized in one place:
  * the journal fields (question, querent, tags), who can open it, a guest's
  * expiry, and My Readings' filters. Drawing a reading (ReadingService) and
  * editing one (PATCH /account/readings/{id}) take the same rules from here.
@@ -74,7 +74,7 @@ final class ReadingInput
     /**
      * A reading's tags from a list of strings or one comma-separated string
      * (what a form post sends). Commas separate tags inside a string too; each
-     * is normalised (tag()), and blanks and repeats are dropped.
+     * is normalized (tag()), and blanks and repeats are dropped.
      *
      * @return list<string>
      * @throws ApiException Over TAGS_MAX tags, a tag over TAG_MAX characters, or a tag that isn't text.

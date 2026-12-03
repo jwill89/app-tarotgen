@@ -47,7 +47,7 @@ public sealed class TarotApiClient : IDisposable
     /// <summary>The site's origin, with no trailing slash.</summary>
     public string SiteUrl { get; }
 
-    /// <summary>The plugin's linked cancellation token (cancelled on dispose).</summary>
+    /// <summary>The plugin's linked cancellation token (canceled on dispose).</summary>
     public CancellationToken Token => this.cts.Token;
 
     /// <summary>An account token is present (unlocks finalize / favorites / My Readings).</summary>

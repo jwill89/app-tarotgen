@@ -15,7 +15,7 @@ import {
   tableRows,
   column,
   header,
-  labelled,
+  labeled,
   valueOf,
   typeInto,
   enterNumber,
@@ -114,7 +114,7 @@ describe('admin SpecialCardsView', () => {
     it('narrows the list to one deck, and back to all', async () => {
       const api = stubApi(loads())
       await mountPage(SpecialCardsView, { path: '/admin/special-cards' })
-      const filter = labelled('Filter by Deck')
+      const filter = labeled('Filter by Deck')
       expect(await optionsOf(filter)).toEqual(['All Decks', 'Wild Unknown', 'Celestial Tarot'])
       api.mockClear()
 
@@ -129,7 +129,7 @@ describe('admin SpecialCardsView', () => {
     it('searches by card name, card ID or deck name', async () => {
       stubApi(loads())
       await mountPage(SpecialCardsView, { path: '/admin/special-cards' })
-      const search = labelled('Search')
+      const search = labeled('Search')
 
       await typeInto(search, 'seek')
       expect(cardNames()).toEqual(['The Seeker'])
@@ -171,18 +171,18 @@ describe('admin SpecialCardsView', () => {
       await click(button('Add Special Card'))
 
       expect(dialog('Add Special Card')).not.toBeNull()
-      expect(labelled('Deck').textContent.trim()).toBe('Wild Unknown')
-      expect(valueOf(labelled('Name'))).toBe('')
+      expect(labeled('Deck').textContent.trim()).toBe('Wild Unknown')
+      expect(valueOf(labeled('Name'))).toBe('')
     })
 
     it('opens on the deck the list is narrowed to', async () => {
       stubApi(loads())
       await mountPage(SpecialCardsView, { path: '/admin/special-cards' })
-      await choose(labelled('Filter by Deck'), 'Celestial Tarot')
+      await choose(labeled('Filter by Deck'), 'Celestial Tarot')
 
       await click(button('Add Special Card'))
 
-      expect(labelled('Deck').textContent.trim()).toBe('Celestial Tarot')
+      expect(labeled('Deck').textContent.trim()).toBe('Celestial Tarot')
     })
 
     it('creates the card under the chosen deck, then reloads and closes', async () => {
@@ -193,11 +193,11 @@ describe('admin SpecialCardsView', () => {
       await mountPage(SpecialCardsView, { path: '/admin/special-cards' })
       await click(button('Add Special Card'))
 
-      await choose(labelled('Deck'), 'Celestial Tarot')
-      await enterNumber(labelled('Card ID'), 80)
-      await typeInto(labelled('Name'), 'The Eclipse')
-      await typeInto(labelled('Keywords'), 'shadow, hidden')
-      await typeInto(labelled('Meaning (Reversed)'), 'Clarity returns.')
+      await choose(labeled('Deck'), 'Celestial Tarot')
+      await enterNumber(labeled('Card ID'), 80)
+      await typeInto(labeled('Name'), 'The Eclipse')
+      await typeInto(labeled('Keywords'), 'shadow, hidden')
+      await typeInto(labeled('Meaning (Reversed)'), 'Clarity returns.')
       api.mockClear()
       await click(button('Create'))
 
@@ -244,13 +244,13 @@ describe('admin SpecialCardsView', () => {
       })
       await mountPage(SpecialCardsView, { path: '/admin/special-cards' })
       await click(button('Add Special Card'))
-      await enterNumber(labelled('Card ID'), 79)
-      await typeInto(labelled('Name'), 'Duplicate')
+      await enterNumber(labeled('Card ID'), 79)
+      await typeInto(labeled('Name'), 'Duplicate')
 
       await click(button('Create'))
 
       expect(toasts()).toEqual(['Card ID 79 is taken.'])
-      expect(valueOf(labelled('Name'))).toBe('Duplicate')
+      expect(valueOf(labeled('Name'))).toBe('Duplicate')
     })
 
     it('keeps the other decks listed after saving while narrowed to one deck', async () => {
@@ -267,11 +267,11 @@ describe('admin SpecialCardsView', () => {
         },
       })
       await mountPage(SpecialCardsView, { path: '/admin/special-cards' })
-      const filter = labelled('Filter by Deck')
+      const filter = labeled('Filter by Deck')
       await choose(filter, 'Celestial Tarot')
       await click(button('Add Special Card'))
-      await enterNumber(labelled('Card ID'), 80)
-      await typeInto(labelled('Name'), 'The Eclipse')
+      await enterNumber(labeled('Card ID'), 80)
+      await typeInto(labeled('Name'), 'The Eclipse')
       await click(button('Create'))
 
       expect(cardNames()).toEqual(['The Comet', 'The Eclipse'])
@@ -291,11 +291,11 @@ describe('admin SpecialCardsView', () => {
 
       await click(button('Edit', row('Wildcard')))
       expect(dialog('Edit Special Card')).not.toBeNull()
-      expect(labelled('Deck').hasAttribute('disabled')).toBe(true)
-      expect(valueOf(labelled('Card ID'))).toBe('80')
-      expect(labelled('Card ID').hasAttribute('disabled')).toBe(true)
+      expect(labeled('Deck').hasAttribute('disabled')).toBe(true)
+      expect(valueOf(labeled('Card ID'))).toBe('80')
+      expect(labeled('Card ID').hasAttribute('disabled')).toBe(true)
 
-      await typeInto(labelled('Advice'), 'Trust the unexpected.')
+      await typeInto(labeled('Advice'), 'Trust the unexpected.')
       api.mockClear()
       await click(button('Save'))
 

@@ -21,7 +21,7 @@ export function useFavoriteSpreads() {
         favorites.value = res.data
       } else if (res.status !== 401) {
         // A 401 is an expired session, which the router's revalidation handles.
-        useToasts().error(`Couldn't load your favourite spreads. ${res.error}`, { detail: res })
+        useToasts().error(`Couldn't load your favorite spreads. ${res.error}`, { detail: res })
       }
     })().finally(() => {
       inFlight = null
@@ -74,7 +74,7 @@ export function useFavoriteSpreads() {
       : await addFavorite(spreadType, spreadId)
     // Callers fire-and-forget (the star just doesn't change), so say it here.
     if (!ok) {
-      useToasts().error("Couldn't update your favourite spreads. Please try again.")
+      useToasts().error("Couldn't update your favorite spreads. Please try again.")
     }
     return ok
   }

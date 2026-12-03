@@ -46,7 +46,7 @@ function field(label: string): HTMLInputElement {
   const el = [...document.body.querySelectorAll('label')].find((l) => text(l) === label)
   const input = el && document.getElementById(el.htmlFor)
   if (!(input instanceof HTMLInputElement)) {
-    throw new Error(`No field labelled "${label}"`)
+    throw new Error(`No field labeled "${label}"`)
   }
   return input
 }
@@ -215,7 +215,7 @@ describe('AccountSpreadsView', () => {
       expect(names()).toEqual(['Daily Pull'])
     })
 
-    it('keeps the spread when the warning is cancelled', async () => {
+    it('keeps the spread when the warning is canceled', async () => {
       const api = stubApi({ 'GET /account/spreads': { body: [spread(1, 'Two Paths')] } })
       await mountWithApp(Page, { path: '/account/spreads' })
 

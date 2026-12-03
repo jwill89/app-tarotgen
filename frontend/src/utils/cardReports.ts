@@ -20,8 +20,8 @@ export interface ReportReasonOption {
 // Keyed by reason so adding a case to CardReportReason fails type-checking
 // until it has copy here too.
 const REASON_COPY: Record<CardReportReason, Omit<ReportReasonOption, 'value'>> = {
-  artefact: {
-    label: 'Scan artefact',
+  artifact: {
+    label: 'Scan artifact',
     hint: 'Dust, scratches, glare, or smudges on the image.',
     placeholder: 'Where is it? e.g. a dust speck near the top-left corner',
   },

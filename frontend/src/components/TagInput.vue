@@ -41,9 +41,9 @@ const model = defineModel<string[]>({ required: true })
 const draft = ref('')
 const input = useTemplateRef<{ $el: HTMLInputElement }>('input')
 
-// Whatever Reka adds arrives normalised (convertValue). Text it adds whole —
+// Whatever Reka adds arrives normalized (convertValue). Text it adds whole —
 // on blur, say — can still hold commas, which separate tags as the server
-// reads them; this splits there and drops what normalises to nothing ("#") and
+// reads them; this splits there and drops what normalizes to nothing ("#") and
 // any repeat.
 const tags = computed<string[]>({
   get: () => model.value,

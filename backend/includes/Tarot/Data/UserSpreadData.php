@@ -107,8 +107,8 @@ class UserSpreadData extends AbstractData
 
     /**
      * Delete one of a user's spreads. True only when a row was removed: the
-     * caller then drops every favourite of it, so a false "deleted" for someone
-     * else's spread would wipe its owner's favourites.
+     * caller then drops every favorite of it, so a false "deleted" for someone
+     * else's spread would wipe its owner's favorites.
      */
     public function delete(int $userId, int $userSpreadId): bool
     {

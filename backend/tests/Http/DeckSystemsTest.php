@@ -12,7 +12,7 @@ use Tarot\Repository\DeckSystemRepository;
 use Tarot\Repository\UserRepository;
 
 /**
- * The public deck-system catalogue and submissions to it: a signed-in visitor's
+ * The public deck-system catalog and submissions to it: a signed-in visitor's
  * system waits for review (until then only an admin sees it), an admin's is
  * published at once, and every card in the system has to be named.
  */

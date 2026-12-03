@@ -17,17 +17,17 @@ function button(name: string): HTMLButtonElement {
 }
 
 /** The control a `<label>` with this text points at. */
-function labelled(label: string): HTMLElement {
+function labeled(label: string): HTMLElement {
   const el = [...document.body.querySelectorAll('label')].find((l) => text(l) === label)
   const control = el && document.getElementById(el.htmlFor)
   if (!control) {
-    throw new Error(`Nothing is labelled "${label}"`)
+    throw new Error(`Nothing is labeled "${label}"`)
   }
   return control
 }
 
 function field(label: string): HTMLInputElement {
-  const input = labelled(label)
+  const input = labeled(label)
   if (!(input instanceof HTMLInputElement)) {
     throw new Error(`"${label}" is not a text field`)
   }
@@ -115,7 +115,7 @@ describe('LoginView', () => {
       await mountWithApp(LoginView, { path: '/login' })
 
       await fillIn()
-      await click(labelled('Remember me'))
+      await click(labeled('Remember me'))
       await click(button('Log In'))
 
       expect(sentTo(api, '/auth/login')).toMatchObject({ remember_me: true })
@@ -264,7 +264,7 @@ describe('LoginView', () => {
 
       await click(button('Sign in with Passkey'))
 
-      expect(pageText()).toContain('Passkey authentication was cancelled or not allowed.')
+      expect(pageText()).toContain('Passkey authentication was canceled or not allowed.')
       expect(router.currentRoute.value.name).toBe('login')
     })
   })
