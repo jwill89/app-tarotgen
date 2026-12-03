@@ -13,8 +13,10 @@ const decks = [
   deck(3, 'Thoth Tarot', 'Lady Frieda Harris', 'Thoth'),
 ]
 
+/** The decks the list offers. The empty message is an option too, a disabled
+ *  one, so it isn't counted. */
 const options = () =>
-  [...document.body.querySelectorAll('[role="option"]')].map(
+  [...document.body.querySelectorAll('[role="option"]:not([aria-disabled="true"])')].map(
     (o) => o.querySelector('.myst-combobox__item-name')?.textContent,
   )
 
@@ -58,7 +60,8 @@ describe('DeckComboBox', () => {
     await flushPromises()
 
     expect(options()).toEqual([])
-    expect(document.body.textContent).toContain('No decks found.')
+    const empty = document.body.querySelector('[role="option"][aria-disabled="true"]')
+    expect(empty?.textContent.trim()).toBe('No decks found.')
   })
 
   it('picks the first match with Enter and reports its id', async () => {

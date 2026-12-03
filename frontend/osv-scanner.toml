@@ -1,10 +1,20 @@
 # The advisories OSV-Scanner may pass over for this lockfile: each reaches only lint, test
 # or build tooling, and no fix fits its dependents' ranges. Each is looked at again by its date.
 
-# minimatch 7.0.0 to 11.0.0: denial of service from a crafted glob pattern. It comes with
-# ESLint 10, @eslint/config-array, typescript-eslint and eslint-plugin-jsx-a11y-x (lint/web),
-# which all require ^10.2, and the fix is 11.0.1. Our own lint config writes every pattern.
+# Both minimatch advisories below come with editorconfig 3.0.2, which pins minimatch ~10.2.4,
+# through js-beautify 2.0.3 (the newest, which takes only editorconfig ^3.0.2) and
+# @vue/test-utils. No 3.x editorconfig takes minimatch 11, and the specs only pretty-print
+# markup with js-beautify, which reads no .editorconfig there.
+
+# minimatch 7.0.0 to 11.0.0: denial of service from a crafted glob pattern. The fix is 11.0.1.
 [[IgnoredVulns]]
 id = "GHSA-g3hv-75wg-m249"
-ignoreUntil = 2027-02-07
-reason = "Dev tooling only (ESLint through lint/web); the fix, minimatch 11.0.1, is outside ESLint's ^10.2 range."
+ignoreUntil = 2027-03-03
+reason = "Test tooling only (@vue/test-utils through js-beautify and editorconfig 3.0.2); the fix, minimatch 11.0.1, is outside editorconfig's ~10.2.4 range."
+
+# minimatch 7.4.0 to 11.0.7: minimatch.escape() can return a pattern that matches more or
+# less than the literal text. The fix is 11.0.8.
+[[IgnoredVulns]]
+id = "GHSA-c859-jr93-m5j4"
+ignoreUntil = 2027-03-03
+reason = "Test tooling only (@vue/test-utils through js-beautify and editorconfig 3.0.2); the fix, minimatch 11.0.8, is outside editorconfig's ~10.2.4 range."

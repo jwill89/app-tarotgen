@@ -30,9 +30,10 @@ const options = [celtic, threeCard, single, mine]
 
 const FREE_DRAW = 'No Spread (Free Draw)'
 
-/** Every option's text as the list shows it, the free-draw choice included. */
+/** Every option's text as the list shows it, the free-draw choice included.
+ *  The empty message is an option too, a disabled one, so it isn't counted. */
 const listed = () =>
-  [...document.body.querySelectorAll('[role="option"]')].map(
+  [...document.body.querySelectorAll('[role="option"]:not([aria-disabled="true"])')].map(
     (o) => o.querySelector('.myst-combobox__item-name')?.textContent ?? o.textContent.trim(),
   )
 
@@ -189,7 +190,8 @@ describe('SpreadComboBox', () => {
     await search(input, 'zzz')
 
     expect(listed()).toEqual([])
-    expect(document.body.textContent).toContain('No spreads found.')
+    const empty = document.body.querySelector('[role="option"][aria-disabled="true"]')
+    expect(empty?.textContent.trim()).toBe('No spreads found.')
   })
 
   it('picks the first match with Enter and reports it', async () => {
