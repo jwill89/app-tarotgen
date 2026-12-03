@@ -60,7 +60,7 @@
     "jsdom": "^31.0.1",
     "knip": "^6.50.0",
     "postcss-scss": "^4.0.9",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.2",
     "sass-embedded": "^1.108.2",
     "stylelint": "^18.2.0",
     "typescript": "~6.0.3",
