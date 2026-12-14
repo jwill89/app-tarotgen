@@ -90,6 +90,20 @@ describe('BaseSelect', () => {
     expect(document.body.querySelector('[role="listbox"]')).toBeNull()
   })
 
+  it('says nothing when the option already chosen is picked again', async () => {
+    const { wrapper, trigger } = await mountSelect(2)
+    await open(trigger)
+
+    const thoth = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')][1]!
+    thoth.focus()
+    thoth.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    expect(trigger.text()).toBe('Thoth')
+    expect(document.body.querySelector('[role="listbox"]')).toBeNull()
+  })
+
   it('does not open while disabled', async () => {
     const { trigger } = await mountSelect(1, { disabled: true })
 

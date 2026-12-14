@@ -24,8 +24,9 @@ jobs:
     name: Package (Release)
     # Linux: the .csproj enables Windows targeting off Windows, and DALAMUD_HOME
     # says where Dalamud is.
-    # A pull request from a fork runs on GitHub's runners, never on a self-hosted one.
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}
+    # Another repo's pull request, and Dependabot's branches, run on GitHub's runners, never
+    # on a self-hosted one.
+    runs-on: ${{ (github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository || startsWith(github.head_ref || github.ref_name, 'dependabot/')) && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}
     env:
       # Each check runs through Invoke-CiCheck.ps1, which records it for the run's report.
       CI_TOOLS: ${{ github.workspace }}/shared/ci
@@ -87,7 +88,7 @@ jobs:
   report:
     needs: [package]
     if: failure()
-    uses: jwill89/shared-tooling/.github/workflows/report.yml@v4.0.1
+    uses: jwill89/shared-tooling/.github/workflows/report.yml@v4.2.0
     permissions:
       contents: read
       actions: read

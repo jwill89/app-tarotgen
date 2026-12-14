@@ -8,6 +8,12 @@ Releases before 5.0.0 were reconstructed from the Git history; their dates are t
 
 ## [Unreleased]
 
+## [6.2.1] - 2026-12-13
+
+### Fixed
+
+- A number field left with text in it that isn't a number, which an input method can put there, went blank, and its form could be sent without the number. It now goes back to the last number it had.
+
 ## [6.2.0] - 2026-12-13
 
 ### Changed
@@ -424,7 +430,8 @@ Initial release.
 
 - A server-rendered PHP tarot reading generator with a jQuery front end and a lightbox card viewer.
 
-[Unreleased]: https://github.com/jwill89/app-tarotgen/compare/v6.2.0...HEAD
+[Unreleased]: https://github.com/jwill89/app-tarotgen/compare/v6.2.1...HEAD
+[6.2.1]: https://github.com/jwill89/app-tarotgen/compare/v6.2.0...v6.2.1
 [6.2.0]: https://github.com/jwill89/app-tarotgen/compare/v6.1.0...v6.2.0
 [6.1.0]: https://github.com/jwill89/app-tarotgen/compare/v6.0.0...v6.1.0
 [6.0.0]: https://github.com/jwill89/app-tarotgen/compare/v5.6.0...v6.0.0

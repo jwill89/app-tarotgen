@@ -5,7 +5,8 @@
  * increment, and the mystical styling. Usage:
  *   <NumberField v-model="count" :min="1" :max="78" />
  * The model changes when the field is left or Enter is pressed, never while a
- * number is being typed.
+ * number is being typed, and only ever to a number: a field left blank, or with
+ * something in it that isn't one, goes back to the number it had.
  */
 import { useTemplateRef, type ComponentPublicInstance } from 'vue'
 import {
@@ -17,7 +18,8 @@ import {
 
 const props = withDefaults(
   defineProps<{
-    /** The lowest number allowed. A field that has one always holds a number, so it can't be left blank. */
+    /** The number it holds: undefined for a field that starts blank, until one is entered. */
+    modelValue?: number
     min?: number
     max?: number
     step?: number
@@ -33,6 +35,7 @@ const props = withDefaults(
   // min/max are intentionally undefined by default — Reka treats an absent
   // bound as unbounded, so there is no sensible numeric default to supply.
   {
+    modelValue: undefined,
     step: 1,
     min: undefined,
     max: undefined,
@@ -43,23 +46,27 @@ const props = withDefaults(
   },
 )
 
-const model = defineModel<number>()
+const emit = defineEmits<{ 'update:modelValue': [value: number] }>()
+
+// Reka hands back the number each time the field is left, changed or not, and
+// undefined for a blank one, which a field only is while it has no number yet.
+function onUpdate(value: number | undefined): void {
+  if (value !== undefined && value !== props.modelValue) {
+    emit('update:modelValue', value)
+  }
+}
 
 const input = useTemplateRef<ComponentPublicInstance>('input')
 
 /**
  * Put the last number back into a field with no number in it, before Reka reads
  * it (hence the capture phase below). Reka commits a blank field as undefined,
- * which a form then sends, or a list sized by it reads as none, and steps a
+ * which would leave it blank while the model still holds its number, and steps a
  * blank field to the lowest number.
  */
 function restoreLastNumber(lastNumber: string): void {
   const el: unknown = input.value?.$el
-  if (
-    props.min !== undefined &&
-    el instanceof HTMLInputElement &&
-    !/\p{Decimal_Number}/u.test(el.value)
-  ) {
+  if (el instanceof HTMLInputElement && !/\p{Decimal_Number}/u.test(el.value)) {
     el.value = lastNumber
   }
 }
@@ -77,12 +84,14 @@ function onKeydown(event: KeyboardEvent, lastNumber: string): void {
 <template>
   <NumberFieldRoot
     v-slot="{ textValue }"
-    v-model="model"
+    :model-value="modelValue"
     :min="min"
     :max="max"
     :step="step"
     :disabled="disabled"
+    keep-value-on-unparsable-input
     class="myst-number"
+    @update:model-value="onUpdate"
   >
     <NumberFieldDecrement
       class="myst-number__btn"

@@ -33,11 +33,6 @@ updates:
       # supports TypeScript 7.1.
       - dependency-name: typescript
         update-types: ['version-update:semver-major']
-      # vue-tsc 3.3.14 turns a `//` in a static attribute (placeholder="https://") into
-      # broken virtual code, which stops it checking the rest of that template
-      # (held at 3.3.13). Only that version: the fix comes through.
-      - dependency-name: vue-tsc
-        versions: ['3.3.14']
       # The tools the shared lint/web config owns move to a new major together with
       # the plugins and configs that must match, and reach here with
       # `task shared:update`; a plugin of our own for one moves with it. Minors and

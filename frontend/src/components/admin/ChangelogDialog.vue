@@ -6,16 +6,11 @@
  * starts open. Open while mounted: the parent mounts it to show it.
  */
 import { ref } from 'vue'
-import {
-  AccordionRoot,
-  AccordionItem,
-  AccordionHeader,
-  AccordionTrigger,
-  AccordionContent,
-} from 'reka-ui'
+import { AccordionItem, AccordionHeader, AccordionTrigger, AccordionContent } from 'reka-ui'
 import { releases } from 'virtual:changelog'
 import { byPrefixAndName } from '@/fontawesome'
 import BaseModal from '@/components/BaseModal.vue'
+import MultiAccordion from '@/components/MultiAccordion.vue'
 import { renderMarkdown } from '@/utils/markdown'
 import type { ChangelogRelease } from '@/utils/changelog'
 
@@ -32,7 +27,7 @@ const open = ref<string[]>(newest ? [key(newest)] : [])
 
 <template>
   <BaseModal active title="Changelog" max-width="46rem" @close="emit('close')">
-    <AccordionRoot v-if="releases.length" v-model="open" type="multiple">
+    <MultiAccordion v-if="releases.length" v-model="open">
       <AccordionItem
         v-for="release in releases"
         :key="key(release)"
@@ -58,7 +53,7 @@ const open = ref<string[]>(newest ? [key(newest)] : [])
           <div class="content changelog-notes" v-html="renderMarkdown(release.body)"></div>
         </AccordionContent>
       </AccordionItem>
-    </AccordionRoot>
+    </MultiAccordion>
     <p v-else class="has-text-grey">No releases yet.</p>
   </BaseModal>
 </template>

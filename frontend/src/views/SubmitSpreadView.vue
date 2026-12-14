@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { byPrefixAndName } from '@/fontawesome'
+import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { explainSessionEnd, type ApiResult } from '@/composables/useApi'
@@ -19,15 +20,17 @@ const { submitSpread: sendSpread } = useSubmissions()
 const toasts = useToasts()
 
 const submitted = ref(false)
-const saveMode = ref<'public' | 'personal'>('public')
 
-const saveModeOptions = [
+type SaveMode = 'public' | 'personal'
+const saveMode = ref<SaveMode>('public')
+
+const saveModeOptions: { value: SaveMode; label: string; icon: IconDefinition }[] = [
   { value: 'public', label: 'Public Spread', icon: byPrefixAndName.fas.globe },
   { value: 'personal', label: 'Personal Spread', icon: byPrefixAndName.fas.lock },
 ]
 
 /** Where the spread being sent goes; the picker above the form can move on while it is out. */
-let sentTo: 'public' | 'personal' = 'public'
+let sentTo: SaveMode = 'public'
 
 async function submitSpread(payload: {
   name: string

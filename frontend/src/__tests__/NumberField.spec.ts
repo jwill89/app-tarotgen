@@ -85,6 +85,7 @@ describe('NumberField', () => {
       ['blank', ''],
       ['spaces', '  '],
       ['a lone minus sign', '-'],
+      ['something after the number', '12abc'],
     ])('goes back to the last number when left with %s', async (_what, typed) => {
       const { wrapper, input, value } = await mountField(5, { min: 1, max: 10 })
 
@@ -122,6 +123,22 @@ describe('NumberField', () => {
       expect(value()).toBe('5')
     })
 
+    it('keeps a number entered in a field that started blank', async () => {
+      const { wrapper, input, value } = await mountField(undefined, { min: 1 })
+
+      await input.setValue('7')
+      await input.trigger('blur')
+      await flushPromises()
+
+      for (const typed of ['', '7abc']) {
+        await input.setValue(typed)
+        await input.trigger('blur')
+        await flushPromises()
+        expect(value()).toBe('7')
+      }
+      expect(wrapper.emitted('update:modelValue')).toEqual([[7]])
+    })
+
     it('stays blank when it has no number yet', async () => {
       const { wrapper, input, value } = await mountField(undefined, { min: 1 })
 
@@ -130,7 +147,7 @@ describe('NumberField', () => {
       await flushPromises()
 
       expect(value()).toBe('')
-      expect(wrapper.emitted('update:modelValue') ?? []).not.toContainEqual([1])
+      expect(wrapper.emitted('update:modelValue')).toBeUndefined()
     })
   })
 

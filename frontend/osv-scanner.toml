@@ -9,12 +9,12 @@
 # minimatch 7.0.0 to 11.0.0: denial of service from a crafted glob pattern. The fix is 11.0.1.
 [[IgnoredVulns]]
 id = "GHSA-g3hv-75wg-m249"
-ignoreUntil = 2027-03-03
+effectiveUntil = 2027-03-03
 reason = "Test tooling only (@vue/test-utils through js-beautify and editorconfig 3.0.2); the fix, minimatch 11.0.1, is outside editorconfig's ~10.2.4 range."
 
 # minimatch 7.4.0 to 11.0.7: minimatch.escape() can return a pattern that matches more or
 # less than the literal text. The fix is 11.0.8.
 [[IgnoredVulns]]
 id = "GHSA-c859-jr93-m5j4"
-ignoreUntil = 2027-03-03
+effectiveUntil = 2027-03-03
 reason = "Test tooling only (@vue/test-utils through js-beautify and editorconfig 3.0.2); the fix, minimatch 11.0.8, is outside editorconfig's ~10.2.4 range."

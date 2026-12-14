@@ -12,13 +12,8 @@
  */
 import { byPrefixAndName } from '@/fontawesome'
 import { ref, computed, nextTick, useId } from 'vue'
-import {
-  AccordionRoot,
-  AccordionItem,
-  AccordionHeader,
-  AccordionTrigger,
-  AccordionContent,
-} from 'reka-ui'
+import { AccordionItem, AccordionHeader, AccordionTrigger, AccordionContent } from 'reka-ui'
+import MultiAccordion from '@/components/MultiAccordion.vue'
 import type { DeckSystemCard } from '@/types'
 
 const props = withDefaults(
@@ -141,9 +136,8 @@ defineExpose({ expandAll, collapseAll, revealFirstMissing })
 
   <slot name="hint" />
 
-  <AccordionRoot
+  <MultiAccordion
     v-model="openCards"
-    type="multiple"
     class="deck-system-cards"
     :class="{ 'is-scrollable': maxHeight !== null }"
     :style="listStyle"
@@ -284,7 +278,7 @@ defineExpose({ expandAll, collapseAll, revealFirstMissing })
         </div>
       </AccordionContent>
     </AccordionItem>
-  </AccordionRoot>
+  </MultiAccordion>
 </template>
 
 <style scoped>

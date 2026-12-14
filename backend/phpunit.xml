@@ -32,7 +32,7 @@
             <directory>tests/Http</directory>
         </testsuite>
     </testsuites>
-    <source>
+    <source ignoreIndirectDeprecations="true">
         <include>
             <directory>includes/Tarot</directory>
             <directory>api/Routes</directory>

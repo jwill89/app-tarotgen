@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { byPrefixAndName } from '@/fontawesome'
+import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import { ref, computed, nextTick, onMounted, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDecks } from '@/composables/useDecks'
@@ -76,8 +77,9 @@ const { errors, check, showRefusal, clearErrors, control, formError } = useFormE
 const showSaveSpreadModal = ref(false)
 const spreadName = ref('')
 const spreadDescription = ref('')
-const spreadSaveMode = ref<'public' | 'personal'>('personal')
-const spreadSaveModeOptions = [
+type SaveMode = 'public' | 'personal'
+const spreadSaveMode = ref<SaveMode>('personal')
+const spreadSaveModeOptions: { value: SaveMode; label: string; icon: IconDefinition }[] = [
   { value: 'personal', label: 'Personal', icon: byPrefixAndName.fas.lock },
   { value: 'public', label: 'Public', icon: byPrefixAndName.fas.globe },
 ]

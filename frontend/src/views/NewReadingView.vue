@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { byPrefixAndName } from '@/fontawesome'
+import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import { reactive, computed, watch, ref, onMounted, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ReadingOwnerOptions from '@/components/ReadingOwnerOptions.vue'
@@ -56,7 +57,8 @@ const ownerOptions = useTemplateRef<InstanceType<typeof ReadingOwnerOptions>>('o
 const selectedSpreadOption = ref<SpreadOption | null>(null)
 const freeDrawChosen = ref(true)
 
-const freeDrawModeOptions = [
+type FreeDrawMode = 'standard' | 'placement'
+const freeDrawModeOptions: { value: FreeDrawMode; label: string; icon: IconDefinition }[] = [
   { value: 'standard', label: 'Standard', icon: byPrefixAndName.fas.shuffle },
   { value: 'placement', label: 'With Placement', icon: byPrefixAndName.fas['hand-pointer'] },
 ]
@@ -68,7 +70,7 @@ interface DrawForm {
   numberOfCards: number
   useReversals: boolean
   useAdditionalCards: boolean
-  freeDrawMode: 'standard' | 'placement'
+  freeDrawMode: FreeDrawMode
 }
 
 const form = reactive<DrawForm>({

@@ -32,7 +32,7 @@ It is a **single-page app (SPA) frontend + REST API backend**:
 
 | Area        | Tooling |
 |-------------|---------|
-| Frontend    | Vue `^3.5`, vue-router `^5.1`, TypeScript `~6.0` (`vue-tsc 3.3.13`, held: §10), Vite `^8`, Bulma `^1.0`, Reka UI `^2.10` |
+| Frontend    | Vue `^3.5`, vue-router `^5.1`, TypeScript `~6.0` (`vue-tsc` `3.4.1`; held: §10), Vite `^8`, Bulma `^1.0`, Reka UI `^2.10` |
 | Editor/MD   | TipTap `^3.25` (`@tiptap/*`), `marked`, `dompurify`, `turndown` |
 | Shared      | **shared-tooling**, the git submodule at `shared/` (its release in `shared/VERSION`) (`shared/README.md`): the lint configs, test settings, CI workflows, repo files, the deploy module (`SharedDeploy`) and the standards (`shared/standards/`) every jwill89 project shares. |
 | Icons       | FontAwesome **Pro v7**, self-hosted from the site's own kit package, `@awesome.me/kit-91d12dd2d3` (classic solid and regular, duotone solid, brands), through `@fortawesome/fontawesome-svg-core`. Needs the Font Awesome token in `~/.npmrc` to install — see §6. |
@@ -587,7 +587,7 @@ TarotGen's own `release` job waits for all seven. `plugin.yml` only packages the
   choosing a rate takes the spirit out of the draw, and the draw already models
   a physical "cut and turn" (`ReadingService::cutAndTurn()`), so reversals come
   in realistic runs (AUDIT §9 "Declined").
-- **Held or deferred on purpose — leave them unless the reason is gone:** TypeScript stays on 6 until `vue-tsc` supports TypeScript 7.1; vue-tsc stays at 3.3.13, since 3.3.14 misreads a `//` in a static attribute and stops checking that template (Dependabot skips only 3.3.14, 2026-11-07); PHPStan is held at 2.3.3 (`conflict` in `composer.json`) until Rector works with 2.3.4; `scrollBehavior` stays until vue-router's `ScrollRestoration` leaves `vue-router/experimental` (and Back should then restore position — the owner's call); favoriting from the keyboard inside the deck/spread combobox lists is an open design question (AUDIT §6.1).
+- **Held or deferred on purpose — leave them unless the reason is gone:** TypeScript stays on 6 until `vue-tsc` supports TypeScript 7.1; PHPStan is held at 2.3.3 (`conflict` in `composer.json`) until Rector works with 2.3.4; `scrollBehavior` stays until vue-router's `ScrollRestoration` leaves `vue-router/experimental` (and Back should then restore position — the owner's call); favoriting from the keyboard inside the deck/spread combobox lists is an open design question (AUDIT §6.1).
 - **Match existing patterns.** New backend resource? Add a `Structure`, `Data`,
   `Repository`, optional `Service`, a `Controller` extending
   `AbstractController`, a route group in `api/app.php`, and a `tests/Http` test
