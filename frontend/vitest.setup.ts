@@ -17,28 +17,30 @@ afterEach(() => {
 /*
  * What every browser the app supports has and jsdom leaves out. Reka UI's popper
  * (selects, comboboxes, tooltips) watches its trigger's size and scrolls the
- * highlighted option into view; no layout runs, so those do nothing. Its select
- * trigger, the canvas editor and pan-zoom capture the pointer, which is kept as
- * the browser keeps it: by element and pointer id, until released.
+ * highlighted option into view; no layout runs, so those do nothing.
  */
 Element.prototype.scrollIntoView ??= function scrollIntoView() {}
+globalThis.ResizeObserver ??= class ResizeObserver {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+}
+// Reka's select trigger, the canvas editor and pan-zoom capture the pointer. jsdom's
+// own capture is for a mouse whose buttons are never down: it keeps nothing and refuses
+// any other pointer. This one keeps it as the browser does, by element and pointer id,
+// until released.
 const captured = new WeakMap<Element, Set<number>>()
-Element.prototype.setPointerCapture ??= function setPointerCapture(this: Element, id: number) {
+Element.prototype.setPointerCapture = function setPointerCapture(this: Element, id: number) {
   captured.set(this, (captured.get(this) ?? new Set()).add(id))
 }
-Element.prototype.releasePointerCapture ??= function releasePointerCapture(
+Element.prototype.releasePointerCapture = function releasePointerCapture(
   this: Element,
   id: number,
 ) {
   captured.get(this)?.delete(id)
 }
-Element.prototype.hasPointerCapture ??= function hasPointerCapture(this: Element, id: number) {
+Element.prototype.hasPointerCapture = function hasPointerCapture(this: Element, id: number) {
   return captured.get(this)?.has(id) ?? false
-}
-globalThis.ResizeObserver ??= class ResizeObserver {
-  observe(): void {}
-  unobserve(): void {}
-  disconnect(): void {}
 }
 // jsdom scrolls nothing and logs "Not implemented" for every call: the router's
 // scrollBehavior and the pagers call it on each page change.

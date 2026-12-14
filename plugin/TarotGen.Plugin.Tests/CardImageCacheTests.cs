@@ -61,7 +61,8 @@ public sealed class CardImageCacheTests : IDisposable
                 return this.loads.Count == 5;
             },
             "the next card started");
-        Assert.Equal(Small(4), this.loads.Last().Key);
+        // The place can come free partway through a draw, so it goes to whichever waiting card is asked for next.
+        Assert.Contains(this.loads.Last().Key, Enumerable.Range(4, 7).Select(Small));
     }
 
     [Fact]
@@ -155,8 +156,7 @@ public sealed class CardImageCacheTests : IDisposable
 
         Assert.Equal([1, 2], shown.Where(s => s.Value.Disposed).Select(s => s.Key).Order());
         // It is loaded again when it is next wanted.
-        Assert.Null(this.cache.Get(Small(1)).Texture);
-        await this.Started(6);
+        Assert.NotSame(shown[1], await this.Show(Small(1)));
     }
 
     [Fact]
@@ -263,10 +263,17 @@ public sealed class CardImageCacheTests : IDisposable
         return [.. this.loads];
     }
 
+    /// <summary>Asks for a card until it shows, as the frames do: the place of one that has just shown may not be free yet.</summary>
     private async Task<FakeTexture> Show(CardImageKey key)
     {
         var before = this.loads.Count;
-        this.cache.Get(key);
+        await Wait.Until(
+            () =>
+            {
+                this.cache.Get(key);
+                return this.loads.Count > before;
+            },
+            $"card {key.CardId} started");
         var texture = (await this.Started(before + 1))[^1].Succeed();
         await Wait.Until(() => this.cache.Get(key).Texture == texture, $"card {key.CardId} showed");
         return texture;
