@@ -539,7 +539,7 @@ onMounted(() => {
                   >
                     {{ item.value }}
                   </PaginationListItem>
-                  <PaginationEllipsis v-else :index="i" class="pagination-ellipsis"
+                  <PaginationEllipsis v-else class="pagination-ellipsis"
                     >&hellip;</PaginationEllipsis
                   >
                 </template>

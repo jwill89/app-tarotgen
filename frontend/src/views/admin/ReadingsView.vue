@@ -207,9 +207,7 @@ onMounted(() => {
           >
             {{ item.value }}
           </PaginationListItem>
-          <PaginationEllipsis v-else :index="i" class="pagination-ellipsis"
-            >&hellip;</PaginationEllipsis
-          >
+          <PaginationEllipsis v-else class="pagination-ellipsis">&hellip;</PaginationEllipsis>
         </template>
         <PaginationNext class="button is-small">›</PaginationNext>
       </PaginationList>
@@ -310,9 +308,7 @@ onMounted(() => {
           >
             {{ item.value }}
           </PaginationListItem>
-          <PaginationEllipsis v-else :index="i" class="pagination-ellipsis"
-            >&hellip;</PaginationEllipsis
-          >
+          <PaginationEllipsis v-else class="pagination-ellipsis">&hellip;</PaginationEllipsis>
         </template>
         <PaginationNext class="button is-small">›</PaginationNext>
       </PaginationList>
