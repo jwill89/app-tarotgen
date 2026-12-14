@@ -5,8 +5,9 @@
  * server refuses removing one that still holds spreads (they're moved one by
  * one, from the spread editor) and the last one; its message is toasted.
  *
- * The page owns the list (and the heading); after each change this emits
- * `changed` for it to reload.
+ * The page owns the list (and the heading). Each change hands it the list the
+ * server's answer leaves, so a second change, however soon, starts from the
+ * first.
  */
 import { byPrefixAndName } from '@/fontawesome'
 import { ref, nextTick, useId } from 'vue'
@@ -14,16 +15,24 @@ import { useAdminApi } from '@/composables/useApi'
 import { useConfirm } from '@/composables/useConfirm'
 import { endpoints } from '@/api/endpoints'
 import type { SpreadCategory } from '@/types'
+import FieldError from '@/components/FieldError.vue'
 import IconButton from '@/components/IconButton.vue'
 
-const props = defineProps<{ categories: SpreadCategory[] }>()
-const emit = defineEmits<{ changed: [] }>()
+const props = defineProps<{
+  /** Every category, in the library's order. */
+  categories: SpreadCategory[]
+}>()
+const emit = defineEmits<{
+  /** A change was saved: the list as it now stands. */
+  changed: [categories: SpreadCategory[]]
+}>()
 
 const api = useAdminApi()
 const { confirm } = useConfirm()
 const uid = useId()
 
 const newName = ref('')
+const addError = ref('')
 const adding = ref(false)
 const renamingId = ref<number | null>(null)
 const renameText = ref('')
@@ -33,21 +42,42 @@ function spreadsIn(category: SpreadCategory): string {
   return category.spread_count === 1 ? '1 spread' : `${category.spread_count} spreads`
 }
 
+/** One change to the list at a time: the next starts from what this one leaves. */
+async function runAlone(change: () => Promise<void>): Promise<void> {
+  if (busy.value) {
+    return
+  }
+  busy.value = true
+  try {
+    await change()
+  } finally {
+    busy.value = false
+  }
+}
+
 async function add(): Promise<void> {
   const name = newName.value.trim()
-  if (!name || adding.value) {
+  if (adding.value) {
+    return
+  }
+  addError.value = name ? '' : 'Enter a name for the category.'
+  if (!name) {
+    document.getElementById(`${uid}-new`)?.focus()
     return
   }
   adding.value = true
-  const created = await api.post<SpreadCategory>(
-    endpoints.admin.spreadCategories.list,
-    { name },
-    `Added “${name}”.`,
-  )
-  adding.value = false
-  if (created) {
-    newName.value = ''
-    emit('changed')
+  try {
+    const created = await api.post<SpreadCategory>(
+      endpoints.admin.spreadCategories.list,
+      { name },
+      `Added “${name}”.`,
+    )
+    if (created) {
+      newName.value = ''
+      emit('changed', [...props.categories, created])
+    }
+  } finally {
+    adding.value = false
   }
 }
 
@@ -68,17 +98,20 @@ async function saveRename(category: SpreadCategory): Promise<void> {
     cancelRename()
     return
   }
-  busy.value = true
-  const renamed = await api.patch<SpreadCategory>(
-    endpoints.admin.spreadCategories.byId(category.category_id),
-    { name },
-    'Category renamed.',
-  )
-  busy.value = false
-  if (renamed) {
-    cancelRename()
-    emit('changed')
-  }
+  await runAlone(async () => {
+    const renamed = await api.patch<SpreadCategory>(
+      endpoints.admin.spreadCategories.byId(category.category_id),
+      { name },
+      'Category renamed.',
+    )
+    if (renamed) {
+      cancelRename()
+      emit(
+        'changed',
+        props.categories.map((c) => (c.category_id === renamed.category_id ? renamed : c)),
+      )
+    }
+  })
 }
 
 async function move(index: number, by: -1 | 1): Promise<void> {
@@ -92,14 +125,14 @@ async function move(index: number, by: -1 | 1): Promise<void> {
   }
   ids[index] = there
   ids[target] = here
-  busy.value = true
-  const reordered = await api.put<SpreadCategory[]>(endpoints.admin.spreadCategories.order, {
-    category_ids: ids,
+  await runAlone(async () => {
+    const reordered = await api.put<SpreadCategory[]>(endpoints.admin.spreadCategories.order, {
+      category_ids: ids,
+    })
+    if (reordered) {
+      emit('changed', reordered)
+    }
   })
-  busy.value = false
-  if (reordered) {
-    emit('changed')
-  }
 }
 
 async function remove(category: SpreadCategory): Promise<void> {
@@ -112,15 +145,18 @@ async function remove(category: SpreadCategory): Promise<void> {
   if (!ok) {
     return
   }
-  busy.value = true
-  const removed = await api.del(
-    endpoints.admin.spreadCategories.byId(category.category_id),
-    'Category removed.',
-  )
-  busy.value = false
-  if (removed) {
-    emit('changed')
-  }
+  await runAlone(async () => {
+    const removed = await api.del(
+      endpoints.admin.spreadCategories.byId(category.category_id),
+      'Category removed.',
+    )
+    if (removed) {
+      emit(
+        'changed',
+        props.categories.filter((c) => c.category_id !== category.category_id),
+      )
+    }
+  })
 }
 </script>
 
@@ -204,6 +240,8 @@ async function remove(category: SpreadCategory): Promise<void> {
               class="input"
               maxlength="60"
               placeholder="e.g. Shadow work"
+              :aria-invalid="addError ? 'true' : undefined"
+              :aria-describedby="addError ? `${uid}-new-error` : undefined"
             />
           </div>
           <div class="control">
@@ -211,13 +249,14 @@ async function remove(category: SpreadCategory): Promise<void> {
               type="submit"
               class="button is-primary"
               :class="{ 'is-loading': adding }"
-              :disabled="!newName.trim()"
+              :disabled="adding"
             >
               <span class="icon"><FontAwesomeIcon :icon="byPrefixAndName.fas['plus']" /></span>
               <span>Add</span>
             </button>
           </div>
         </div>
+        <FieldError :control="`${uid}-new`" :message="addError" />
       </form>
     </div>
   </div>

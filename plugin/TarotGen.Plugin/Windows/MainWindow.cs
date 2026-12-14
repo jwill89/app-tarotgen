@@ -15,10 +15,11 @@ namespace TarotGen.Plugin.Windows;
 /// </summary>
 public sealed class MainWindow : Window, IDisposable
 {
-    private static readonly Vector4 ErrorColor = new(1f, 0.45f, 0.45f, 1f);
-
     private readonly TarotApiClient api;
+    private readonly CatalogSession catalog;
     private readonly ReadingPanel readingPanel;
+    private readonly DrawSession draw;
+    private readonly MyReadings myReadings;
     private readonly LinkService linkService;
     private readonly DrawKeyService drawKeys;
     private readonly Configuration config;
@@ -30,28 +31,9 @@ public sealed class MainWindow : Window, IDisposable
     private static readonly string PluginVersion =
         typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
 
-    private Catalog catalog = Catalog.Empty;
-    private bool catalogRequested;
-    private volatile bool catalogLoading;
-    private string? catalogError;
-
-    private Deck? selectedDeck;
-    private Spread? selectedSpread; // null = free draw
-    private int freeDrawCount;        // New Reading session working value
-    private int defaultFreeDrawCount; // Settings default (persisted independently)
+    private int defaultFreeDrawCount; // Settings default; New Reading's own count starts on it
     private DateTime defaultsSavedAt = DateTime.MinValue; // drives the transient "Saved ✓"
 
-    private string newReadingTitle = string.Empty;
-    private bool hideUser;
-    private string newReadingPassword = string.Empty;
-
-    private volatile bool generating;
-    private string? generateError;
-
-    private IReadOnlyList<Reading> myReadings = Array.Empty<Reading>();
-    private bool myReadingsRequested;
-    private volatile bool myReadingsLoading;
-    private string? myReadingsError;
     private string myReadingsFilter = string.Empty;
 
     // The tab the next frame selects, once.
@@ -60,6 +42,7 @@ public sealed class MainWindow : Window, IDisposable
     /// <param name="saveConfig">Persists <paramref name="config"/>.</param>
     public MainWindow(
         TarotApiClient api,
+        CatalogSession catalog,
         ReadingPanel readingPanel,
         LinkService linkService,
         DrawKeyService drawKeys,
@@ -68,12 +51,18 @@ public sealed class MainWindow : Window, IDisposable
         : base("TarotGen###TarotGenMain")
     {
         this.api = api;
+        this.catalog = catalog;
         this.readingPanel = readingPanel;
+        this.myReadings = new MyReadings(api);
+        this.draw = new DrawSession(api, readingPanel.Session, catalog, this.myReadings, config, saveConfig)
+        {
+            FreeDrawCount = config.FreeDrawCount,
+        };
+        this.draw.Shown += () => this.requestedTab = Tab.Reading;
         this.linkService = linkService;
         this.drawKeys = drawKeys;
         this.config = config;
         this.saveConfig = saveConfig;
-        this.freeDrawCount = Math.Max(1, config.FreeDrawCount);
         this.defaultFreeDrawCount = Math.Max(1, config.FreeDrawCount);
         this.Size = new Vector2(680, 780);
         this.SizeCondition = ImGuiCond.FirstUseEver;
@@ -94,12 +83,15 @@ public sealed class MainWindow : Window, IDisposable
     }
 
     /// <summary>Whether the catalog, a draw or My Readings is still waiting on the site.</summary>
-    internal bool Busy => this.catalogLoading || this.generating || this.myReadingsLoading || this.readingPanel.Busy;
+    internal bool Busy => this.catalog.Loading || this.draw.Drawing || this.myReadings.Loading || this.readingPanel.Busy;
+
+    /// <summary>Draw a reading with the New Reading tab's options (its Generate button).</summary>
+    internal void StartGenerate() => _ = this.draw.StartAsync();
 
     /// <summary>Open a reading by code and switch to the Reading tab.</summary>
     public void ShowReading(string idOrUrl)
     {
-        this.readingPanel.OpenReading(idOrUrl);
+        _ = this.readingPanel.Session.OpenAsync(idOrUrl);
         this.Show(Tab.Reading);
     }
 
@@ -115,8 +107,7 @@ public sealed class MainWindow : Window, IDisposable
 
     public override void Draw()
     {
-        if (!this.catalogRequested)
-            this.StartCatalogLoad();
+        _ = this.catalog.EnsureFreshAsync(this.config.DefaultDeckId, this.config.DefaultSpreadId);
 
         // First-run onboarding — shown once, ever. The popup id must match the
         // PopupModal below exactly (### makes only the trailing id part hash).
@@ -157,8 +148,9 @@ public sealed class MainWindow : Window, IDisposable
                         this.DrawNewReadingTab();
                 }
 
-                // My Readings requires an actual linked TarotGen account (not a guest).
-                if (this.api.IsLinked)
+                // My Readings is a linked account's. It stays when the site drops the link,
+                // so a player on it is told rather than moved.
+                if (this.api.IsLinked || this.linkService.LinkLost)
                 {
                     using var t = ImRaii.TabItem("My Readings", Flags(Tab.MyReadings));
                     if (t)
@@ -199,7 +191,7 @@ public sealed class MainWindow : Window, IDisposable
         ImGui.Spacing();
         ImGui.TextColored(Ui.SectionColor, "Optional: connect your account");
         ImGui.TextWrapped(
-            "Link your TarotGen.io account to lock readings, see \"My Readings\", and unlock more.");
+            "Link your TarotGen.io account to give readings a title or a password, and to list them on My Readings.");
         ImGui.PopTextWrapPos();
 
         ImGui.Spacing();
@@ -207,13 +199,20 @@ public sealed class MainWindow : Window, IDisposable
 
         if (Ui.PrimaryButton("Connect to TarotGen.io"))
         {
-            this.linkService.StartLink();
+            this.StartLink();
             this.CompleteOnboarding();
         }
 
         ImGui.SameLine();
         if (Ui.Button("Maybe later"))
             this.CompleteOnboarding();
+    }
+
+    /// <summary>Link an account, on the tab that shows how it is going.</summary>
+    internal void StartLink()
+    {
+        this.linkService.StartLink();
+        this.requestedTab = Tab.Settings;
     }
 
     private void CompleteOnboarding()
@@ -266,8 +265,7 @@ public sealed class MainWindow : Window, IDisposable
         ImGui.SameLine();
         if (Ui.Button("Link my account"))
         {
-            this.linkService.StartLink();
-            this.requestedTab = Tab.Settings;
+            this.StartLink();
             this.CloseDrawKeyNotice();
         }
 
@@ -292,29 +290,32 @@ public sealed class MainWindow : Window, IDisposable
 
     private void DrawNewReadingTab()
     {
-        if (this.catalogLoading)
+        if (this.catalog.Loading)
         {
             ImGui.TextUnformatted("Loading decks and spreads…");
             return;
         }
 
-        if (this.catalogError != null)
+        if (this.catalog.Error is { } error)
         {
-            ImGui.TextColored(ErrorColor, this.catalogError);
+            Ui.Wrapped(Ui.ErrorColor, error);
             if (Ui.Button("Retry"))
-                this.StartCatalogLoad();
+                this.catalog.Expire();
             return;
         }
+
+        if (this.catalog.Notice is { } notice)
+            Ui.Wrapped(Ui.WarnColor, notice);
 
         Ui.Section(FontAwesomeIcon.LayerGroup, "Deck");
         using (Ui.Body())
         {
             this.DrawDeckCombo();
-            if (this.selectedDeck is { AdditionalCards: > 0 })
+            if (this.catalog.SelectedDeck is { AdditionalCards: > 0 } deck)
             {
-                var additional = this.config.UseAdditionalCards;
-                if (ImGui.Checkbox($"Include this deck's {this.selectedDeck.AdditionalCards} extra card(s)", ref additional))
-                    this.config.UseAdditionalCards = additional;
+                var additional = this.draw.UseAdditionalCards;
+                if (ImGui.Checkbox($"Include this deck's {deck.AdditionalCards} extra card(s)", ref additional))
+                    this.draw.UseAdditionalCards = additional;
             }
         }
 
@@ -322,8 +323,8 @@ public sealed class MainWindow : Window, IDisposable
         using (Ui.Body())
         {
             this.DrawSpreadCombo();
-            if (this.selectedSpread != null)
-                DrawSpreadDetailsColumns(this.selectedSpread);
+            if (this.catalog.SelectedSpread is { } spread)
+                DrawSpreadDetailsColumns(spread);
             else
                 this.DrawFreeDrawCount();
         }
@@ -331,9 +332,9 @@ public sealed class MainWindow : Window, IDisposable
         Ui.Section(FontAwesomeIcon.SlidersH, "Options");
         using (Ui.Body())
         {
-            var reversals = this.config.UseReversals;
+            var reversals = this.draw.UseReversals;
             if (ImGui.Checkbox("Reversed cards", ref reversals))
-                this.config.UseReversals = reversals;
+                this.draw.UseReversals = reversals;
 
             if (this.api.IsLinked)
                 this.DrawOwnerOptions();
@@ -348,11 +349,15 @@ public sealed class MainWindow : Window, IDisposable
     private void DrawOwnerOptions()
     {
         var scale = ImGuiHelpers.GlobalScale;
+        var (title, hideUser, password) = (this.draw.Title, this.draw.HideUser, this.draw.Password);
         ImGui.SetNextItemWidth(-1);
-        ImGui.InputTextWithHint("##rtitle", "Reading title (optional)", ref this.newReadingTitle, 100);
-        ImGui.Checkbox("Hide my name", ref this.hideUser);
+        if (ImGui.InputTextWithHint("##rtitle", "Reading title (optional)", ref title, 100))
+            this.draw.Title = title;
+        if (ImGui.Checkbox("Hide my name", ref hideUser))
+            this.draw.HideUser = hideUser;
         ImGui.SetNextItemWidth(240 * scale);
-        ImGui.InputTextWithHint("##rpw", "Password (optional)", ref this.newReadingPassword, 128, ImGuiInputTextFlags.Password);
+        if (ImGui.InputTextWithHint("##rpw", "Password (optional)", ref password, 128, ImGuiInputTextFlags.Password))
+            this.draw.Password = password;
     }
 
     private void DrawGenerateButton()
@@ -364,16 +369,24 @@ public sealed class MainWindow : Window, IDisposable
         }
 
         var scale = ImGuiHelpers.GlobalScale;
-        using (ImRaii.Disabled(this.generating || this.selectedDeck == null))
+        using (ImRaii.Disabled(this.draw.Drawing || this.catalog.SelectedDeck == null))
         {
             if (Ui.PrimaryButton("Generate Reading", new Vector2(-1, 36 * scale)))
                 this.StartGenerate();
         }
 
-        if (this.generating)
+        if (this.draw.Drawing)
             ImGui.TextUnformatted("Drawing…");
-        if (this.generateError != null)
-            ImGui.TextColored(ErrorColor, this.generateError);
+        if (this.draw.Error is { } error)
+            Ui.Wrapped(Ui.ErrorColor, error);
+        if (this.draw.Waiting is { } waiting)
+        {
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted($"Drawn: {ReadingFormat.Title(waiting.Reading)}");
+            ImGui.SameLine();
+            if (Ui.Button("Show it"))
+                this.draw.ShowWaiting();
+        }
     }
 
     /// <summary>
@@ -393,7 +406,7 @@ public sealed class MainWindow : Window, IDisposable
         {
             if (Ui.PrimaryButton("Get a draw key", new Vector2(-1, 36 * ImGuiHelpers.GlobalScale)))
             {
-                this.generateError = null;
+                this.draw.ClearError();
                 this.drawKeys.StartGetKey();
             }
         }
@@ -404,20 +417,21 @@ public sealed class MainWindow : Window, IDisposable
         if (!string.IsNullOrEmpty(this.drawKeys.Status))
             ImGui.TextWrapped(this.drawKeys.Status);
         // Why the key went, when the site turned it down on a draw.
-        if (this.generateError != null)
-            ImGui.TextColored(ErrorColor, this.generateError);
+        if (this.draw.Error is { } error)
+            Ui.Wrapped(Ui.ErrorColor, error);
     }
 
     private void DrawDeckCombo()
     {
-        var label = this.selectedDeck?.Name ?? "Select a deck…";
+        var selected = this.catalog.SelectedDeck;
+        var label = selected?.Name ?? "Select a deck…";
         ImGui.SetNextItemWidth(-1);
         using var combo = ImRaii.Combo("##deck", label);
         if (!combo)
             return;
 
         var first = true;
-        foreach (var group in this.catalog.DeckGroups)
+        foreach (var group in this.catalog.Current.DeckGroups)
         {
             if (!first)
                 ImGui.Separator();
@@ -428,37 +442,25 @@ public sealed class MainWindow : Window, IDisposable
             {
                 var extra = d.AdditionalCards > 0 ? $"  (+{d.AdditionalCards})" : string.Empty;
                 var artist = string.IsNullOrWhiteSpace(d.Artist) ? string.Empty : $"   ·  {d.Artist}";
-                if (ImGui.Selectable($"{d.Name}{artist}{extra}##deck{d.DeckId}", d == this.selectedDeck))
-                    this.SelectDeck(d);
+                if (ImGui.Selectable($"{d.Name}{artist}{extra}##deck{d.DeckId}", d.DeckId == selected?.DeckId))
+                    this.draw.SelectDeck(d);
             }
         }
     }
 
-    // New Reading picks are session-only; the persisted defaults live on the Settings tab.
-    private void SelectDeck(Deck deck)
-    {
-        this.selectedDeck = deck;
-        this.config.UseAdditionalCards = false;
-        this.saveConfig();
-    }
-
-    private void SelectSpread(Spread? spread)
-    {
-        this.selectedSpread = spread;
-    }
-
     private void DrawSpreadCombo()
     {
-        var label = this.selectedSpread?.Name ?? "Free draw";
+        var selected = this.catalog.SelectedSpread;
+        var label = selected?.Name ?? "Free draw";
         ImGui.SetNextItemWidth(-1);
         using var combo = ImRaii.Combo("##spread", label);
         if (!combo)
             return;
 
-        if (ImGui.Selectable("Free draw", this.selectedSpread == null))
-            this.SelectSpread(null);
+        if (ImGui.Selectable("Free draw", selected == null))
+            this.catalog.SelectSpread(null);
 
-        this.DrawSpreadItems("spread", s => s == this.selectedSpread, this.SelectSpread);
+        this.DrawSpreadItems("spread", s => s.SpreadId == selected?.SpreadId, this.catalog.SelectSpread);
     }
 
     /// <summary>
@@ -467,7 +469,7 @@ public sealed class MainWindow : Window, IDisposable
     /// </summary>
     private void DrawSpreadItems(string id, Func<Spread, bool> isSelected, Action<Spread> pick)
     {
-        foreach (var group in this.catalog.SpreadGroups)
+        foreach (var group in this.catalog.Current.SpreadGroups)
         {
             if (group.Header != null)
             {
@@ -486,11 +488,13 @@ public sealed class MainWindow : Window, IDisposable
 
     private void DrawFreeDrawCount()
     {
-        var max = this.MaxCardsForDeck();
-        if (this.freeDrawCount > max)
-            this.freeDrawCount = max;
+        if (this.catalog.SelectedDeck is not { } deck)
+            return;
+
+        var count = this.draw.FreeDrawCount;
         ImGui.SetNextItemWidth(200 * ImGuiHelpers.GlobalScale);
-        ImGui.SliderInt("Number of cards", ref this.freeDrawCount, 1, max);
+        if (ImGui.SliderInt("Number of cards", ref count, 1, deck.MaxDrawCount(this.draw.UseAdditionalCards)))
+            this.draw.FreeDrawCount = count;
     }
 
     private static void DrawSpreadDetailsColumns(Spread spread)
@@ -557,33 +561,36 @@ public sealed class MainWindow : Window, IDisposable
     {
         if (!this.api.IsLinked)
         {
-            ImGui.TextWrapped("Link your TarotGen account (Settings tab) to see the readings saved to your account.");
+            this.DrawLinkLost();
             return;
         }
 
-        if (!this.myReadingsRequested)
-            this.StartLoadMyReadings();
+        _ = this.myReadings.EnsureLoadedAsync();
 
-        if (Ui.Button("Refresh"))
-            this.StartLoadMyReadings();
+        using (ImRaii.Disabled(this.myReadings.Loading))
+        {
+            if (Ui.Button("Refresh"))
+                _ = this.myReadings.RefreshAsync();
+        }
+
         ImGui.SameLine();
         ImGui.SetNextItemWidth(-1);
         ImGui.InputTextWithHint("##filter", "Filter by title, deck, or ID…", ref this.myReadingsFilter, 100);
 
-        if (this.myReadingsLoading)
+        if (this.myReadings.Loading)
         {
             ImGui.TextUnformatted("Loading…");
             return;
         }
 
-        if (this.myReadingsError != null)
+        if (this.myReadings.Error is { } error)
         {
-            ImGui.TextColored(ErrorColor, this.myReadingsError);
+            Ui.Wrapped(Ui.ErrorColor, error);
             return;
         }
 
         var q = this.myReadingsFilter.Trim();
-        var rows = this.myReadings.Where(r => ReadingFormat.Matches(r, this.DeckName(r), q)).ToList();
+        var rows = this.myReadings.Items.Where(r => ReadingFormat.Matches(r, this.DeckName(r), q)).ToList();
         if (rows.Count == 0)
         {
             ImGui.TextDisabled(q.Length > 0 ? "No readings match your filter." : "No saved readings yet.");
@@ -616,10 +623,26 @@ public sealed class MainWindow : Window, IDisposable
         }
     }
 
-    private string DeckName(Reading r)
+    private string DeckName(Reading r) => this.catalog.Current.DeckById(r.ReadingInfo?.DeckId)?.Name ?? "—";
+
+    /// <summary>In place of the list, when the site has stopped taking this install's account link.</summary>
+    private void DrawLinkLost()
     {
-        var id = r.ReadingInfo?.DeckId ?? 0;
-        return this.api.DeckById(id)?.Name ?? "—";
+        if (this.linkService.Status is { Length: > 0 } status)
+            Ui.Wrapped(Ui.WarnColor, status);
+        ImGui.Spacing();
+        using (ImRaii.Disabled(this.linkService.IsBusy))
+        {
+            if (Ui.PrimaryButton("Connect to TarotGen.io"))
+                this.linkService.StartLink();
+        }
+
+        if (this.linkService.IsBusy)
+        {
+            ImGui.SameLine();
+            if (Ui.Button("Cancel"))
+                this.linkService.Cancel();
+        }
     }
 
     // ── Account tab ───────────────────────────────────────────────────────────
@@ -651,15 +674,15 @@ public sealed class MainWindow : Window, IDisposable
 
     private void DrawDefaultsSection()
     {
-        if (this.catalogLoading)
+        if (this.catalog.Loading)
         {
             Ui.Help("Loading decks and spreads…");
             return;
         }
 
-        if (this.catalogError != null)
+        if (this.catalog.Error is { } error)
         {
-            ImGui.TextColored(ErrorColor, this.catalogError);
+            Ui.Wrapped(Ui.ErrorColor, error);
             return;
         }
 
@@ -669,7 +692,8 @@ public sealed class MainWindow : Window, IDisposable
         this.DrawDefaultSpreadCombo();
         Ui.Label("Default cards on free draw");
         ImGui.SetNextItemWidth(200 * ImGuiHelpers.GlobalScale);
-        ImGui.SliderInt("##defcards", ref this.defaultFreeDrawCount, 1, 78);
+        // Clamped, as a number typed in with Ctrl+click may otherwise be any.
+        ImGui.SliderInt("##defcards", ref this.defaultFreeDrawCount, 1, 78, "%d", ImGuiSliderFlags.AlwaysClamp);
         if (ImGui.IsItemDeactivatedAfterEdit())
             this.SaveDefaults();
 
@@ -696,14 +720,14 @@ public sealed class MainWindow : Window, IDisposable
 
     private void DrawDefaultDeckCombo()
     {
-        var current = this.catalog.DeckById(this.config.DefaultDeckId);
+        var current = this.catalog.Current.DeckById(this.config.DefaultDeckId);
         ImGui.SetNextItemWidth(-1);
         using var combo = ImRaii.Combo("##defaultdeck", current?.Name ?? "Select a deck…");
         if (!combo)
             return;
 
         var first = true;
-        foreach (var group in this.catalog.DeckGroups)
+        foreach (var group in this.catalog.Current.DeckGroups)
         {
             if (!first)
                 ImGui.Separator();
@@ -726,7 +750,7 @@ public sealed class MainWindow : Window, IDisposable
 
     private void DrawDefaultSpreadCombo()
     {
-        var current = this.catalog.SpreadById(this.config.DefaultSpreadId);
+        var current = this.catalog.Current.SpreadById(this.config.DefaultSpreadId);
         ImGui.SetNextItemWidth(-1);
         using var combo = ImRaii.Combo("##defaultspread", current?.Name ?? "Free draw");
         if (!combo)
@@ -750,7 +774,7 @@ public sealed class MainWindow : Window, IDisposable
         if (this.api.IsLinked)
         {
             ImGui.TextColored(Ui.SuccessColor, $"Linked as {this.api.LinkedName}");
-            Ui.Help("Account features (locking, favorites, My Readings) are available.");
+            Ui.Help("Your readings are locked as they're drawn, and listed on My Readings.");
 
             ImGui.Spacing();
             using (ImRaii.Disabled(this.linkService.IsBusy))
@@ -762,8 +786,9 @@ public sealed class MainWindow : Window, IDisposable
         else
         {
             ImGui.TextWrapped(
-                "Link your TarotGen.io account for account features (locking, favorites, and "
-                + "My Readings). Drawing and viewing readings works without an account.");
+                "Link your TarotGen.io account to give readings a title or a password, have them "
+                + "locked as they're drawn, and list them on My Readings. Drawing and viewing "
+                + "readings works without an account.");
             Ui.Help(this.api.HasDrawKey
                 ? "This install has a draw key, so it draws without an account."
                 : "Without an account, drawing needs a draw key: the New Reading tab gets one.");
@@ -832,115 +857,6 @@ public sealed class MainWindow : Window, IDisposable
 
         ImGui.Spacing();
         Ui.Help($"TarotGen plugin  v{PluginVersion}");
-    }
-
-    // ── Loading + actions ─────────────────────────────────────────────────────
-
-    private int MaxCardsForDeck() => this.selectedDeck?.MaxDrawCount(this.config.UseAdditionalCards) ?? 78;
-
-    private void StartCatalogLoad()
-    {
-        this.catalogRequested = true;
-        this.catalogLoading = true;
-        this.catalogError = null;
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                var decksTask = this.api.GetDecksAsync(this.api.Token);
-                var spreadsTask = this.api.GetSpreadsAsync(this.api.Token);
-                await Task.WhenAll(decksTask, spreadsTask).ConfigureAwait(false);
-
-                var loaded = new Catalog(await decksTask.ConfigureAwait(false), await spreadsTask.ConfigureAwait(false));
-                this.selectedDeck = loaded.StartingDeck(this.config.DefaultDeckId);
-                this.selectedSpread = loaded.SpreadById(this.config.DefaultSpreadId);
-                this.catalog = loaded;
-            }
-            catch (Exception ex)
-            {
-                this.catalogError = $"Couldn't load decks/spreads: {ex.Message}";
-            }
-            finally
-            {
-                this.catalogLoading = false;
-            }
-        });
-    }
-
-    /// <summary>Draw a reading with the New Reading tab's choices (its Generate button).</summary>
-    internal void StartGenerate()
-    {
-        if (this.selectedDeck == null)
-            return;
-
-        var linked = this.api.IsLinked;
-        var request = new GenerateRequest
-        {
-            DeckId = this.selectedDeck.DeckId,
-            NumberOfCards = this.selectedSpread?.CardCount ?? this.freeDrawCount,
-            UseReversals = this.config.UseReversals,
-            UseAdditionalCards = this.config.UseAdditionalCards,
-            SpreadId = this.selectedSpread?.SpreadId,
-            ReadingName = linked && !string.IsNullOrWhiteSpace(this.newReadingTitle) ? this.newReadingTitle.Trim() : null,
-            HideUser = linked && this.hideUser,
-            Password = linked && !string.IsNullOrEmpty(this.newReadingPassword) ? this.newReadingPassword : null,
-        };
-
-        this.generating = true;
-        this.generateError = null;
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                var reading = await this.api.GenerateAsync(request, this.api.Token).ConfigureAwait(false);
-                if (reading != null)
-                {
-                    // The plugin can't draw more cards, so lock an owned reading right
-                    // away — plugin-generated readings are always final.
-                    if (reading.IsOwner && !reading.IsFinal)
-                    {
-                        var locked = await this.api.FinalizeReadingAsync(reading.ReadingId, this.api.Token).ConfigureAwait(false);
-                        if (locked != null)
-                            reading = locked;
-                    }
-
-                    this.readingPanel.SetReading(reading);
-                    this.requestedTab = Tab.Reading;
-                    this.myReadingsRequested = false; // refresh the list next view
-                }
-            }
-            catch (Exception ex)
-            {
-                this.generateError = ex.Message;
-            }
-            finally
-            {
-                this.generating = false;
-            }
-        });
-    }
-
-    private void StartLoadMyReadings()
-    {
-        this.myReadingsRequested = true;
-        this.myReadingsLoading = true;
-        this.myReadingsError = null;
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                var result = await this.api.GetMyReadingsAsync(this.api.Token).ConfigureAwait(false);
-                this.myReadings = result ?? new List<Reading>();
-            }
-            catch (Exception ex)
-            {
-                this.myReadingsError = ex.Message;
-            }
-            finally
-            {
-                this.myReadingsLoading = false;
-            }
-        });
     }
 
     public void Dispose()

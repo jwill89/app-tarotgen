@@ -45,21 +45,28 @@ readonly class DeckSystemRepository
     }
 
     /**
+     * A system with its cards; null when its name is taken.
+     *
      * @param array<string,mixed> $data
+     * @param list<array<string,mixed>> $cards
      */
-    public function create(array $data): ?DeckSystem
+    public function create(array $data, array $cards): ?DeckSystem
     {
-        return $this->data->store($data);
+        return $this->data->store($data, $cards);
     }
 
     /**
+     * Null when there is no such system, or nothing to change.
+     *
      * @param array<string,mixed> $data
+     * @param list<array<string,mixed>>|null $cards Every card it has from now on; null to leave them.
      */
-    public function update(int $id, array $data): ?DeckSystem
+    public function update(int $id, array $data, ?array $cards = null): ?DeckSystem
     {
-        return $this->data->update($id, $data);
+        return $this->data->update($id, $data, $cards);
     }
 
+    /** False when there is no such system, or decks use it. */
     public function delete(int $id): bool
     {
         return $this->data->delete($id);
@@ -82,18 +89,5 @@ readonly class DeckSystemRepository
     public function getCardsByIds(int $systemId, array $cardIds): array
     {
         return $this->data->retrieveCardsByIds($systemId, $cardIds);
-    }
-
-    /**
-     * @param list<array<string,mixed>> $cards
-     */
-    public function saveCards(int $systemId, array $cards): void
-    {
-        $this->data->storeCards($systemId, $cards);
-    }
-
-    public function deleteCards(int $systemId): bool
-    {
-        return $this->data->deleteCards($systemId);
     }
 }

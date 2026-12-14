@@ -8,15 +8,19 @@ use ArrayObject;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use Tarot\Data\PluginAuthCodeData;
 use Tarot\Data\PluginTokenData;
 use Tarot\Data\UserData;
 use Tarot\Data\UserTokenData;
+use Tarot\Database\Transaction;
+use Tarot\Repository\PluginAuthCodeRepository;
 use Tarot\Repository\PluginTokenRepository;
 use Tarot\Repository\UserRepository;
 use Tarot\Repository\UserTokenRepository;
 use Tarot\Service\AccountProtection;
 use Tarot\Service\AuthService;
 use Tarot\Service\Mailer;
+use Tarot\Service\PluginTokenService;
 use Tarot\Utility\AfterResponse;
 use Tarot\Structure\User;
 use Tarot\Utility\DbSessionHandler;
@@ -28,6 +32,9 @@ use Tarot\Utility\DbSessionHandler;
 #[CoversClass(UserTokenRepository::class)]
 final class AuthServiceTest extends TestCase
 {
+    private const string NAME_TAKEN = 'That display name is already taken.'
+        . ' If you chose it in an earlier sign-up with this email, check your inbox for a link.';
+
     private PDO $pdo;
     private AuthService $auth;
     private UserRepository $userRepo;
@@ -64,7 +71,13 @@ final class AuthServiceTest extends TestCase
 
         $this->userRepo = new UserRepository(new UserData($this->pdo));
         $tokens = new UserTokenRepository(new UserTokenData($this->pdo));
-        $this->auth = new AuthService($this->userRepo, $tokens, new PluginTokenRepository(new PluginTokenData($this->pdo)), $mailer, new DbSessionHandler($this->pdo), new AccountProtection(), new AfterResponse());
+        $transaction = new Transaction($this->pdo);
+        $pluginTokens = new PluginTokenService(
+            new PluginTokenRepository(new PluginTokenData($this->pdo)),
+            new PluginAuthCodeRepository(new PluginAuthCodeData($this->pdo)),
+            $transaction,
+        );
+        $this->auth = new AuthService($this->userRepo, $tokens, $pluginTokens, $mailer, new DbSessionHandler($this->pdo), new AccountProtection(), new AfterResponse(), $transaction);
     }
 
     protected function tearDown(): void
@@ -154,13 +167,14 @@ final class AuthServiceTest extends TestCase
         $this->auth->register('dupe@example.com', 'Mystic', 'correct horse battery staple');
 
         $dupeName = $this->auth->register('other@example.com', 'mystic', 'correct horse battery staple');
-        $this->assertSame(['ok' => false, 'reason' => 'taken', 'errors' => ['display_name' => 'That display name is already taken.']], $dupeName);
+        $this->assertSame(['ok' => false, 'reason' => 'taken', 'errors' => ['display_name' => self::NAME_TAKEN]], $dupeName);
         $this->assertCount(1, $this->userRepo->getAll());
     }
 
     public function testATakenEmailLooksAcceptedCreatesNothingAndTellsItsOwner(): void
     {
-        $this->registered('dupe@example.com', 'Mystic');
+        $reg = $this->registered('dupe@example.com', 'Mystic');
+        $this->auth->activate($this->tokenFromLink($reg['activation_link']));
 
         $again = $this->auth->register('  DUPE@example.com ', 'Different', 'another long passphrase');
 
@@ -169,7 +183,25 @@ final class AuthServiceTest extends TestCase
         $this->assertCount(1, $this->userRepo->getAll());
         $this->assertSame([['dupe@example.com', 'https://tarotgen.io/login']], $this->attemptNotices->getArrayCopy());
         // The account itself is untouched: its own password is still the one.
-        $this->assertSame('inactive', $this->auth->authenticate('dupe@example.com', 'correct horse battery staple')['status']);
+        $this->assertSame('ok', $this->auth->authenticate('dupe@example.com', 'correct horse battery staple')['status']);
+    }
+
+    public function testSigningUpAgainBeforeActivatingSendsANewLinkAndChangesNothingElse(): void
+    {
+        $reg = $this->registered('lost@example.com', 'Mystic');
+
+        $again = $this->auth->register('lost@example.com', 'Different', 'another long passphrase');
+
+        $this->assertTrue($again['ok']);
+        $this->assertArrayNotHasKey('user', $again, 'no account was made');
+        $this->assertSame([], $this->attemptNotices->getArrayCopy(), 'the link is the email they get');
+        $this->assertSame('invalid', $this->auth->activate($this->tokenFromLink($reg['activation_link'])));
+        $this->assertArrayHasKey('activation_link', $again);
+        $this->assertSame('activated', $this->auth->activate($this->tokenFromLink($again['activation_link'])));
+        // The first sign-up's password and name: the second was anybody's.
+        $this->assertSame('Mystic', $this->storedUser($reg['user']->user_id)->display_name);
+        $this->assertSame('ok', $this->auth->authenticate('lost@example.com', 'correct horse battery staple')['status']);
+        $this->assertSame('invalid', $this->auth->authenticate('lost@example.com', 'another long passphrase')['status']);
     }
 
     public function testWeakPasswordIsRejected(): void
@@ -189,7 +221,7 @@ final class AuthServiceTest extends TestCase
         $this->assertSame('inactive', $this->auth->authenticate('flow@example.com', $password)['status']);
 
         // Activate via the emailed token.
-        $this->assertTrue($this->auth->activate($this->tokenFromLink($reg['activation_link'])));
+        $this->assertSame('activated', $this->auth->activate($this->tokenFromLink($reg['activation_link'])));
 
         // Once activated, login works (case-insensitive email), wrong password fails.
         $ok = $this->auth->authenticate('FLOW@example.com', $password);
@@ -265,14 +297,19 @@ final class AuthServiceTest extends TestCase
         $reg = $this->registered('once@example.com', 'Once', 'correct horse battery staple');
         $token = $this->tokenFromLink($reg['activation_link']);
 
-        $this->assertTrue($this->auth->activate($token));
-        // Re-using the same token must fail.
-        $this->assertFalse($this->auth->activate($token));
+        $this->assertSame('activated', $this->auth->activate($token));
+        // Opened again, it changes nothing and says so.
+        $this->assertSame('already_active', $this->auth->activate($token));
+        // It answers only for an account it did activate.
+        $this->pdo->exec('UPDATE users SET is_active = 0');
+        $this->assertSame('invalid', $this->auth->activate($token));
+        $this->assertFalse($this->storedUser($reg['user']->user_id)->is_active);
     }
 
     public function testUnknownTokenIsRejected(): void
     {
-        $this->assertFalse($this->auth->activate('deadbeef'));
+        $this->assertSame('invalid', $this->auth->activate('deadbeef'));
+        $this->assertSame('invalid', $this->auth->activate('  '));
     }
 
     public function testResendActivationReissuesAWorkingTokenForInactiveUser(): void
@@ -285,8 +322,8 @@ final class AuthServiceTest extends TestCase
         $this->assertArrayHasKey('activation_link', $resent);
 
         // The original token is invalidated; the freshly issued one activates.
-        $this->assertFalse($this->auth->activate($this->tokenFromLink($reg['activation_link'])));
-        $this->assertTrue($this->auth->activate($this->tokenFromLink($resent['activation_link'])));
+        $this->assertSame('invalid', $this->auth->activate($this->tokenFromLink($reg['activation_link'])));
+        $this->assertSame('activated', $this->auth->activate($this->tokenFromLink($resent['activation_link'])));
     }
 
     public function testResendActivationFailsForActiveOrMissingUser(): void

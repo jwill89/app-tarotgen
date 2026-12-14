@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { byPrefixAndName } from '@/fontawesome'
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
-import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import {
   PaginationRoot,
   PaginationList,
@@ -17,6 +17,7 @@ import { useConfirm } from '@/composables/useConfirm'
 import { formatDateTime } from '@/utils/datetime'
 import { visibilityLabels } from '@/utils/visibility'
 import BaseSelect from '@/components/BaseSelect.vue'
+import LoadFailed from '@/components/LoadFailed.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import ReadingEditDialog from '@/components/ReadingEditDialog.vue'
 import type { AccountReading, DrawCard, ReadingSpread, ReadingTag } from '@/types'
@@ -92,6 +93,7 @@ function setQuery(changes: Record<string, string | null>): void {
 }
 
 function clearFilters(): void {
+  stopSearch()
   search.value = ''
   void router.push({ query: {} })
 }
@@ -99,23 +101,29 @@ function clearFilters(): void {
 // Search: typed into a field, put in the URL once the reader pauses.
 const search = ref(fromQuery('q'))
 let searchTimer: ReturnType<typeof setTimeout> | undefined
-function onSearch(): void {
+function stopSearch(): void {
   clearTimeout(searchTimer)
+  searchTimer = undefined
+}
+function onSearch(): void {
+  stopSearch()
   searchTimer = setTimeout(() => {
+    searchTimer = undefined
     setQuery({ q: search.value.trim() || null })
   }, 400)
 }
 watch(
   () => fromQuery('q'),
   (q) => {
-    if (q !== search.value.trim()) {
+    // While the reader is typing on, the field is ahead of the address.
+    if (searchTimer === undefined && q !== search.value.trim()) {
       search.value = q
     }
   },
 )
-onBeforeUnmount(() => {
-  clearTimeout(searchTimer)
-})
+// A search that starts once the reader is on their way out would call them back.
+onBeforeRouteLeave(stopSearch)
+onBeforeUnmount(stopSearch)
 
 const deckChoice = computed<string | number | null>({
   get: () => filters.value.deck_id ?? 'all',
@@ -395,17 +403,12 @@ onMounted(() => {
             <span>Loading your readings…</span>
           </p>
 
-          <div v-else-if="loadError" class="notification is-danger is-light">
-            <p class="mb-3">Couldn't load your readings. {{ loadError }}</p>
-            <button
-              type="button"
-              class="button is-small"
-              :class="{ 'is-loading': loading }"
-              @click="load"
-            >
-              Try again
-            </button>
-          </div>
+          <LoadFailed
+            v-else-if="loadError"
+            :message="`Couldn't load your readings. ${loadError}`"
+            :loading="loading"
+            @retry="load"
+          />
 
           <p v-else-if="total === 0 && isFiltered" class="has-text-grey">
             No readings match these filters.

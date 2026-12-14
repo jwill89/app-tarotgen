@@ -9,6 +9,7 @@ use Slim\Http\Response;
 use Tarot\Service\DrawKeyService;
 use Tarot\Service\TurnstileService;
 use Tarot\Utility\LoopbackUri;
+use Tarot\Utility\Input;
 use Tarot\Utility\Pkce;
 use Tarot\Utility\RateLimiter;
 use OpenApi\Spec as OAS;
@@ -75,10 +76,10 @@ class DrawKeyController extends AbstractController
         $limiter->hit($ip);
 
         $body        = $this->parsedBody($request);
-        $challenge   = trim((string) ($body['code_challenge'] ?? ''));
-        $method      = strtoupper(trim((string) ($body['code_challenge_method'] ?? Pkce::METHOD)));
-        $redirectUri = trim((string) ($body['redirect_uri'] ?? ''));
-        $state       = (string) ($body['state'] ?? '');
+        $challenge   = trim(Input::string($body['code_challenge'] ?? null));
+        $method      = strtoupper(trim(Input::string($body['code_challenge_method'] ?? Pkce::METHOD)));
+        $redirectUri = trim(Input::string($body['redirect_uri'] ?? null));
+        $state       = Input::string($body['state'] ?? null);
 
         if ($challenge === '' || $method !== Pkce::METHOD) {
             return Problem::invalid($response, 'body.code_challenge', 'A valid S256 code_challenge is required.');
@@ -92,7 +93,7 @@ class DrawKeyController extends AbstractController
         // The point of the page: a person, not a script, asks for the key. Checked
         // after the cheap checks, so a malformed request costs no call to Cloudflare.
         if ($this->turnstile->isConfigured()) {
-            $token = (string) ($body['turnstile_token'] ?? '');
+            $token = Input::string($body['turnstile_token'] ?? null);
             if (!$this->turnstile->verify($token, $ip)) {
                 return Problem::invalid($response, 'body.turnstile_token', 'Captcha verification failed. Please try again.');
             }
@@ -142,7 +143,7 @@ class DrawKeyController extends AbstractController
         $limiter->hit($ip);
 
         $body = $this->parsedBody($request);
-        $key  = $this->drawKeys->exchangeCode((string) ($body['code'] ?? ''), (string) ($body['code_verifier'] ?? ''));
+        $key  = $this->drawKeys->exchangeCode(Input::string($body['code'] ?? null), Input::string($body['code_verifier'] ?? null));
         if ($key === null) {
             return Problem::respond($response, 400, 'Invalid or expired authorization code.', extensions: ['error' => 'invalid_grant']);
         }

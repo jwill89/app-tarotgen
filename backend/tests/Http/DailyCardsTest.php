@@ -136,6 +136,48 @@ final class DailyCardsTest extends HttpTestCase
         $this->assertSame(1, $this->rowCount('readings'));
     }
 
+    public function testADoubleSubmitLeavesOneReadingAndAnswersWithIt(): void
+    {
+        $this->signInAs($this->userId);
+        $winner = null;
+        $this->interleave('readings', function () use (&$winner): void {
+            $winner = $this->service(DailyCardService::class)->draw($this->userId, ['day' => self::day(), 'deck_id' => $this->deckId]);
+        });
+
+        $loser = $this->draw(self::day());
+
+        $this->assertInterleaved();
+        $this->assertInstanceOf(DailyCard::class, $winner);
+        $this->assertSame($winner->reading_id, $this->problemBody(409, $loser)['reading_id']);
+        $this->assertSame([['reading_id' => $winner->reading_id]], $this->rows('SELECT reading_id FROM readings'));
+    }
+
+    public function testADrawThatFailsPartwayLeavesNoReading(): void
+    {
+        $this->signInAs($this->userId);
+        $this->db->exec("CREATE TRIGGER no_days BEFORE INSERT ON daily_cards BEGIN SELECT RAISE(ABORT, 'the disk is full'); END");
+
+        $this->assertProblem(500, $this->draw(self::day()));
+        $this->assertSame(0, $this->rowCount('readings'));
+
+        // So the day is still free, and drawing it again works.
+        $this->db->exec('DROP TRIGGER no_days');
+        $this->assertJsonResponse(201, $this->draw(self::day()));
+    }
+
+    public function testAMalformedReadingDoesNotTakeTheMonthDownWithIt(): void
+    {
+        $this->signInAs($this->userId);
+        $this->assertJsonResponse(201, $this->draw(self::day()));
+        $this->db->exec("UPDATE readings SET reading_info = 'not json'");
+
+        $month = $this->assertJsonResponse(200, $this->get('/account/daily-cards?month=' . substr(self::day(), 0, 7)));
+
+        $this->assertDocumented('get', '/account/daily-cards', 200, $month);
+        $this->assertIsArray($month[0]);
+        $this->assertSame([self::day(), null, null], [$month[0]['day'], $month[0]['reading_id'], $month[0]['card_id']]);
+    }
+
     public function testEachAccountHasItsOwnDay(): void
     {
         $other = $this->createUser('other@example.test');

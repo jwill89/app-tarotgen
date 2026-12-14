@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { byPrefixAndName } from '@/fontawesome'
-import { ref, useTemplateRef } from 'vue'
+import { ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { explainSessionEnd, type ApiResult } from '@/composables/useApi'
 import { useUser } from '@/composables/useUser'
 import { useUserSpreads } from '@/composables/useUserSpreads'
 import { useSubmissions } from '@/composables/useSubmissions'
@@ -12,7 +13,6 @@ import PageHeader from '@/components/PageHeader.vue'
 import SegmentedControl from '@/components/SegmentedControl.vue'
 
 const router = useRouter()
-const editorRef = useTemplateRef<InstanceType<typeof SpreadEditor>>('editorRef')
 const { currentUser, isLoggedIn } = useUser()
 const { createUserSpread } = useUserSpreads()
 const { submitSpread: sendSpread } = useSubmissions()
@@ -26,31 +26,28 @@ const saveModeOptions = [
   { value: 'personal', label: 'Personal Spread', icon: byPrefixAndName.fas.lock },
 ]
 
+/** Where the spread being sent goes; the picker above the form can move on while it is out. */
+let sentTo: 'public' | 'personal' = 'public'
+
 async function submitSpread(payload: {
   name: string
   description: string
   card_count: number
   positions: SpreadPosition[]
-}) {
-  if (saveMode.value === 'personal') {
-    const saved = await createUserSpread(payload)
-    if (!saved.ok) {
-      editorRef.value?.setError(saved.error)
-      return
-    }
+}): Promise<ApiResult<unknown>> {
+  sentTo = saveMode.value
+  return sentTo === 'personal'
+    ? explainSessionEnd(await createUserSpread(payload))
+    : sendSpread(payload)
+}
+
+function onSaved(): void {
+  if (sentTo === 'personal') {
     toasts.success('Spread saved to your personal collection!')
     void router.push({ name: 'account-spreads' })
-    return
+  } else {
+    submitted.value = true
   }
-
-  // The server's message covers the rate limit too.
-  const res = await sendSpread(payload)
-  if (!res.ok) {
-    editorRef.value?.setError(res.error)
-    return
-  }
-
-  submitted.value = true
 }
 
 function submitAnother() {
@@ -101,8 +98,10 @@ function goHome() {
                   <span>
                     Submitting as <strong>{{ currentUser?.display_name ?? 'Guest' }}</strong>.
                     <template v-if="!currentUser">
-                      <router-link :to="{ name: 'login' }">Log in</router-link> to be credited by
-                      your display name.
+                      <router-link :to="{ name: 'login', query: { redirect: '/create-spread' } }"
+                        >Log in</router-link
+                      >
+                      to be credited by your display name.
                     </template>
                   </span>
                 </span>
@@ -134,10 +133,10 @@ function goHome() {
               </div>
 
               <SpreadEditor
-                ref="editorRef"
                 :spread="null"
+                :save="submitSpread"
                 :save-label="saveMode === 'personal' ? 'Save Spread' : 'Submit Spread'"
-                @save="submitSpread"
+                @saved="onSaved"
                 @cancel="goHome"
               />
             </div>

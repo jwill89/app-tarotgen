@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import SpreadsView from '@/views/admin/SpreadsView.vue'
+import { SESSION_ENDED } from '@/composables/useApi'
 import { useUser } from '@/composables/useUser'
-import { NETWORK_ERROR_MESSAGE } from '@/composables/apiClient'
 import { cleanup, stubApi, signIn, testUser, lazyLoad, problem } from './helpers/app'
 import {
   mountPage,
@@ -107,15 +107,7 @@ describe('admin SpreadsView', () => {
       // The login route's component loads lazily, so the navigation lands a beat later.
       await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('login'), lazyLoad)
       expect(useUser().currentUser.value).toBeNull()
-      expect(toasts()).toEqual([])
-    })
-
-    it("says why the list couldn't load when the network is down", async () => {
-      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
-      await mountPage(SpreadsView, { path: '/admin/spreads' })
-
-      expect(toasts()).toContain(NETWORK_ERROR_MESSAGE)
-      expect(tableRows()).toEqual([])
+      expect(toasts()).toEqual([SESSION_ENDED])
     })
   })
 

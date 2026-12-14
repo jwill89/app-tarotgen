@@ -12,9 +12,10 @@ const MESSAGE = 'Leave this page? Your notes will be lost.'
 const dirty = ref(false)
 
 /** A page that guards its notes. */
+let confirmDiscard: () => Promise<boolean>
 const Notes = defineComponent({
   setup() {
-    useUnsavedChanges(() => dirty.value, MESSAGE)
+    ;({ confirmDiscard } = useUnsavedChanges(() => dirty.value, MESSAGE))
     return () => h('p', 'Notes')
   },
 })
@@ -77,6 +78,22 @@ describe('useUnsavedChanges', () => {
     await leaving
 
     expect(router.currentRoute.value.path).toBe('/elsewhere')
+  })
+
+  it('asks the same before the page itself drops the work', async () => {
+    await onNotesPage()
+    expect(await confirmDiscard()).toBe(true)
+
+    dirty.value = true
+    const kept = confirmDiscard()
+    await soon(() => expect(confirmDialog()?.textContent).toContain(MESSAGE))
+    await answerConfirm('cancel')
+    expect(await kept).toBe(false)
+
+    const dropped = confirmDiscard()
+    await soon(() => expect(confirmDialog()).not.toBeNull())
+    await answerConfirm('confirm')
+    expect(await dropped).toBe(true)
   })
 
   it('has the browser ask before a reload only while there is work to lose', async () => {

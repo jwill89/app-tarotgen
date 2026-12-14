@@ -17,6 +17,7 @@ internal static class Ui
     public static readonly Vector4 AccentColor = new(0.72f, 0.62f, 0.9f, 1f);   // lavender: incidental accents
     public static readonly Vector4 SuccessColor = new(0.4f, 0.85f, 0.4f, 1f);   // green: connected / saved
     public static readonly Vector4 WarnColor = new(1f, 0.82f, 0.4f, 1f);        // amber: attention
+    public static readonly Vector4 ErrorColor = new(1f, 0.45f, 0.45f, 1f);      // red: something didn't work
 
     private static readonly Vector4 Primary = new(0.46f, 0.33f, 0.66f, 1f);
     private static readonly Vector4 PrimaryHover = new(0.56f, 0.43f, 0.76f, 1f);
@@ -97,6 +98,13 @@ internal static class Ui
         ImGui.PushTextWrapPos(0f);
         ImGui.TextDisabled(text);
         ImGui.PopTextWrapPos();
+    }
+
+    /// <summary>Text in <paramref name="color"/>, wrapped at the edge of its column.</summary>
+    public static void Wrapped(Vector4 color, string text)
+    {
+        using (ImRaii.PushColor(ImGuiCol.Text, color))
+            ImGui.TextWrapped(text);
     }
 
     /// <summary>A dimmed "(?)" that shows <paramref name="text"/> as a wrapped tooltip on hover.</summary>

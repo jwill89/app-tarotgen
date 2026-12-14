@@ -3,7 +3,7 @@
     "info": {
         "title": "TarotGen.io API",
         "description": "The backend for **TarotGen.io** — a PHP 8.5 / Slim 4 hybrid-REST API.\n\n- Resources are plural nouns (`/decks`, `/readings`); items are `/{id}`.\n- `GET` reads, `POST` creates (→`201`) or runs a command, `PUT` replaces,\n  `PATCH` applies a partial update / flag toggle, `DELETE` removes (→`204`).\n- State transitions that aren't a plain field-set are `POST …/{id}/{verb}`\n  (e.g. `…/finalize`, `…/approve`, `…/draw`).\n- Every error is RFC 9457 problem details (`application/problem+json`, the\n  `ProblemDetails` schema), whatever the request's `Accept`: `detail` says\n  why, in words to show the user. A failed validation answers `422` and lists\n  each field it refused in `errors` (`message`, and `location` such as\n  `body.email` or `query.limit`); `400` is only for a body that isn't a JSON\n  object, and for a plugin code exchange's `invalid_grant` (RFC 6749). `401`\n  is not signed in, `403` signed in but not allowed, `404` an\n  unknown id or one the requester may not see, `409` a conflict, and `429` a\n  rate limit, with `Retry-After`.\n- Auth is a session cookie (`__Host-tarotgen`) set by the `/auth/*` endpoints —\n  there are no API keys or bearer tokens for first-party calls.",
-        "version": "2.0.0"
+        "version": "2.1.0"
     },
     "servers": [
         {
@@ -572,7 +572,7 @@
                     "Account"
                 ],
                 "summary": "Change the account password",
-                "description": "Ends every other session of the account; the browser making the change stays signed in, under a new session id. Linked plugins keep their tokens (they're revoked under Connected Apps).",
+                "description": "Ends every other session of the account; the browser making the change stays signed in, under a new session id. Every linked plugin's token is revoked too: link the plugin again afterwards.",
                 "operationId": "70ac3d9471f6b7020edd89bfa6393c36",
                 "requestBody": {
                     "content": {
@@ -739,7 +739,9 @@
                                         "type": "array",
                                         "items": {
                                             "$ref": "#/components/schemas/SpreadPosition"
-                                        }
+                                        },
+                                        "minItems": 1,
+                                        "maxItems": 200
                                     }
                                 },
                                 "required": [
@@ -763,7 +765,7 @@
                         }
                     },
                     "422": {
-                        "description": "Name (of at most 200 characters) and positions required, or a position that is not an object or is past a limit",
+                        "description": "Name (of at most 200 characters) and 1 to 200 positions required, or a position that is not an object or is past a limit",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -829,7 +831,7 @@
                         }
                     },
                     "422": {
-                        "description": "No changes provided, a blank or over-long name, or positions that are empty, not objects or past a limit",
+                        "description": "No changes provided, a blank or over-long name, or positions that are empty, more than 200, not objects or past a limit",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -1021,7 +1023,7 @@
                         }
                     },
                     "422": {
-                        "description": "Invalid spread type or ID",
+                        "description": "Invalid spread type or ID: no such public spread, or no such personal spread of your own",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -1738,10 +1740,13 @@
                                         "type": "string"
                                     },
                                     "deck_system_id": {
-                                        "type": "integer"
+                                        "type": "integer",
+                                        "description": "The first system (1) when left out."
                                     },
                                     "additional_cards": {
-                                        "type": "integer"
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 200
                                     }
                                 },
                                 "required": [
@@ -1774,7 +1779,7 @@
                         }
                     },
                     "422": {
-                        "description": "Name is required",
+                        "description": "Name is required, additional cards or a card aspect are out of range, or there is no such deck system",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -1932,52 +1937,6 @@
                 ]
             }
         },
-        "/admin/decks/images": {
-            "post": {
-                "tags": [
-                    "Admin · Decks"
-                ],
-                "summary": "Generate missing or stale web images for all decks",
-                "operationId": "b3b3dff2f559f731b3614ca3dc57273a",
-                "responses": {
-                    "200": {
-                        "description": "Per-card totals across decks: generated, skipped (already current), failed",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "decks": {
-                                            "type": "integer"
-                                        },
-                                        "generated": {
-                                            "type": "integer"
-                                        },
-                                        "skipped": {
-                                            "type": "integer"
-                                        },
-                                        "failed": {
-                                            "type": "integer"
-                                        }
-                                    },
-                                    "required": [
-                                        "decks",
-                                        "generated",
-                                        "skipped",
-                                        "failed"
-                                    ]
-                                }
-                            }
-                        }
-                    }
-                },
-                "security": [
-                    {
-                        "sessionCookie": []
-                    }
-                ]
-            }
-        },
         "/admin/decks/{deck_id}": {
             "patch": {
                 "tags": [
@@ -2007,6 +1966,23 @@
                                     },
                                     "artist": {
                                         "type": "string"
+                                    },
+                                    "purchase_url": {
+                                        "type": "string"
+                                    },
+                                    "deck_system_id": {
+                                        "type": "integer"
+                                    },
+                                    "additional_cards": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 200
+                                    },
+                                    "card_aspect_w": {
+                                        "type": "number"
+                                    },
+                                    "card_aspect_h": {
+                                        "type": "number"
                                     },
                                     "usable": {
                                         "type": "boolean"
@@ -2049,7 +2025,7 @@
                         }
                     },
                     "422": {
-                        "description": "Name is required (a name sent blank), or no field it can change",
+                        "description": "Name is required (a name sent blank), additional cards or a card aspect are out of range, there is no such deck system, or no field it can change",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -2085,8 +2061,8 @@
                     "204": {
                         "description": "Deleted"
                     },
-                    "500": {
-                        "description": "Failed to delete deck",
+                    "404": {
+                        "description": "Deck not found",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -2164,14 +2140,17 @@
                                 "type": "object",
                                 "properties": {
                                     "card_id": {
-                                        "type": "integer"
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 400
                                     },
                                     "name": {
                                         "type": "string"
                                     }
                                 },
                                 "required": [
-                                    "card_id"
+                                    "card_id",
+                                    "name"
                                 ]
                             }
                         }
@@ -2201,6 +2180,16 @@
                     },
                     "409": {
                         "description": "The deck already has a special card with that card_id",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetails"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "A card_id from 1 to 400 and a name are required",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -2251,7 +2240,10 @@
                                     "name": {
                                         "type": "string"
                                     }
-                                }
+                                },
+                                "required": [
+                                    "name"
+                                ]
                             }
                         }
                     },
@@ -2270,6 +2262,16 @@
                     },
                     "404": {
                         "description": "Special card not found",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetails"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Name is required",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -2313,8 +2315,8 @@
                     "204": {
                         "description": "Deleted"
                     },
-                    "500": {
-                        "description": "Failed to delete special card",
+                    "404": {
+                        "description": "Special card not found",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -2463,13 +2465,31 @@
                                         "type": "string"
                                     },
                                     "total_cards": {
-                                        "type": "integer"
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 200
                                     },
                                     "cards": {
                                         "type": "array",
+                                        "description": "Every card it has from now on. Left out, null or empty, its cards stay as they are.",
                                         "items": {
-                                            "type": "object"
-                                        }
+                                            "type": "object",
+                                            "properties": {
+                                                "card_id": {
+                                                    "type": "integer",
+                                                    "description": "Its place in the list when left out. No two cards share one.",
+                                                    "minimum": 1,
+                                                    "maximum": 200
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "name"
+                                            ]
+                                        },
+                                        "maxItems": 200
                                     }
                                 }
                             }
@@ -2509,7 +2529,7 @@
                         }
                     },
                     "422": {
-                        "description": "Name or short name is required (one sent blank)",
+                        "description": "A name or short name sent blank, a card count outside 1 to 200, or a card without a name or with an ID that is out of range or taken",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -2547,6 +2567,16 @@
                     },
                     "404": {
                         "description": "Deck system not found",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetails"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Decks use this deck system",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -3103,11 +3133,16 @@
                                     "name": {
                                         "type": "string"
                                     },
+                                    "description": {
+                                        "type": "string"
+                                    },
                                     "positions": {
                                         "type": "array",
                                         "items": {
                                             "$ref": "#/components/schemas/SpreadPosition"
-                                        }
+                                        },
+                                        "minItems": 1,
+                                        "maxItems": 200
                                     },
                                     "category_id": {
                                         "type": "integer",
@@ -3115,7 +3150,8 @@
                                     }
                                 },
                                 "required": [
-                                    "name"
+                                    "name",
+                                    "positions"
                                 ]
                             }
                         }
@@ -3124,7 +3160,7 @@
                 },
                 "responses": {
                     "201": {
-                        "description": "Created spread",
+                        "description": "Created spread (card_count is the number of positions)",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -3134,17 +3170,7 @@
                         }
                     },
                     "422": {
-                        "description": "Name is required (of at most 200 characters), a position past a limit, or an unknown category",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ProblemDetails"
-                                }
-                            }
-                        }
-                    },
-                    "500": {
-                        "description": "Failed to create spread",
+                        "description": "A name (of at most 200 characters) and 1 to 200 positions are required, a position is past a limit, or the category is unknown",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -3232,11 +3258,16 @@
                                     "name": {
                                         "type": "string"
                                     },
+                                    "description": {
+                                        "type": "string"
+                                    },
                                     "positions": {
                                         "type": "array",
                                         "items": {
                                             "$ref": "#/components/schemas/SpreadPosition"
-                                        }
+                                        },
+                                        "minItems": 1,
+                                        "maxItems": 200
                                     },
                                     "category_id": {
                                         "type": "integer",
@@ -3250,7 +3281,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "Updated spread",
+                        "description": "Updated spread (card_count is the number of positions)",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -3270,7 +3301,7 @@
                         }
                     },
                     "422": {
-                        "description": "Name is required (a name sent blank, or one over 200 characters), a position past a limit, an unknown category, or no field it can change",
+                        "description": "Name is required (a name sent blank, or one over 200 characters), no positions or more than 200, a position past a limit, an unknown category, or no field it can change",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -3290,7 +3321,7 @@
                 "tags": [
                     "Admin · Spreads"
                 ],
-                "summary": "Delete a public spread",
+                "summary": "Delete a public spread (and any favorites of it)",
                 "operationId": "9ab1e82b1250724d073d386a152b1478",
                 "parameters": [
                     {
@@ -3305,6 +3336,16 @@
                 "responses": {
                     "204": {
                         "description": "Deleted"
+                    },
+                    "404": {
+                        "description": "Spread not found",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetails"
+                                }
+                            }
+                        }
                     }
                 },
                 "security": [
@@ -3388,7 +3429,7 @@
                         }
                     },
                     "404": {
-                        "description": "Pending spread not found",
+                        "description": "Pending spread not found: there was none, or it has been approved or rejected already",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -3399,16 +3440,6 @@
                     },
                     "422": {
                         "description": "Unknown category",
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ProblemDetails"
-                                }
-                            }
-                        }
-                    },
-                    "500": {
-                        "description": "Failed to approve spread",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -3446,8 +3477,8 @@
                     "204": {
                         "description": "Rejected"
                     },
-                    "500": {
-                        "description": "Failed to reject spread",
+                    "404": {
+                        "description": "Pending spread not found: there was none, or it has been approved or rejected already",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -4236,10 +4267,13 @@
                                         "type": "string"
                                     },
                                     "deck_system_id": {
-                                        "type": "integer"
+                                        "type": "integer",
+                                        "description": "One of GET /deck-systems; the first system (1) when left out."
                                     },
                                     "additional_cards": {
-                                        "type": "integer"
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 200
                                     }
                                 },
                                 "required": [
@@ -4283,7 +4317,7 @@
                         }
                     },
                     "422": {
-                        "description": "Name and artist are required",
+                        "description": "Name and artist are required, additional cards are outside 0 to 200, or there is no such deck system",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -4438,18 +4472,26 @@
                                         "type": "string"
                                     },
                                     "total_cards": {
-                                        "type": "integer"
+                                        "type": "integer",
+                                        "description": "78 when left out.",
+                                        "minimum": 1,
+                                        "maximum": 200
                                     },
                                     "cards": {
                                         "type": "array",
+                                        "description": "The cards in order, numbered from 1: at least total_cards of them, each with a name.",
                                         "items": {
                                             "type": "object",
                                             "properties": {
                                                 "name": {
                                                     "type": "string"
                                                 }
-                                            }
-                                        }
+                                            },
+                                            "required": [
+                                                "name"
+                                            ]
+                                        },
+                                        "maxItems": 200
                                     }
                                 },
                                 "required": [
@@ -4494,7 +4536,7 @@
                         }
                     },
                     "422": {
-                        "description": "Validation failure",
+                        "description": "A name, short name or card name is missing, a card count is outside 1 to 200, or there are fewer cards than that count",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -4731,7 +4773,7 @@
                     "Authentication"
                 ],
                 "summary": "Redirect to Google's consent screen",
-                "description": "Initiate the OAuth flow. Accepts an optional ?intent query param\n('login', 'register', or 'link') so the callback knows what to do. The\nbrowser navigates here, so a flow that can't start sends it back to the\npage it came from with the reason, as the callback does.",
+                "description": "Initiate the OAuth flow. Accepts an optional ?intent query param\n('login', 'register', or 'link') so the callback knows what to do, and a\n?redirect to come back to, which waits in the session rather than going\nthrough Google. The browser navigates here, so a flow that can't start sends\nit back to the page it came from with the reason, as the callback does.",
                 "operationId": "eac6533cfebab1e8ffaeaaadc83f09d3",
                 "parameters": [
                     {
@@ -4746,11 +4788,21 @@
                                 "link"
                             ]
                         }
+                    },
+                    {
+                        "name": "redirect",
+                        "in": "query",
+                        "description": "For `login` and `register`: the page of this site to go to once signed in, as a path starting with one `/`. Anything else counts as the home page.",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 2001
+                        }
                     }
                 ],
                 "responses": {
                     "302": {
-                        "description": "To Google's consent screen; or, when the flow can't start (Google OAuth isn't configured, or linking without a session), back to the page the intent came from (/login, /register or /account/settings) with the reason in `oauth_error`",
+                        "description": "To Google's consent screen; or, when the flow can't start (Google OAuth isn't configured, or linking without a session), back to the page the intent came from (/login, /register or /account/settings) with the reason in `oauth_error` and, signing in or up, the same `redirect`",
                         "headers": {
                             "Location": {
                                 "description": "Where the browser goes next.",
@@ -4791,7 +4843,7 @@
                 ],
                 "responses": {
                     "302": {
-                        "description": "Into the SPA: on success, the home page or (linking) /account/settings with `oauth_success`; on any failure, /login, /register or /login again with the reason in `oauth_error`",
+                        "description": "Into the SPA: on success, the `redirect` the flow started with (the home page without one) or (linking) /account/settings with `oauth_success`; on any failure, /login, /register or /account/settings with the reason in `oauth_error` and the same `redirect`",
                         "headers": {
                             "Location": {
                                 "description": "Where the browser goes next.",
@@ -5975,7 +6027,7 @@
                     "Readings"
                 ],
                 "summary": "Save spread/placement positions onto an existing reading",
-                "description": "Update a reading's spread/placement information after a \"Free Draw With Placement\"\nhas been generated. The caller provides position data which is merged into the\nexisting reading_info JSON as a spread snapshot.",
+                "description": "For its owner; or, for a guest reading, anyone with its link until 24 hours after it was drawn. `can_arrange` in the reading says whether the requester may.",
                 "operationId": "36bf5ca46d89e9e49656c8a282962abc",
                 "parameters": [
                     {
@@ -6036,7 +6088,7 @@
                         }
                     },
                     "403": {
-                        "description": "Not the owner",
+                        "description": "Not the owner, or a guest reading drawn more than 24 hours ago",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -6056,7 +6108,7 @@
                         }
                     },
                     "409": {
-                        "description": "Reading is final",
+                        "description": "Reading is final, or it changed since this request read it (more cards drawn, or placed from another tab): reload it",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -6137,7 +6189,7 @@
                         }
                     },
                     "409": {
-                        "description": "Reading is final, a custom reading (which cannot draw), or every card of the deck is drawn",
+                        "description": "Reading is final, a custom reading (which cannot draw), its deck has since been deleted, every card of the deck is drawn, or it changed since this request read it: reload it",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -6197,6 +6249,16 @@
                                 }
                             }
                         }
+                    },
+                    "409": {
+                        "description": "It changed since this request read it (more cards drawn, or placed from another tab): reload it",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetails"
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -6245,9 +6307,12 @@
                                     },
                                     "positions": {
                                         "type": "array",
+                                        "description": "The spread draws one card for each.",
                                         "items": {
                                             "$ref": "#/components/schemas/SpreadPosition"
-                                        }
+                                        },
+                                        "minItems": 1,
+                                        "maxItems": 200
                                     }
                                 },
                                 "required": [
@@ -6279,7 +6344,7 @@
                         }
                     },
                     "422": {
-                        "description": "Validation failure: a name (of at most 200 characters) and at least one position are required, and each position must be within the limits",
+                        "description": "Validation failure: a name (of at most 200 characters) and 1 to 200 positions are required, and each position must be within the limits",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -6414,7 +6479,7 @@
                     "Authentication"
                 ],
                 "summary": "Create an account (inactive until email activation). Rate-limited: 5/IP/hour.",
-                "description": "An email that already has an account gets the same 201 and message as a new one (no account enumeration): nothing is created, and that address is emailed a notice that someone tried to sign up with it. A display name that is taken is still refused (names are public).",
+                "description": "An email that already has an account gets the same 201 and message as a new one (no account enumeration): nothing is created or changed, and that address is emailed a new activation link if the account was never activated, or else a notice that someone tried to sign up with it. A display name that is taken is still refused (names are public), the account's own included, with the email sent all the same.",
                 "operationId": "ad99e4939452f71308786370a3ed004a",
                 "requestBody": {
                     "content": {
@@ -6462,7 +6527,7 @@
                                         },
                                         "activation_link": {
                                             "type": "string",
-                                            "description": "The link that activates the new account. Sent only outside production, only for an account just created, and only when the activation email could not be sent."
+                                            "description": "The link that activates the account. Sent only outside production, only for an account not active yet, and only when the activation email could not be sent."
                                         }
                                     },
                                     "required": [
@@ -6542,7 +6607,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "Account activated",
+                        "description": "Account activated, by this request or (the link opened twice) an earlier one; the message says which",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -6565,7 +6630,7 @@
                         }
                     },
                     "422": {
-                        "description": "Invalid/expired token",
+                        "description": "Invalid/expired token, or a used one whose account is not active",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -6659,7 +6724,7 @@
                     "Authentication"
                 ],
                 "summary": "Complete a password reset",
-                "description": "Sets the new password, marks the account active, and ends every session of the account, so whoever knew the old password is signed out everywhere. Linked plugins keep their tokens (they're revoked under Connected Apps).",
+                "description": "Sets the new password, turns password login back on if it was off, marks the account active, and ends every session of the account, so whoever knew the old password is signed out everywhere. Every linked plugin's token is revoked too: link the plugin again afterwards.",
                 "operationId": "1fb4bc9555f6546ebf8546a28aa1c9d3",
                 "requestBody": {
                     "content": {
@@ -7111,6 +7176,10 @@
                         "type": "boolean",
                         "description": "The requester may draw more cards into it: their own, not final, not custom."
                     },
+                    "can_arrange": {
+                        "type": "boolean",
+                        "description": "The requester may lay out its cards (PUT /readings/{reading_id}/placement): their own reading, or a guest reading drawn less than 24 hours ago; never a final one."
+                    },
                     "locked": {
                         "type": "boolean",
                         "description": "Always false here; see LockedReading.",
@@ -7174,6 +7243,7 @@
                     "is_owner",
                     "is_final",
                     "can_draw_more",
+                    "can_arrange",
                     "locked",
                     "visibility",
                     "expires_at"
@@ -7190,16 +7260,21 @@
                             true
                         ]
                     },
+                    "reading_id": {
+                        "type": "string",
+                        "description": "The code in the reading link, as asked for."
+                    },
                     "reading_name": {
                         "type": [
                             "string",
                             "null"
                         ],
-                        "description": "The owner's title for it, if any — the only thing shown before unlocking."
+                        "description": "The owner's title for it, if any — the only thing about it shown before unlocking."
                     }
                 },
                 "required": [
                     "locked",
+                    "reading_id",
                     "reading_name"
                 ]
             },

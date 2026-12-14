@@ -5,7 +5,17 @@ import { TooltipProvider } from 'reka-ui'
 import ContactView from '@/views/ContactView.vue'
 import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import { useToasts } from '@/composables/useToasts'
-import { mountWithApp, cleanup, stubApi, signIn, testUser, problem } from './helpers/app'
+import {
+  mountWithApp,
+  cleanup,
+  holdAnswer,
+  stubApi,
+  signIn,
+  testUser,
+  problem,
+} from './helpers/app'
+import { alerts, errorOf } from './helpers/page'
+import { soon } from '../../../shared/test/web/wait.js'
 
 const text = (el: Element) => el.textContent.replace(/\s+/g, ' ').trim()
 const pageText = () => text(document.body)
@@ -66,6 +76,9 @@ async function fillIn(wrapper: VueWrapper) {
   await writeMessage(wrapper, 'Hello')
 }
 
+/** The message's own text box. */
+const messageBox = () => document.querySelector<HTMLElement>('[role="textbox"]')!
+
 /** Type into the message editor (TipTap emits markdown through v-model). */
 async function writeMessage(wrapper: VueWrapper, markdown: string) {
   wrapper.findComponent(MarkdownEditor).vm.$emit('update:modelValue', markdown)
@@ -96,18 +109,62 @@ describe('ContactView', () => {
     expect(field('Name').disabled).toBe(false)
   })
 
-  it('asks for every field before sending', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {})
+  it("takes the account's name and email when it is known only after the page opens", async () => {
+    const api = stub({ 'POST /contacts': { status: 201, body: { success: true } } })
+    const wrapper = await mountContact()
+
+    signIn(testUser({ display_name: 'Lyra', email: 'lyra@example.test' }))
+    await flushPromises()
+    await writeMessage(wrapper, 'Hello')
+    await click(button('Send Message'))
+
+    expect(sentMessages(api)).toEqual([
+      expect.objectContaining({ name: 'Lyra', email: 'lyra@example.test' }),
+    ])
+  })
+
+  it('says what is missing beside each field, and goes to the first', async () => {
     const api = stub()
     const wrapper = await mountContact()
 
+    await click(button('Send Message'))
+    expect(errorOf(field('Name'))).toBe('Enter your name.')
+    expect(errorOf(field('Email'))).toBe('Enter your email address.')
+    expect(errorOf(messageBox())).toBe('Write a message.')
+    expect(document.activeElement).toBe(field('Name'))
+
     await type('Name', 'Alice')
-    await type('Email', 'alice@example.test')
+    await type('Email', 'alice')
     await writeMessage(wrapper, '   ')
     await click(button('Send Message'))
+    expect(errorOf(field('Name'))).toBeUndefined()
+    expect(errorOf(field('Email'))).toBe('Enter a whole email address, like you@example.com.')
+
+    await type('Email', 'alice@example.test')
+    await click(button('Send Message'))
+    expect(errorOf(messageBox())).toBe('Write a message.')
+    expect(document.activeElement).toBe(messageBox())
 
     expect(sentMessages(api)).toEqual([])
-    expect(toastMessages()).toEqual(['Please fill out all fields.'])
+    expect(toastMessages()).toEqual([])
+  })
+
+  it('sends one message however quickly the button is pressed twice', async () => {
+    const api = stub({ 'POST /contacts': { status: 201, body: { success: true } } })
+    const wrapper = await mountContact()
+    await fillIn(wrapper)
+    const release = holdAnswer(api, 'POST /contacts')
+
+    const send = button('Send Message')
+    send.click()
+    // Enter in a field submits the form whatever its button says.
+    document.querySelector('form')?.dispatchEvent(new Event('submit', { cancelable: true }))
+    await flushPromises()
+    expect(send.disabled).toBe(true)
+
+    release()
+    await soon(() => expect(pageText()).toContain('Thanks for reaching out!'))
+    expect(sentMessages(api)).toHaveLength(1)
   })
 
   it('sends the message and thanks the sender', async () => {
@@ -149,7 +206,7 @@ describe('ContactView', () => {
 
   it("keeps the message and shows the server's reason when it isn't sent", async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    stub({ 'POST /contacts': { status: 422, body: problem('Please enter a valid email.') } })
+    stub({ 'POST /contacts': { status: 500, body: problem('Please try again later.') } })
     const wrapper = await mountContact()
 
     await type('Name', 'Alice')
@@ -157,10 +214,28 @@ describe('ContactView', () => {
     await writeMessage(wrapper, 'Hello')
     await click(button('Send Message'))
 
-    expect(toastMessages()).toEqual(['Please enter a valid email.'])
+    expect(alerts()).toEqual(['Please try again later.'])
+    expect(toastMessages()).toEqual([])
     expect(document.body.querySelector('form')).not.toBeNull()
     expect(wrapper.findComponent(MarkdownEditor).props('modelValue')).toBe('Hello')
     expect(button('Send Message').disabled).toBe(false)
+  })
+
+  it('puts what the server refuses beside its field', async () => {
+    const refusal = 'Please provide a valid email address.'
+    stub({
+      'POST /contacts': {
+        status: 422,
+        body: problem(refusal, { errors: [{ message: refusal, location: 'body.email' }] }),
+      },
+    })
+    const wrapper = await mountContact()
+    await fillIn(wrapper)
+
+    await click(button('Send Message'))
+
+    expect(errorOf(field('Email'))).toBe(refusal)
+    expect(alerts()).toEqual([refusal])
   })
 
   describe('with Cloudflare Turnstile switched on', () => {
@@ -224,7 +299,7 @@ describe('ContactView', () => {
 
       await click(button('Send Message'))
 
-      expect(toastMessages()).toEqual(['Captcha verification failed. Please try again.'])
+      expect(alerts()).toEqual(['Captcha verification failed. Please try again.'])
       expect(turnstile.reset).toHaveBeenCalledWith('widget-1')
       expect(button('Send Message').disabled).toBe(true)
       expect(wrapper.findComponent(MarkdownEditor).props('modelValue')).toBe('Hello')

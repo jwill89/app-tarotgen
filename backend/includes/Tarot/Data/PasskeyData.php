@@ -50,13 +50,15 @@ class PasskeyData extends AbstractData
     }
 
     /**
-     * Store a new passkey credential.
+     * Store a new passkey credential. Returns its id, or null when the credential
+     * is registered already, to this account or another.
      */
-    public function create(int $userId, string $credentialId, string $publicKeyPem, string $name, int $signCount): int
+    public function create(int $userId, string $credentialId, string $publicKeyPem, string $name, int $signCount): ?int
     {
         $stmt = $this->db->prepare(
             'INSERT INTO user_passkeys (user_id, credential_id, public_key_pem, name, sign_count, created_at)
-             VALUES (:uid, :cid, :pem, :name, :sc, :now)'
+             VALUES (:uid, :cid, :pem, :name, :sc, :now)
+             ON CONFLICT (credential_id) DO NOTHING'
         );
         $stmt->execute([
             ':uid'  => $userId,
@@ -66,7 +68,8 @@ class PasskeyData extends AbstractData
             ':sc'   => $signCount,
             ':now'  => Clock::now(),
         ]);
-        return (int) $this->db->lastInsertId();
+
+        return $stmt->rowCount() > 0 ? (int) $this->db->lastInsertId() : null;
     }
 
     /**

@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import ErroredCardsView from '@/views/admin/ErroredCardsView.vue'
 import { useUser } from '@/composables/useUser'
 import { formatDateTime } from '@/utils/datetime'
-import { cleanup, stubApi, signIn, testUser, lazyLoad, problem } from './helpers/app'
+import { cleanup, holdAnswer, stubApi, signIn, testUser, lazyLoad, problem } from './helpers/app'
 import {
   mountPage,
   resetPageState,
@@ -12,6 +12,7 @@ import {
   dialog,
   confirmDialog,
   answerConfirm,
+  alerts,
   toasts,
   row,
   tableRows,
@@ -21,6 +22,7 @@ import {
   typeInto,
   apiCalls,
 } from './helpers/page'
+import { soon } from '../../../shared/test/web/wait.js'
 import type { CardReport, CardReportSubmission } from '@/types'
 
 const submission = (
@@ -209,6 +211,54 @@ describe('admin ErroredCardsView', () => {
       // The login route's component loads lazily, so the navigation lands a beat later.
       await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('login'), lazyLoad)
       expect(useUser().currentUser.value).toBeNull()
+    })
+  })
+
+  describe('Show Resolved', () => {
+    it('keeps its label with the list on screen, however quickly it is pressed', async () => {
+      const api = stubApi({
+        'GET /admin/card-reports': (_body, url) => ({
+          body: url.searchParams.get('show_resolved') === '1' ? [fool, fixed] : [fool],
+        }),
+      })
+      await mountPage(ErroredCardsView, { path: '/admin/card-reports' })
+      const release = holdAnswer(api, 'GET /admin/card-reports')
+      api.mockClear()
+
+      button('Show Resolved').click()
+      await click(button('Show Resolved'))
+
+      // Nothing has come back, so the label still says what is listed.
+      expect(hasButton('Show Resolved')).toBe(true)
+      expect(column(2)).toEqual(['The Fool #1'])
+
+      release()
+      await soon(() => expect(hasButton('Showing Resolved')).toBe(true))
+      expect(column(2)).toEqual(['The Fool #1', 'The World #22'])
+      expect(apiCalls(api)).toHaveLength(1)
+    })
+
+    it('stays as it was when the other list could not be loaded', async () => {
+      let up = true
+      stubApi({
+        'GET /admin/card-reports': (_body, url) =>
+          up
+            ? { body: url.searchParams.get('show_resolved') === '1' ? [fool, fixed] : [fool] }
+            : { status: 503, body: problem('The database is busy.') },
+      })
+      await mountPage(ErroredCardsView, { path: '/admin/card-reports' })
+
+      up = false
+      await click(button('Show Resolved'))
+      expect(alerts()[0]).toContain("Couldn't load the reported cards. The database is busy.")
+      expect(hasButton('Show Resolved')).toBe(true)
+      expect(column(2)).toEqual(['The Fool #1'])
+
+      // Trying again asks for what the button asked for.
+      up = true
+      await click(button('Try again'))
+      expect(hasButton('Showing Resolved')).toBe(true)
+      expect(column(2)).toEqual(['The Fool #1', 'The World #22'])
     })
   })
 

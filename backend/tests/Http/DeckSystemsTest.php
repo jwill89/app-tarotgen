@@ -153,7 +153,8 @@ final class DeckSystemsTest extends HttpTestCase
 
         $cases = [
             'Name and Short Name are required.' => ['short_name' => '  '] + $valid,
-            'Total cards must be at least 1.' => ['total_cards' => 0] + $valid,
+            'Total cards must be a whole number from 1 to 200.' => ['total_cards' => 0] + $valid,
+            'The cards must be a list, one entry for each.' => ['cards' => ['rider' => ['name' => 'Rider'], 'clover' => ['name' => 'Clover']]] + $valid,
             'At least 3 card entries are required (name is mandatory for each).' => ['total_cards' => 3] + $valid,
             'Card #2 requires a name.' => ['cards' => [['name' => 'Rider'], ['name' => ' ']]] + $valid,
         ];
@@ -164,6 +165,17 @@ final class DeckSystemsTest extends HttpTestCase
             'At least 2 card entries are required (name is mandatory for each).',
             $this->assertProblem(422, $this->post('/deck-systems', ['cards' => 'not json'] + $valid))
         );
+
+        $this->assertSame(0, $this->rowCount('deck_systems'));
+        $this->assertSame(0, $this->rowCount('deck_system_cards'));
+    }
+
+    public function testASubmissionWhoseCardsCannotBeStoredLeavesNoEmptySystemBehind(): void
+    {
+        $this->signInAs($this->createUser('maker@example.test')->user_id);
+        $this->db->exec("CREATE TRIGGER no_second BEFORE INSERT ON deck_system_cards WHEN NEW.card_id = 2 BEGIN SELECT RAISE(ABORT, 'disk error'); END");
+
+        $this->assertProblem(500, $this->post('/deck-systems', $this->submission('Lenormand', 2)));
 
         $this->assertSame(0, $this->rowCount('deck_systems'));
         $this->assertSame(0, $this->rowCount('deck_system_cards'));

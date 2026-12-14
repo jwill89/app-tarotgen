@@ -9,6 +9,7 @@ import { onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAdminApi } from '@/composables/useApi'
 import { useAdminSpreads } from '@/composables/useAdminSpreads'
+import { useBusyRows } from '@/composables/useBusyRows'
 import { endpoints } from '@/api/endpoints'
 import { useConfirm } from '@/composables/useConfirm'
 import { useDataTable } from '@/composables/useDataTable'
@@ -22,7 +23,8 @@ const api = useAdminApi()
 const router = useRouter()
 const { confirm } = useConfirm()
 // The queue only for its count, on the Submissions link.
-const { spreads, pending, loadSpreads, loadPending } = useAdminSpreads()
+const { spreads, pending } = useAdminSpreads()
+const { isBusy, run } = useBusyRows<number>()
 
 const {
   search,
@@ -30,7 +32,7 @@ const {
   sortDir,
   rows: visibleSpreads,
   toggleSort,
-} = useDataTable(spreads, {
+} = useDataTable(() => spreads.rows, {
   searchText: (s) => `${s.name} ${s.spread_id} ${s.category_name}`,
   sortAccessors: {
     spread_id: (s) => s.spread_id,
@@ -56,20 +58,26 @@ async function deleteSpread(spread: Spread): Promise<void> {
   if (!ok) {
     return
   }
-  const result = await api.del(endpoints.admin.spreads.byId(spread.spread_id), 'Spread deleted.')
-  if (result) {
-    await loadSpreads()
-  }
+  await run(spread.spread_id, async () => {
+    if (await api.del(endpoints.admin.spreads.byId(spread.spread_id), 'Spread deleted.')) {
+      await spreads.load()
+    }
+  })
 }
 
 onMounted(() => {
-  void loadSpreads()
-  void loadPending()
+  void spreads.load()
+  void pending.load()
 })
 </script>
 
 <template>
-  <AdminListPage title="Manage Spreads" subtitle="Create and arrange tarot spreads.">
+  <AdminListPage
+    title="Manage Spreads"
+    subtitle="Create and arrange tarot spreads."
+    :list="spreads"
+    :alongside="[pending]"
+  >
     <template #actions>
       <router-link :to="{ name: 'admin-spread-categories' }" class="button">
         <span class="icon"><FontAwesomeIcon :icon="byPrefixAndName.fas['tags']" /></span>
@@ -78,12 +86,14 @@ onMounted(() => {
       <router-link
         :to="{ name: 'admin-spread-submissions' }"
         class="button"
-        :aria-label="pending.length ? `Submissions, ${pending.length} waiting` : undefined"
+        :aria-label="
+          pending.rows.length ? `Submissions, ${pending.rows.length} waiting` : undefined
+        "
       >
         <span class="icon"><FontAwesomeIcon :icon="byPrefixAndName.fas['inbox']" /></span>
         <span>Submissions</span>
-        <span v-if="pending.length" class="tag is-warning is-rounded ml-2">{{
-          pending.length
+        <span v-if="pending.rows.length" class="tag is-warning is-rounded ml-2">{{
+          pending.rows.length
         }}</span>
       </router-link>
       <router-link :to="{ name: 'admin-spread-new' }" class="button is-primary">
@@ -147,6 +157,7 @@ onMounted(() => {
                     :icon="byPrefixAndName.fas['trash']"
                     label="Delete"
                     intent="danger"
+                    :loading="isBusy(spread.spread_id)"
                     @click="deleteSpread(spread)"
                   />
                 </div>
@@ -156,7 +167,7 @@ onMounted(() => {
         </table>
       </div>
     </div>
-    <p v-if="spreads.length === 0" class="has-text-grey">
+    <p v-if="spreads.rows.length === 0" class="has-text-grey">
       No spreads yet. Click "Add Spread" to create one.
     </p>
   </AdminListPage>

@@ -17,6 +17,7 @@ use Slim\Psr7\Factory\StreamFactory;
 use Tarot\Config\Env;
 use Tarot\Repository\UserRepository;
 use Tarot\Structure\User;
+use Tarot\Tests\Support\InterleavedPdo;
 use Tarot\Utility\Session;
 
 /**
@@ -54,7 +55,7 @@ abstract class HttpTestCase extends TestCase
         'date' => '/^\d{4}-\d{2}-\d{2}$/',
     ];
 
-    protected PDO $db;
+    protected InterleavedPdo $db;
 
     private Container $container;
 
@@ -93,7 +94,7 @@ abstract class HttpTestCase extends TestCase
         $this->errorLog = (string) tempnam(sys_get_temp_dir(), 'tarot-http-log');
         $this->savedErrorLog = ini_set('error_log', $this->errorLog);
 
-        $this->db = new PDO('sqlite::memory:');
+        $this->db = new InterleavedPdo('sqlite::memory:');
         $this->db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
         $this->db->exec((string) file_get_contents(dirname(__DIR__, 2) . '/db/schema.sql'));
         $this->db->exec('PRAGMA foreign_keys = ON');
@@ -189,7 +190,7 @@ abstract class HttpTestCase extends TestCase
     /**
      * POST form-encoded fields, as the site's New Draw form does (URLSearchParams).
      *
-     * @param array<string,string> $fields
+     * @param array<string,mixed>  $fields
      * @param array<string,string> $headers
      */
     protected function postForm(string $path, array $fields, array $headers = []): ResponseInterface
@@ -198,10 +199,22 @@ abstract class HttpTestCase extends TestCase
     }
 
     /**
-     * @param array{string,string}|null $body Content type and the encoded body.
-     * @param array<string,string>      $headers
+     * POST multipart fields, as a FormData does. PHP reads those into $_POST
+     * itself, so the request arrives with its fields parsed and no raw body.
+     *
+     * @param array<string,mixed> $fields
      */
-    private function send(string $method, string $path, ?array $body, array $headers): ResponseInterface
+    protected function postMultipart(string $path, array $fields): ResponseInterface
+    {
+        return $this->send('POST', $path, ['multipart/form-data; boundary=fields', ''], [], $fields);
+    }
+
+    /**
+     * @param array{string,string}|null $body   Content type and the encoded body.
+     * @param array<string,string>      $headers
+     * @param array<string,mixed>|null  $parsed The fields PHP has already read from the body.
+     */
+    private function send(string $method, string $path, ?array $body, array $headers, ?array $parsed = null): ResponseInterface
     {
         $request = new DecoratedServerRequestFactory(new ServerRequestFactory())
             ->createServerRequest($method, 'https://' . self::HOST . '/api' . $path, ['REMOTE_ADDR' => $this->clientIp])
@@ -212,6 +225,10 @@ abstract class HttpTestCase extends TestCase
             $request = $request
                 ->withHeader('Content-Type', $body[0])
                 ->withBody(new StreamFactory()->createStream($body[1]));
+        }
+
+        if ($parsed !== null) {
+            $request = $request->withParsedBody($parsed);
         }
 
         foreach ($headers as $name => $value) {
@@ -339,6 +356,24 @@ abstract class HttpTestCase extends TestCase
         return array_values($stmt->fetchAll(PDO::FETCH_ASSOC));
     }
 
+    /**
+     * Let another request in at the worst moment of the next one: after it has
+     * read what it decides on, before its first write to $table (or the
+     * transaction around that write). $otherRequest works on the database, by
+     * SQL or through a service; it can't send a request of its own.
+     *
+     * @param \Closure(): void $otherRequest
+     */
+    protected function interleave(string $table, \Closure $otherRequest): void
+    {
+        $this->db->beforeNextWriteTo($table, $otherRequest);
+    }
+
+    protected function assertInterleaved(): void
+    {
+        $this->assertTrue($this->db->interleaved(), 'The other request never got its turn.');
+    }
+
     protected function rowCount(string $table): int
     {
         return count($this->rows("SELECT 1 FROM {$table}"));
@@ -350,7 +385,6 @@ abstract class HttpTestCase extends TestCase
         $users = $this->service(UserRepository::class);
         $local = strstr($email, '@', true);
         $user = $users->create($email, $local === false ? $email : $local, 'not-a-password-hash');
-        $this->assertNotNull($user);
 
         if ($active) {
             $users->activate($user->user_id);

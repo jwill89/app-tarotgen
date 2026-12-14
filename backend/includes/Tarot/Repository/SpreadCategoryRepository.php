@@ -42,13 +42,14 @@ readonly class SpreadCategoryRepository
     }
 
     /**
-     * @param list<int> $categoryIds Every category id, once, in the new order.
+     * @param list<int> $categoryIds Every category id, once, in the new order; false for any other list.
      */
-    public function reorder(array $categoryIds): void
+    public function reorder(array $categoryIds): bool
     {
-        $this->data->reorder($categoryIds);
+        return $this->data->reorder($categoryIds);
     }
 
+    /** False when there is no such category, it holds spreads, or it is the last one. */
     public function delete(int $categoryId): bool
     {
         return $this->data->delete($categoryId);

@@ -39,9 +39,17 @@ internal static class SpreadDraw
 
     /// <summary>Just the position number, centered at <paramref name="center"/>.</summary>
     public static void OrderNumber(ImDrawListPtr dl, Vector2 center, int order)
+        => CenteredText(dl, center, order.ToString(CultureInfo.InvariantCulture), 0xFFFFFFFFu);
+
+    /// <summary>Each line of <paramref name="text"/> centered, the whole of it about <paramref name="center"/>.</summary>
+    public static void CenteredText(ImDrawListPtr dl, Vector2 center, string text, uint color)
     {
-        var text = order.ToString(CultureInfo.InvariantCulture);
-        var ts = ImGui.CalcTextSize(text);
-        dl.AddText(center - (ts / 2f), 0xFFFFFFFFu, text);
+        var lines = text.Split('\n');
+        var lineHeight = ImGui.GetTextLineHeight();
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var width = ImGui.CalcTextSize(lines[i]).X;
+            dl.AddText(center + new Vector2(-width / 2f, (i - (lines.Length / 2f)) * lineHeight), color, lines[i]);
+        }
     }
 }

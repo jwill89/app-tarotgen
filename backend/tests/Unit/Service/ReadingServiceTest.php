@@ -416,7 +416,7 @@ final class ReadingServiceTest extends TestCase
         $this->decks->method('get')->willReturn([]); // not a Deck
 
         $this->expectException(ApiException::class);
-        $this->expectExceptionMessageIs('InvalidDeckID');
+        $this->expectExceptionMessageIs('The deck this reading was drawn from has been deleted, so no more cards can be drawn.');
 
         $this->service()->drawAdditional(['deck_id' => 999, 'draw' => []], ['count' => 1]);
     }

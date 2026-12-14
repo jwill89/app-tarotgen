@@ -19,17 +19,20 @@ describe('useContact.sendMessage', () => {
 
     const result = await useContact().sendMessage(message)
 
-    expect(result).toEqual({ ok: true })
-    expect(fetchMock).toHaveBeenCalledWith('/api/contacts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: 'Alice',
-        email: 'alice@example.test',
-        message: 'Hello there',
-        turnstile_token: '',
+    expect(result.ok).toBe(true)
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/contacts',
+      expect.objectContaining({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Alice',
+          email: 'alice@example.test',
+          message: 'Hello there',
+          turnstile_token: '',
+        }),
       }),
-    })
+    )
   })
 
   it('sends the solved Turnstile challenge along', async () => {
@@ -44,19 +47,18 @@ describe('useContact.sendMessage', () => {
     )
   })
 
-  it("passes the server's validation message through", async () => {
+  it("passes the server's validation message through, with the field it is about", async () => {
+    const errors = [{ message: 'Please enter a valid email.', location: 'body.email' }]
+    const body = problemBody(422, 'Please enter a valid email.', { errors })
     vi.stubGlobal(
       'fetch',
-      vi
-        .fn()
-        .mockResolvedValue(
-          fakeResponse(problemBody(422, 'Please enter a valid email.'), { ok: false, status: 422 }),
-        ),
+      vi.fn().mockResolvedValue(fakeResponse(body, { ok: false, status: 422 })),
     )
 
-    expect(await useContact().sendMessage(message)).toEqual({
+    expect(await useContact().sendMessage(message)).toMatchObject({
       ok: false,
       error: 'Please enter a valid email.',
+      data: { errors },
     })
   })
 
@@ -80,7 +82,7 @@ describe('useContact.sendMessage', () => {
       vi.fn().mockResolvedValue(fakeResponse(null, { ok: false, status: 500 })),
     )
 
-    expect(await useContact().sendMessage(message)).toEqual({
+    expect(await useContact().sendMessage(message)).toMatchObject({
       ok: false,
       error: 'Failed to send your message. Please try again.',
     })
@@ -89,7 +91,7 @@ describe('useContact.sendMessage', () => {
   it('reports a network failure without throwing', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
 
-    expect(await useContact().sendMessage(message)).toEqual({
+    expect(await useContact().sendMessage(message)).toMatchObject({
       ok: false,
       error: NETWORK_ERROR_MESSAGE,
     })

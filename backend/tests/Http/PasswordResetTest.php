@@ -8,6 +8,8 @@ use ArrayObject;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Psr\Http\Message\ResponseInterface;
 use Routes\Internal\UserController;
+use Tarot\Data\PluginAuthCodeData;
+use Tarot\Data\UserTokenData;
 use Tarot\Repository\UserRepository;
 use Tarot\Service\AuthService;
 use Tarot\Service\Mailer;
@@ -24,6 +26,9 @@ use Tarot\Utility\AfterResponse;
 #[CoversClass(AuthService::class)]
 #[CoversClass(PasswordPolicy::class)]
 #[CoversClass(AfterResponse::class)]
+#[CoversClass(PluginTokenService::class)]
+#[CoversClass(PluginAuthCodeData::class)]
+#[CoversClass(UserTokenData::class)]
 final class PasswordResetTest extends HttpTestCase
 {
     private const string EMAIL = 'reader@example.test';
@@ -162,6 +167,66 @@ final class PasswordResetTest extends HttpTestCase
         // Every linked plugin's token is revoked with the old password.
         $this->useSessionCookie(null);
         $this->assertProblem(401, $this->get('/account/readings', ['Authorization' => "Bearer {$plugin}"]));
+    }
+
+    public function testAResetTurnsPasswordLoginBackOn(): void
+    {
+        // Switched off in favor of a passkey that has since been lost: the new
+        // password has to open the account, or nothing does.
+        $this->createUserWithPassword();
+        $this->db->exec('UPDATE users SET password_login_disabled = 1');
+        $this->assertProblem(403, $this->signIn($this->password));
+        $newPassword = 'new-' . $this->password;
+
+        $this->assertJsonResponse(200, $this->reset($this->resetToken(), $newPassword));
+
+        $this->assertJsonResponse(200, $this->signIn($newPassword));
+        $this->assertFalse($this->service(UserRepository::class)->findByEmail(self::EMAIL)?->password_login_disabled);
+    }
+
+    public function testTheLinkOpenedTwiceAtOnceSetsOnePassword(): void
+    {
+        $this->createUserWithPassword();
+        $token = $this->resetToken();
+        $this->interleave('users', function () use ($token): void {
+            $this->assertSame('ok', $this->service(AuthService::class)->resetPassword($token, 'first-' . $this->password)['status']);
+        });
+
+        $this->assertSame(self::REFUSED, $this->assertProblem(422, $this->reset($token, 'second-' . $this->password)));
+
+        $this->assertInterleaved();
+        $this->assertJsonResponse(200, $this->signIn('first-' . $this->password));
+    }
+
+    public function testAResetThatFailsPartwayChangesNothingAndTheLinkStillWorks(): void
+    {
+        $this->createUserWithPassword();
+        $token = $this->resetToken();
+        $user = $this->service(UserRepository::class)->findByEmail(self::EMAIL);
+        $this->assertNotNull($user);
+        $this->service(PluginTokenService::class)->issueToken($user->user_id);
+        $this->db->exec("CREATE TRIGGER no_revoking BEFORE UPDATE ON plugin_tokens BEGIN SELECT RAISE(ABORT, 'the disk is full'); END");
+
+        $this->assertProblem(500, $this->reset($token, 'new-' . $this->password));
+        // Half done would be the new password with the old one's plugins still linked.
+        $this->assertJsonResponse(200, $this->signIn($this->password));
+
+        $this->db->exec('DROP TRIGGER no_revoking');
+        $this->assertJsonResponse(200, $this->reset($token, 'new-' . $this->password));
+    }
+
+    public function testAPluginCodeHandedOutBeforeTheResetIsWorthNothingAfterIt(): void
+    {
+        $this->createUserWithPassword();
+        $user = $this->service(UserRepository::class)->findByEmail(self::EMAIL);
+        $this->assertNotNull($user);
+        $plugins = $this->service(PluginTokenService::class);
+        $verifier = str_repeat('v', 43);
+        $code = $plugins->createAuthorizationCode($user->user_id, rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '='));
+
+        $this->assertJsonResponse(200, $this->reset($this->resetToken(), 'new-' . $this->password));
+
+        $this->assertNull($plugins->exchangeCode($code, $verifier));
     }
 
     public function testATooWeakPasswordIsRefusedAndTheLinkStillWorks(): void

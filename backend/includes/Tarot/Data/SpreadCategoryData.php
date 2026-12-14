@@ -69,29 +69,44 @@ class SpreadCategoryData extends AbstractData
     }
 
     /**
-     * Number the categories 1…n in the order given. The caller passes every
-     * category id exactly once; all of it is written, or none.
+     * Number the categories 1…n in the order given, which must name every one of
+     * them exactly once: false, with nothing written, when it doesn't.
      *
      * @param list<int> $categoryIds
      */
-    public function reorder(array $categoryIds): void
+    public function reorder(array $categoryIds): bool
     {
-        $stmt = $this->db->prepare('UPDATE spread_categories SET sort_order = :sort_order WHERE category_id = :category_id');
+        return $this->atomically(function () use ($categoryIds): bool {
+            $current = array_map(static fn(SpreadCategory $c): int => $c->category_id, $this->retrieve());
+            $asked   = $categoryIds;
+            sort($current);
+            sort($asked);
+            if ($asked !== $current) {
+                return false;
+            }
 
-        $this->db->beginTransaction();
-        foreach ($categoryIds as $index => $categoryId) {
-            $stmt->execute([':sort_order' => $index + 1, ':category_id' => $categoryId]);
-        }
-        $this->db->commit();
+            $stmt = $this->db->prepare('UPDATE spread_categories SET sort_order = :sort_order WHERE category_id = :category_id');
+            foreach ($categoryIds as $index => $categoryId) {
+                $stmt->execute([':sort_order' => $index + 1, ':category_id' => $categoryId]);
+            }
+
+            return true;
+        });
     }
 
     /**
-     * True only when a row was removed. A category that still holds spreads
-     * fails the spreads foreign key; the caller checks spread_count first.
+     * False when nothing was deleted: there is no such category, it still holds
+     * spreads, or it is the only one left (a spread with none chosen goes into
+     * the first, so there must be a first).
      */
     public function delete(int $categoryId): bool
     {
-        $stmt = $this->db->prepare('DELETE FROM spread_categories WHERE category_id = :category_id');
+        $stmt = $this->db->prepare(
+            'DELETE FROM spread_categories
+             WHERE category_id = :category_id
+               AND NOT EXISTS (SELECT 1 FROM spreads WHERE spreads.category_id = spread_categories.category_id)
+               AND (SELECT COUNT(*) FROM spread_categories) > 1'
+        );
         $stmt->execute([':category_id' => $categoryId]);
 
         return $stmt->rowCount() > 0;

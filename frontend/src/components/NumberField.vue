@@ -4,7 +4,10 @@
  * the plain `<input type="number">` fields, with clamping to min/max, keyboard
  * increment, and the mystical styling. Usage:
  *   <NumberField v-model="count" :min="1" :max="78" />
+ * The model changes when the field is left or Enter is pressed, never while a
+ * number is being typed.
  */
+import { useTemplateRef, type ComponentPublicInstance } from 'vue'
 import {
   NumberFieldRoot,
   NumberFieldDecrement,
@@ -12,8 +15,9 @@ import {
   NumberFieldIncrement,
 } from 'reka-ui'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
+    /** The lowest number allowed. A field that has one always holds a number, so it can't be left blank. */
     min?: number
     max?: number
     step?: number
@@ -22,17 +26,57 @@ withDefaults(
     id?: string
     /** The input's name when no `<label for>` points at it. */
     ariaLabel?: string
+    /** The input's state and message when what it holds was refused (useFormErrors' `control`). */
+    ariaInvalid?: 'true'
+    ariaDescribedby?: string
   }>(),
   // min/max are intentionally undefined by default — Reka treats an absent
   // bound as unbounded, so there is no sensible numeric default to supply.
-  { step: 1, min: undefined, max: undefined, id: undefined, ariaLabel: undefined },
+  {
+    step: 1,
+    min: undefined,
+    max: undefined,
+    id: undefined,
+    ariaLabel: undefined,
+    ariaInvalid: undefined,
+    ariaDescribedby: undefined,
+  },
 )
 
 const model = defineModel<number>()
+
+const input = useTemplateRef<ComponentPublicInstance>('input')
+
+/**
+ * Put the last number back into a field with no number in it, before Reka reads
+ * it (hence the capture phase below). Reka commits a blank field as undefined,
+ * which a form then sends, or a list sized by it reads as none, and steps a
+ * blank field to the lowest number.
+ */
+function restoreLastNumber(lastNumber: string): void {
+  const el: unknown = input.value?.$el
+  if (
+    props.min !== undefined &&
+    el instanceof HTMLInputElement &&
+    !/\p{Decimal_Number}/u.test(el.value)
+  ) {
+    el.value = lastNumber
+  }
+}
+
+/** The keys that commit or step the number, rather than type it. */
+const ACTING_KEYS = ['Enter', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown']
+
+function onKeydown(event: KeyboardEvent, lastNumber: string): void {
+  if (ACTING_KEYS.includes(event.key)) {
+    restoreLastNumber(lastNumber)
+  }
+}
 </script>
 
 <template>
   <NumberFieldRoot
+    v-slot="{ textValue }"
     v-model="model"
     :min="min"
     :max="max"
@@ -40,9 +84,28 @@ const model = defineModel<number>()
     :disabled="disabled"
     class="myst-number"
   >
-    <NumberFieldDecrement class="myst-number__btn" aria-label="Decrease">−</NumberFieldDecrement>
-    <NumberFieldInput :id="id" class="myst-number__input" :aria-label="ariaLabel" />
-    <NumberFieldIncrement class="myst-number__btn" aria-label="Increase">+</NumberFieldIncrement>
+    <NumberFieldDecrement
+      class="myst-number__btn"
+      aria-label="Decrease"
+      @pointerdown.capture="restoreLastNumber(textValue)"
+      >−</NumberFieldDecrement
+    >
+    <NumberFieldInput
+      :id="id"
+      ref="input"
+      class="myst-number__input"
+      :aria-label="ariaLabel"
+      :aria-invalid="ariaInvalid"
+      :aria-describedby="ariaDescribedby"
+      @blur.capture="restoreLastNumber(textValue)"
+      @keydown.capture="onKeydown($event, textValue)"
+    />
+    <NumberFieldIncrement
+      class="myst-number__btn"
+      aria-label="Increase"
+      @pointerdown.capture="restoreLastNumber(textValue)"
+      >+</NumberFieldIncrement
+    >
   </NumberFieldRoot>
 </template>
 

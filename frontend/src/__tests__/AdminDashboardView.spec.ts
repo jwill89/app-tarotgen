@@ -4,7 +4,7 @@ import DashboardView from '@/views/admin/DashboardView.vue'
 import { useUser } from '@/composables/useUser'
 import { APP_VERSION } from '@/constants'
 import { cleanup, stubApi, signIn, testUser, lazyLoad, problem } from './helpers/app'
-import { mountPage, resetPageState, click, toasts, apiCalls, button, dialog } from './helpers/page'
+import { mountPage, resetPageState, click, alerts, apiCalls, button, dialog } from './helpers/page'
 import type { UsageStats } from '@/types'
 
 const counts = {
@@ -271,14 +271,14 @@ describe('admin DashboardView', () => {
     expect(panel('Most-used spreads').textContent).toContain('No spread readings yet.')
   })
 
-  it("says insights aren't available and shows why when the summary fails", async () => {
+  it("says why when the figures can't be loaded, and counts nothing as none", async () => {
     stubApi({ 'GET /admin/summary': { status: 500, body: problem('Stats are unavailable.') } })
     await mountPage(DashboardView, { path: '/admin' })
 
-    expect(toasts()).toEqual(['Stats are unavailable.'])
-    expect(document.body.textContent).toContain('No insights available yet.')
+    expect(alerts()[0]).toContain("Couldn't load the dashboard's figures. Stats are unavailable.")
     expect(document.body.textContent).not.toContain('Loading insights…')
-    expect(launcher()).toContain('Decks 0')
+    expect(launcher()).toContain('Decks ·')
+    expect(launcher()).toContain('Contacts ·')
   })
 
   it('drops to the login page when the session has expired', async () => {

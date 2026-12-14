@@ -1,74 +1,92 @@
 <script setup lang="ts">
+/**
+ * A visitor proposes a deck system: its name and every card's, for an admin to
+ * approve. The card list is long, so leaving it half typed asks first, and
+ * lowering the total keeps what the cut cards held.
+ */
 import { byPrefixAndName } from '@/fontawesome'
-import { ref, computed, watch, useTemplateRef } from 'vue'
+import { ref, watch, useTemplateRef } from 'vue'
 import PageHeader from '@/components/PageHeader.vue'
 import NumberField from '@/components/NumberField.vue'
+import FieldError from '@/components/FieldError.vue'
 import DeckCardListEditor from '@/components/DeckCardListEditor.vue'
 import {
-  resizeCards,
-  allCardsNamed,
-  missingNameCount,
+  emptyCard,
+  MAX_CARDS,
+  missingNamesMessage,
   type DeckCardListEditorApi,
 } from '@/components/deckCards'
+import { useFormErrors } from '@/composables/useFormErrors'
+import { useKeptRows } from '@/composables/useKeptRows'
 import { useUser } from '@/composables/useUser'
 import { useSubmissions } from '@/composables/useSubmissions'
 import { useToasts } from '@/composables/useToasts'
+import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
 import type { DeckSystemCard } from '@/types'
 
 const { isLoggedIn } = useUser()
 const { submitDeckSystem } = useSubmissions()
 const toasts = useToasts()
 
+const ids = {
+  name: 'submit-system-name',
+  short_name: 'submit-system-short-name',
+  total_cards: 'submit-system-total-cards',
+}
+const { errors, formError, check, showRefusal, control } = useFormErrors(ids)
+
 const name = ref('')
 const shortName = ref('')
 const totalCards = ref(78)
-const cards = ref<DeckSystemCard[]>(resizeCards([], 78))
+const cards = ref<DeckSystemCard[]>([])
 const submitting = ref(false)
 const submitted = ref(false)
-const errorMsg = ref('')
 const cardEditor = useTemplateRef<DeckCardListEditorApi>('cardEditor')
 
-watch(totalCards, (total) => {
-  cards.value = resizeCards(cards.value, total)
-})
+const { resize } = useKeptRows((index) => emptyCard(index + 1))
+watch(totalCards, (total) => resize(cards.value, total), { immediate: true })
 
-const allCardTitlesValid = computed(() => allCardsNamed(cards.value))
+const formState = (): string => JSON.stringify([name.value, shortName.value, cards.value])
+const blankState = formState()
 
-async function submitSystem() {
-  errorMsg.value = ''
+useUnsavedChanges(
+  () => !submitted.value && formState() !== blankState,
+  "Leave this page? This deck system hasn't been submitted, and what you entered will be lost.",
+)
 
-  if (!name.value.trim() || !shortName.value.trim()) {
-    errorMsg.value = 'Name and Short Name are required.'
+async function submitSystem(): Promise<void> {
+  if (submitting.value) {
     return
   }
-
-  if (totalCards.value < 1) {
-    errorMsg.value = 'Total cards must be at least 1.'
+  const named = check({
+    name: !name.value.trim() && 'Enter a name for the system.',
+    short_name: !shortName.value.trim() && 'Enter a short name.',
+  })
+  formError.value = missingNamesMessage(cards.value) ?? ''
+  if (!named) {
     return
   }
-
-  // Validate all cards have names
-  const missing = missingNameCount(cards.value)
-  if (missing > 0) {
-    errorMsg.value = `All ${totalCards.value} cards require a name. ${missing} card(s) are missing names.`
+  if (formError.value) {
     cardEditor.value?.revealFirstMissing()
     return
   }
 
   submitting.value = true
-  const res = await submitDeckSystem({
-    name: name.value.trim(),
-    short_name: shortName.value.trim(),
-    total_cards: totalCards.value,
-    cards: cards.value,
-  })
-  submitting.value = false
-
-  if (res.ok) {
-    submitted.value = true
-    toasts.success('Deck system submitted successfully!')
-  } else {
-    errorMsg.value = res.error
+  try {
+    const res = await submitDeckSystem({
+      name: name.value.trim(),
+      short_name: shortName.value.trim(),
+      total_cards: totalCards.value,
+      cards: cards.value,
+    })
+    if (res.ok) {
+      submitted.value = true
+      toasts.success('Deck system submitted successfully!')
+    } else {
+      showRefusal(res)
+    }
+  } finally {
+    submitting.value = false
   }
 }
 </script>
@@ -118,10 +136,6 @@ async function submitSystem() {
                 </p>
               </div>
 
-              <div v-if="errorMsg" class="notification is-danger is-light">
-                {{ errorMsg }}
-              </div>
-
               <div class="columns">
                 <div class="column is-5">
                   <div class="field">
@@ -130,6 +144,7 @@ async function submitSystem() {
                     >
                     <div class="control">
                       <input
+                        v-bind="control('name')"
                         id="submit-system-name"
                         v-model="name"
                         class="input"
@@ -137,6 +152,7 @@ async function submitSystem() {
                         placeholder="e.g. Marseille"
                       />
                     </div>
+                    <FieldError :control="ids.name" :message="errors.name" />
                   </div>
                 </div>
                 <div class="column is-4">
@@ -146,6 +162,7 @@ async function submitSystem() {
                     >
                     <div class="control">
                       <input
+                        v-bind="control('short_name')"
                         id="submit-system-short-name"
                         v-model="shortName"
                         class="input"
@@ -154,6 +171,7 @@ async function submitSystem() {
                       />
                     </div>
                     <p class="help">A brief abbreviation shown in deck lists.</p>
+                    <FieldError :control="ids.short_name" :message="errors.short_name" />
                   </div>
                 </div>
                 <div class="column is-3">
@@ -163,12 +181,13 @@ async function submitSystem() {
                     >
                     <div class="control">
                       <NumberField
-                        id="submit-system-total-cards"
+                        v-bind="control('total_cards')"
                         v-model="totalCards"
                         :min="1"
-                        :max="200"
+                        :max="MAX_CARDS"
                       />
                     </div>
+                    <FieldError :control="ids.total_cards" :message="errors.total_cards" />
                   </div>
                 </div>
               </div>
@@ -181,12 +200,16 @@ async function submitSystem() {
                 </template>
               </DeckCardListEditor>
 
+              <div v-if="formError" class="notification is-danger is-light mt-5" role="alert">
+                {{ formError }}
+              </div>
+
               <div class="field mt-5">
                 <button
                   type="button"
                   class="button is-primary"
                   :class="{ 'is-loading': submitting }"
-                  :disabled="submitting || !allCardTitlesValid"
+                  :disabled="submitting"
                   @click="submitSystem"
                 >
                   <span class="icon"
@@ -194,9 +217,6 @@ async function submitSystem() {
                   /></span>
                   <span>Submit Deck System</span>
                 </button>
-                <p v-if="!allCardTitlesValid" class="help is-danger mt-2">
-                  All cards must have a title before submitting.
-                </p>
               </div>
             </div>
           </template>

@@ -12,6 +12,9 @@ import {
   click,
   confirmDialog,
   answerConfirm,
+  alerts,
+  errorOf,
+  reloadIsHeldBack,
   toasts,
   row,
   column,
@@ -70,13 +73,6 @@ async function browse(...paths: string[]): Promise<Router> {
 const unsavedPrompt = () =>
   confirmDialog()?.textContent.includes("Your changes to this deck system haven't been saved")
 
-/** A beforeunload as the browser sends one, and whether the page asked to keep it. */
-function reloadIsHeldBack(): boolean {
-  const event = new Event('beforeunload', { cancelable: true })
-  window.dispatchEvent(event)
-  return event.defaultPrevented
-}
-
 describe('admin DeckSystemEditorView', () => {
   beforeEach(() => {
     resetPageState()
@@ -87,7 +83,7 @@ describe('admin DeckSystemEditorView', () => {
   afterEach(cleanup)
 
   describe('adding a system', () => {
-    it('opens a blank 78-card form, and holds Create back until every card is named', async () => {
+    it('opens a blank 78-card form', async () => {
       const api = stubApi({})
       await browse(NEW)
 
@@ -96,23 +92,49 @@ describe('admin DeckSystemEditorView', () => {
       expect(valueOf(labeled('Name'))).toBe('')
       expect(valueOf(labeled('Total Cards'))).toBe('78')
       expect(cardHeadings()).toHaveLength(78)
-      expect(button('Create').disabled).toBe(true)
-      expect(document.body.textContent).toContain('All cards must have a title before saving.')
       expect(link('Back to Deck Systems').getAttribute('href')).toBe(LIST)
     })
 
-    it('resizes the card list with the total, keeping the names typed', async () => {
+    it('says what is missing when Create is pressed early', async () => {
+      const api = stubApi({})
+      await browse(NEW)
+      await enterNumber(labeled('Total Cards'), 3)
+
+      await click(button('Create'))
+
+      expect(errorOf(labeled('Name'))).toBe('Enter a name for the system.')
+      expect(errorOf(labeled('Short Name'))).toBe('Enter a short name.')
+      expect(alerts()).toContain('Every card needs a title. 3 of 3 have none yet.')
+
+      await typeInto(labeled('Name'), 'Lenormand')
+      await typeInto(labeled('Short Name'), 'Len')
+      await click(button('Create'))
+
+      expect(alerts()).toEqual(['Every card needs a title. 3 of 3 have none yet.'])
+      await soon(() => expect(document.activeElement).toBe(labeled('Card Title')))
+      expect(api).not.toHaveBeenCalled()
+    })
+
+    it('resizes the card list with the total, and gives a cut card back with its name', async () => {
       stubApi({})
       await browse(NEW)
 
       await nameCards(['Rider', 'Clover', 'Ship'])
       await enterNumber(labeled('Total Cards'), 2)
       expect(cardHeadings()).toEqual(['1 Rider', '2 Clover'])
-      expect(button('Create').disabled).toBe(false)
 
-      await enterNumber(labeled('Total Cards'), 3)
-      expect(cardHeadings()).toEqual(['1 Rider', '2 Clover', '3 Untitled Card'])
-      expect(button('Create').disabled).toBe(true)
+      await enterNumber(labeled('Total Cards'), 4)
+      expect(cardHeadings()).toEqual(['1 Rider', '2 Clover', '3 Ship', '4 Untitled Card'])
+    })
+
+    it('holds the total to the 200 cards a system can have', async () => {
+      stubApi({})
+      await browse(NEW)
+
+      await enterNumber(labeled('Total Cards'), 7878)
+
+      expect(valueOf(labeled('Total Cards'))).toBe('200')
+      expect(cardHeadings()).toHaveLength(200)
     })
 
     it('creates it through the submission endpoint, then returns to the refreshed list', async () => {
@@ -171,10 +193,27 @@ describe('admin DeckSystemEditorView', () => {
       await click(button('Create'))
 
       expect(apiCalls(api)).toHaveLength(1)
-      expect(toasts()).toEqual(['A deck system with that name already exists'])
+      expect(alerts()).toEqual(['A deck system with that name already exists'])
+      expect(toasts()).toEqual([])
       expect(router.currentRoute.value.name).toBe('admin-deck-system-new')
       expect(pageTitle()).toBe('Add Deck System')
       expect(button('Create').disabled).toBe(false)
+    })
+
+    it('creates one system however often Create is pressed', async () => {
+      const api = stubApi({ ...listing, 'POST /deck-systems': { status: 201, body: lenormand } })
+      const router = await browse(LIST, NEW)
+      await typeInto(labeled('Name'), 'Lenormand')
+      await typeInto(labeled('Short Name'), 'Len')
+      await nameCards(['Rider'])
+      api.mockClear()
+
+      const create = button('Create')
+      create.click()
+      create.click()
+      await arrive(router, 'admin-deck-systems')
+
+      expect(apiCalls(api).filter(([method]) => method === 'POST')).toHaveLength(1)
     })
   })
 
@@ -235,9 +274,63 @@ describe('admin DeckSystemEditorView', () => {
 
       await click(button('Save'))
 
-      expect(toasts()).toEqual(['Deck system not found'])
+      expect(alerts()).toEqual(['Deck system not found'])
       expect(router.currentRoute.value.name).toBe('admin-deck-system-edit')
       expect(pageTitle()).toBe('Edit Deck System')
+    })
+
+    it('puts a refused field beside that field', async () => {
+      stubApi({
+        ...editing,
+        'PUT /admin/deck-systems/3': {
+          status: 422,
+          body: problem('A system can have at most 200 cards.', {
+            errors: [
+              { message: 'A system can have at most 200 cards.', location: 'body.total_cards' },
+            ],
+          }),
+        },
+      })
+      await browse(EDIT)
+
+      await click(button('Save'))
+
+      expect(errorOf(labeled('Total Cards'))).toBe('A system can have at most 200 cards.')
+      expect(document.activeElement).toBe(labeled('Total Cards'))
+    })
+
+    it('keeps the form when the session has ended, and says how to save it', async () => {
+      stubApi({
+        ...editing,
+        'PUT /admin/deck-systems/3': { status: 401, body: problem('Not authenticated') },
+      })
+      const router = await browse(EDIT)
+      await typeInto(labeled('Name'), 'Petit Lenormand')
+
+      await click(button('Save'))
+
+      expect(alerts()).toEqual([
+        'Your session has ended. Sign in again in another tab, then try again.',
+      ])
+      expect(confirmDialog()).toBeNull()
+      expect(router.currentRoute.value.name).toBe('admin-deck-system-edit')
+      expect(valueOf(labeled('Name'))).toBe('Petit Lenormand')
+      expect(useUser().currentUser.value).not.toBeNull()
+    })
+
+    it('leaves the cards alone when the total is cleared', async () => {
+      const cards = Array.from({ length: 90 }, (_, i) => card(3, i + 1, `Card ${i + 1}`))
+      stubApi({ 'GET /admin/deck-systems/3': { body: { ...lenormand, total_cards: 90, cards } } })
+      await browse(EDIT)
+      const total = labeled('Total Cards')
+
+      await typeInto(total, '')
+      total.dispatchEvent(new FocusEvent('blur'))
+      await flushPromises()
+
+      expect(valueOf(total)).toBe('90')
+      expect(cardHeadings()).toHaveLength(90)
+      expect(cardHeadings().at(-1)).toBe('90 Card 90')
     })
 
     it('gives the form one card per card the total names, as it opens', async () => {
@@ -248,7 +341,6 @@ describe('admin DeckSystemEditorView', () => {
       const router = await browse(LIST, EDIT)
 
       expect(cardHeadings()).toEqual(['1 Rider', '2 Clover', '3 Untitled Card'])
-      expect(button('Save').disabled).toBe(true)
 
       // Sized as it opened: not a change of the admin's to ask about.
       await click(button('Cancel'))
@@ -345,18 +437,24 @@ describe('admin DeckSystemEditorView', () => {
       expect(document.body.textContent).toContain('There is no deck system #lenormand.')
     })
 
-    it("says why when the system couldn't be loaded", async () => {
+    it("says why when the system couldn't be loaded, and tries again", async () => {
+      let up = false
       stubApi({
-        'GET /admin/deck-systems/3': { status: 500, body: problem('The database is busy.') },
+        'GET /admin/deck-systems/3': () =>
+          up ? { body: lenormand } : { status: 500, body: problem('The database is busy.') },
       })
       await browse(EDIT)
 
       expect(pageTitle()).toBe('Edit Deck System')
-      expect(document.body.querySelector('.notification')?.textContent.trim()).toBe(
-        "The deck system couldn't be loaded: The database is busy.",
-      )
+      expect(alerts()[0]).toContain("Couldn't load the deck system. The database is busy.")
       expect(toasts()).toEqual([])
       expect(hasButton('Save')).toBe(false)
+
+      up = true
+      await click(button('Try again'))
+
+      expect(alerts()).toEqual([])
+      expect(valueOf(labeled('Name'))).toBe('Lenormand')
     })
 
     it('drops to the login page when the session has expired', async () => {
@@ -367,8 +465,9 @@ describe('admin DeckSystemEditorView', () => {
       const { router } = await mountPage(DeckSystemEditorView, { path: EDIT })
 
       await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('login'), lazyLoad)
+      expect(router.currentRoute.value.query).toEqual({ redirect: EDIT })
       expect(useUser().currentUser.value).toBeNull()
-      expect(toasts()).toEqual([])
+      expect(toasts()).toEqual(['Your session has ended. Please sign in again.'])
     })
   })
 

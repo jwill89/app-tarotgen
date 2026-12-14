@@ -1,0 +1,6 @@
+{
+  "type": "about:blank",
+  "title": "Conflict",
+  "status": 409,
+  "detail": "This reading was changed somewhere else in the meantime. Reload it and try again."
+}

@@ -42,10 +42,24 @@ class UserTokenData extends AbstractData
         );
     }
 
+    /** The token matching the hash + type that was used already, expired since or not; or null. */
+    public function findUsed(string $tokenHash, string $type): ?UserToken
+    {
+        return $this->fetchOne(
+            'SELECT token_id, user_id FROM user_tokens
+             WHERE token_hash = :hash AND type = :type AND used_at IS NOT NULL',
+            [':hash' => $tokenHash, ':type' => $type],
+            UserToken::class
+        );
+    }
+
+    /** Use a token up. False when it was used already: of two requests, only one gets true. */
     public function markUsed(int $tokenId): bool
     {
-        $stmt = $this->db->prepare('UPDATE user_tokens SET used_at = :now WHERE token_id = :id');
-        return $stmt->execute([':now' => Clock::now(), ':id' => $tokenId]);
+        $stmt = $this->db->prepare('UPDATE user_tokens SET used_at = :now WHERE token_id = :id AND used_at IS NULL');
+        $stmt->execute([':now' => Clock::now(), ':id' => $tokenId]);
+
+        return $stmt->rowCount() > 0;
     }
 
     /** Invalidate any outstanding tokens of a type for a user (e.g. before issuing a new one). */
@@ -53,5 +67,10 @@ class UserTokenData extends AbstractData
     {
         $stmt = $this->db->prepare('DELETE FROM user_tokens WHERE user_id = :uid AND type = :type');
         return $stmt->execute([':uid' => $userId, ':type' => $type]);
+    }
+
+    public function deleteAllForUser(int $userId): void
+    {
+        $this->db->prepare('DELETE FROM user_tokens WHERE user_id = :uid')->execute([':uid' => $userId]);
     }
 }

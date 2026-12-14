@@ -16,6 +16,8 @@ const confirm = ref('')
 const showPassword = ref(false)
 const loading = ref(false)
 const error = ref('')
+/** Whether the server turned the reset down: a used or expired link needs a new one. */
+const refused = ref(false)
 const done = ref(false)
 
 const passwordsMatch = computed(() => confirm.value === '' || password.value === confirm.value)
@@ -23,6 +25,7 @@ const missingToken = computed(() => token === '')
 
 async function submit() {
   error.value = ''
+  refused.value = false
 
   if (password.value !== confirm.value) {
     error.value = 'Passwords do not match.'
@@ -36,6 +39,7 @@ async function submit() {
       done.value = true
     } else {
       error.value = res.error ?? 'Reset failed.'
+      refused.value = true
     }
   } finally {
     loading.value = false
@@ -115,7 +119,13 @@ async function submit() {
                 >
               </div>
 
-              <div v-if="error" class="notification is-danger is-light">{{ error }}</div>
+              <div v-if="error" class="notification is-danger is-light" role="alert">
+                <p>{{ error }}</p>
+                <p v-if="refused" class="mt-2">
+                  If this link is old or already used,
+                  <router-link :to="{ name: 'forgot-password' }">request a new link</router-link>.
+                </p>
+              </div>
 
               <div class="field mt-4">
                 <button

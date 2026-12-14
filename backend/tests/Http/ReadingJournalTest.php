@@ -116,7 +116,7 @@ final class ReadingJournalTest extends HttpTestCase
             }
             $this->assertStringNotContainsString('sister', (string) json_encode($payload), $who);
         }
-        $this->assertSame(['locked' => true, 'reading_name' => null], $stub);
+        $this->assertSame(['locked' => true, 'reading_id' => $locked, 'reading_name' => null], $stub);
     }
 
     public function testTheOwnersLinkedPluginIsSentTheJournal(): void

@@ -1,18 +1,24 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
+import { RouterView } from 'vue-router'
 import SubmitSpreadView from '@/views/SubmitSpreadView.vue'
-import { cleanup, stubApi, signIn, testUser, lazyLoad, problem } from './helpers/app'
+import { cleanup, stubApi, signIn, testUser, testRouter, lazyLoad, problem } from './helpers/app'
 import {
   mountPage,
   resetPageState,
   button,
   hasButton,
   click,
+  alerts,
+  answerConfirm,
+  confirmDialog,
+  reloadIsHeldBack,
   toasts,
   labeled,
   valueOf,
   typeInto,
   apiCalls,
 } from './helpers/page'
+import { soon } from '../../../shared/test/web/wait.js'
 import type { UserSpread } from '@/types'
 
 /** What the editor sends for a one-card spread named Daily Draw, its card placed once. */
@@ -58,8 +64,84 @@ describe('SubmitSpreadView', () => {
   beforeEach(() => {
     resetPageState()
     vi.spyOn(console, 'error').mockImplementation(() => {})
+    // Most tests mount the page outside a RouterView, where its leave guard has
+    // no route to watch; vue-router warns about that.
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
   afterEach(cleanup)
+
+  describe('leaving', () => {
+    beforeEach(() => signIn(testUser()))
+
+    async function open() {
+      const router = testRouter()
+      await mountPage(RouterView, { router, path: '/create-spread' })
+      return router
+    }
+
+    it('asks before a half-designed spread is lost, by a link or by Cancel', async () => {
+      stubApi({})
+      const router = await open()
+      expect(reloadIsHeldBack()).toBe(false)
+      await designDailyDraw()
+      expect(reloadIsHeldBack()).toBe(true)
+
+      const leaving = router.push('/terms')
+      await soon(() =>
+        expect(confirmDialog()?.textContent).toContain('Your changes to this spread'),
+      )
+      await answerConfirm('cancel')
+      await leaving
+      expect(router.currentRoute.value.name).toBe('submit-spread')
+
+      await click(button('Cancel'))
+      expect(confirmDialog()).not.toBeNull()
+      await answerConfirm('cancel')
+      expect(valueOf(labeled('Spread Name'))).toBe('Daily Draw')
+
+      // Agreed to once, it isn't asked again on the way out.
+      await click(button('Cancel'))
+      await answerConfirm('confirm')
+      await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('home'), lazyLoad)
+      expect(confirmDialog()).toBeNull()
+    })
+
+    it('asks nothing after a save', async () => {
+      stubApi({
+        'POST /account/spreads': { status: 201, body: savedSpread },
+        'GET /account/spreads': { body: [savedSpread] },
+      })
+      const router = await open()
+      await click(button('Personal Spread'))
+      await designDailyDraw()
+
+      await click(button('Save Spread'))
+
+      await vi.waitFor(
+        () => expect(router.currentRoute.value.name).toBe('account-spreads'),
+        lazyLoad,
+      )
+      expect(confirmDialog()).toBeNull()
+    })
+  })
+
+  it.each([
+    ['Personal Spread', 'Save Spread', 'POST /account/spreads'],
+    ['Public Spread', 'Submit Spread', 'POST /spreads'],
+  ])('keeps a %s when the session has ended, and says how to send it', async (mode, save, call) => {
+    signIn(testUser())
+    stubApi({ [call]: { status: 401, body: problem('Not authenticated') } })
+    await mountPage(SubmitSpreadView, { path: '/create-spread' })
+    await click(button(mode))
+    await designDailyDraw()
+
+    await click(button(save))
+
+    expect(alerts()).toEqual([
+      'Your session has ended. Sign in again in another tab, then try again.',
+    ])
+    expect(valueOf(labeled('Spread Name'))).toBe('Daily Draw')
+  })
 
   describe('as a guest', () => {
     beforeEach(() => signIn(null))
@@ -72,7 +154,7 @@ describe('SubmitSpreadView', () => {
       const login = [...document.body.querySelectorAll('a')].find(
         (a) => a.textContent.trim() === 'Log in',
       )
-      expect(login?.getAttribute('href')).toBe('/login')
+      expect(login?.getAttribute('href')).toBe('/login?redirect=/create-spread')
       expect(hasButton('Personal Spread')).toBe(false)
       expect(hasButton('Submit Spread')).toBe(true)
     })

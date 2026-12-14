@@ -372,7 +372,7 @@ class AccountController extends AbstractController
         $body = $this->parsedBody($request);
 
         if (array_key_exists('display_name', $body)) {
-            $result = $this->auth->changeDisplayName($this->userId($request), (string) $body['display_name']);
+            $result = $this->auth->changeDisplayName($this->userId($request), Input::string($body['display_name']));
             if (!$result['ok']) {
                 $error = $result['error'] ?? 'Could not update display name.';
 
@@ -390,7 +390,7 @@ class AccountController extends AbstractController
     #[OAS\Operation\Post(
         path: '/account/change-password',
         summary: 'Change the account password',
-        description: "Ends every other session of the account; the browser making the change stays signed in, under a new session id. Linked plugins keep their tokens (they're revoked under Connected Apps).",
+        description: "Ends every other session of the account; the browser making the change stays signed in, under a new session id. Every linked plugin's token is revoked too: link the plugin again afterwards.",
         tags: ['Account'],
         security: [new OAS\Security\Requirement(scheme: 'sessionCookie')],
         requestBody: new OAS\RequestBody(
@@ -422,8 +422,8 @@ class AccountController extends AbstractController
     public function changePassword(Request $request, Response $response): Response|ResponseInterface
     {
         $body    = $this->parsedBody($request);
-        $current = (string) ($body['current_password'] ?? '');
-        $new     = (string) ($body['new_password'] ?? '');
+        $current = Input::string($body['current_password'] ?? null);
+        $new     = Input::string($body['new_password'] ?? null);
 
         $result = $this->auth->changePassword($this->userId($request), $current, $new, Session::id());
         if (!$result['ok']) {
@@ -535,7 +535,7 @@ class AccountController extends AbstractController
                 required: ['name', 'positions'],
                 properties: [
                     new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'positions', schema: new OAS\Schema(type: 'array', items: new OAS\Schema\Items(ref: '#/components/schemas/SpreadPosition'))),
+                    new OAS\Property(property: 'positions', schema: new OAS\Schema(type: 'array', items: new OAS\Schema\Items(ref: '#/components/schemas/SpreadPosition'), maxItems: SpreadInput::POSITIONS_MAX, minItems: 1)),
                 ]
             )
         ),
@@ -545,23 +545,20 @@ class AccountController extends AbstractController
                 description: 'The created spread (card_count is the number of positions)',
                 content: new OAS\MediaType\Json(ref: '#/components/schemas/UserSpread')
             ),
-            new OAS\Response(response: 422, description: 'Name (of at most 200 characters) and positions required, or a position that is not an object or is past a limit'),
+            new OAS\Response(response: 422, description: 'Name (of at most 200 characters) and 1 to 200 positions required, or a position that is not an object or is past a limit'),
         ]
     )]
     /** Create a new personal spread. */
     public function createSpread(Request $request, Response $response): Response|ResponseInterface
     {
-        $params    = $this->parsedBody($request);
-        $positions = $params['positions'] ?? [];
+        $params   = $this->parsedBody($request);
+        $required = 'A spread name and at least one card position are required.';
 
         try {
             if (SpreadInput::name($params['name'] ?? null) === '') {
-                return Problem::invalid($response, 'body.name', 'A spread name and at least one card position are required.');
+                return Problem::invalid($response, 'body.name', $required);
             }
-            if (!is_array($positions) || count($positions) === 0) {
-                return Problem::invalid($response, 'body.positions', 'A spread name and at least one card position are required.');
-            }
-            SpreadInput::positions($positions);
+            SpreadInput::layout($params['positions'] ?? null, $required);
         } catch (ApiException $e) {
             return Problem::fromException($response, $e);
         }
@@ -596,7 +593,7 @@ class AccountController extends AbstractController
                 content: new OAS\MediaType\Json(ref: '#/components/schemas/UserSpread')
             ),
             new OAS\Response(response: 404, description: 'Spread not found'),
-            new OAS\Response(response: 422, description: 'No changes provided, a blank or over-long name, or positions that are empty, not objects or past a limit'),
+            new OAS\Response(response: 422, description: 'No changes provided, a blank or over-long name, or positions that are empty, more than 200, not objects or past a limit'),
         ]
     )]
     public function updateSpread(Request $request, Response $response, array $args): Response|ResponseInterface
@@ -616,11 +613,7 @@ class AccountController extends AbstractController
             }
 
             if (array_key_exists('positions', $changes)) {
-                $positions = $changes['positions'];
-                if (!is_array($positions) || $positions === []) {
-                    return Problem::invalid($response, 'body.positions', 'A spread needs at least one card position.');
-                }
-                SpreadInput::positions($positions);
+                SpreadInput::layout($changes['positions'], 'A spread needs at least one card position.');
             }
         } catch (ApiException $e) {
             return Problem::fromException($response, $e);
@@ -660,9 +653,6 @@ class AccountController extends AbstractController
             return Problem::respond($response, 404, 'Spread not found.');
         }
 
-        // Remove any favorites pointing to this deleted personal spread.
-        $this->favorites->removeBySpread('personal', $spreadId);
-
         return $response->withStatus(204);
     }
 
@@ -701,7 +691,6 @@ class AccountController extends AbstractController
         $pending = $this->pendingSpreads->create([
             'name'        => $spread->name,
             'description' => $spread->description,
-            'card_count'  => $spread->card_count,
             'positions'   => $spread->positions,
         ], $this->userId($request));
 
@@ -748,25 +737,23 @@ class AccountController extends AbstractController
                 description: 'Added (or already a favorite)',
                 content: new OAS\MediaType\Json(required: ['success'], properties: [new OAS\Property(property: 'success', schema: new OAS\Schema(type: 'boolean'))])
             ),
-            new OAS\Response(response: 422, description: 'Invalid spread type or ID'),
+            new OAS\Response(response: 422, description: 'Invalid spread type or ID: no such public spread, or no such personal spread of your own'),
         ]
     )]
     /** Add a spread to the current user's favorites. */
     public function addFavorite(Request $request, Response $response): Response|ResponseInterface
     {
         $params     = $this->parsedBody($request);
-        $spreadType = (string) ($params['spread_type'] ?? '');
+        $spreadType = Input::string($params['spread_type'] ?? null);
         $spreadId   = (int) ($params['spread_id'] ?? 0);
 
         if (!in_array($spreadType, ['public', 'personal'], true)) {
             return Problem::invalid($response, 'body.spread_type', 'Invalid spread type or ID.');
         }
 
-        if ($spreadId < 1) {
+        if (!$this->favorites->add($this->userId($request), $spreadType, $spreadId)) {
             return Problem::invalid($response, 'body.spread_id', 'Invalid spread type or ID.');
         }
-
-        $this->favorites->add($this->userId($request), $spreadType, $spreadId);
 
         return $response->withJson(['success' => true], 201);
     }

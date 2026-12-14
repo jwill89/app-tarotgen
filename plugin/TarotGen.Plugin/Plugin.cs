@@ -13,7 +13,7 @@ namespace TarotGen.Plugin;
 /// Composition root. Wires services + windows, registers /tarot, and tears
 /// everything down symmetrically on unload. Everything works without an account:
 /// drawing needs only a draw key, got once in the browser; linking an account
-/// adds to it (locking, favorites, My Readings).
+/// adds to it (owner options, locking, My Readings).
 /// </summary>
 public sealed class Plugin : IDalamudPlugin
 {
@@ -21,7 +21,6 @@ public sealed class Plugin : IDalamudPlugin
 
     private readonly IDalamudPluginInterface pluginInterface;
     private readonly ICommandManager commandManager;
-    private readonly IPluginLog log;
 
     private readonly HttpClient http;
     private readonly Configuration config;
@@ -33,7 +32,6 @@ public sealed class Plugin : IDalamudPlugin
 
     private readonly WindowSystem windowSystem = new("TarotGen");
     private readonly MainWindow mainWindow;
-    private readonly ReadingPanel readingPanel;
 
     public Plugin(
         IDalamudPluginInterface pluginInterface,
@@ -43,11 +41,12 @@ public sealed class Plugin : IDalamudPlugin
     {
         this.pluginInterface = pluginInterface;
         this.commandManager = commandManager;
-        this.log = log;
 
         this.config = pluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
 
-        this.http = new HttpClient();
+        // Each call has a limit of its own, which suits it: a whole answer in time for the
+        // API, and for a scan only that it keeps arriving, however slowly.
+        this.http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         var version = typeof(Plugin).Assembly.GetName().Version?.ToString() ?? "0.0.0";
         this.http.DefaultRequestHeaders.UserAgent.ParseAdd($"TarotGenPlugin/{version} (+https://tarotgen.io)");
 
@@ -63,9 +62,10 @@ public sealed class Plugin : IDalamudPlugin
         this.textures = new CardTextureCache(this.http, textureProvider, log, cacheDir);
 
         Ui.IconFont = pluginInterface.UiBuilder.IconFontHandle.Push;
-        this.readingPanel = new ReadingPanel(this.api, this.textures);
+        var catalog = new CatalogSession(this.api);
+        var readingPanel = new ReadingPanel(this.api, catalog, this.textures);
         this.mainWindow = new MainWindow(
-            this.api, this.readingPanel, this.linkService, this.drawKeys, this.config, () => this.config.Save(this.pluginInterface));
+            this.api, catalog, readingPanel, this.linkService, this.drawKeys, this.config, () => this.config.Save(this.pluginInterface));
 
         this.windowSystem.AddWindow(this.mainWindow);
 
@@ -74,14 +74,14 @@ public sealed class Plugin : IDalamudPlugin
             HelpMessage = "Open TarotGen. Also: /tarot <code|url> opens that reading.",
         });
 
-        this.pluginInterface.UiBuilder.Draw += this.windowSystem.Draw;
+        this.pluginInterface.UiBuilder.Draw += this.Draw;
         this.pluginInterface.UiBuilder.OpenMainUi += this.OpenMain;
         this.pluginInterface.UiBuilder.OpenConfigUi += this.OpenConfig;
     }
 
     public void Dispose()
     {
-        this.pluginInterface.UiBuilder.Draw -= this.windowSystem.Draw;
+        this.pluginInterface.UiBuilder.Draw -= this.Draw;
         this.pluginInterface.UiBuilder.OpenMainUi -= this.OpenMain;
         this.pluginInterface.UiBuilder.OpenConfigUi -= this.OpenConfig;
 
@@ -108,12 +108,14 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
-        // Anything else: treat it as a reading code or share URL.
-        var id = TarotApiClient.ExtractReadingId(args);
-        if (id != null)
-            this.mainWindow.ShowReading(id);
-        else
-            this.log.Warning($"Couldn't read a reading code from '{args}'.");
+        // Anything else is a reading code or share link; the Reading tab says when it isn't one.
+        this.mainWindow.ShowReading(args);
+    }
+
+    private void Draw()
+    {
+        this.textures.NewFrame();
+        this.windowSystem.Draw();
     }
 
     private void OpenMain() => this.mainWindow.Toggle();

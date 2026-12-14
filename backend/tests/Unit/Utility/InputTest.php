@@ -57,6 +57,58 @@ final class InputTest extends TestCase
         self::assertSame('', Input::text(['not', 'text'], 100, 'body.name'));
     }
 
+    public function testAStringIsTextOrANumberAndNothingElse(): void
+    {
+        self::assertSame(' as it is ', Input::string(' as it is '));
+        self::assertSame('42', Input::string(42));
+        self::assertSame('1.5', Input::string(1.5));
+        self::assertSame('', Input::string(null));
+        self::assertSame('', Input::string(true));
+        self::assertSame('', Input::string(['not', 'text']));
+    }
+
+    public function testAWholeNumberInRangeComesAsANumberOrItsDigits(): void
+    {
+        self::assertSame(1, Input::int(1, 1, 200, 'body.total_cards', 'Total cards'));
+        self::assertSame(200, Input::int('200', 1, 200, 'body.total_cards', 'Total cards'));
+        self::assertSame(7, Input::int(7.0, 1, 200, 'body.total_cards', 'Total cards'));
+    }
+
+    /**
+     * @return iterable<string,array{mixed}>
+     */
+    public static function notInRange(): iterable
+    {
+        yield 'below' => [0];
+        yield 'above' => [201];
+        yield 'a fraction' => [1.5];
+        yield 'a word' => ['ten'];
+        yield 'a number and a word' => ['10 cards'];
+        yield 'nothing' => [null];
+        yield 'blank' => [''];
+        yield 'a boolean' => [true];
+        yield 'a list' => [[1]];
+    }
+
+    #[DataProvider('notInRange')]
+    public function testAnythingElseIsRefusedNotMovedIntoRange(mixed $value): void
+    {
+        try {
+            Input::int($value, 1, 200, 'body.total_cards', 'Total cards');
+            self::fail('Not refused: ' . var_export($value, true));
+        } catch (ApiException $e) {
+            self::assertSame('Total cards must be a whole number from 1 to 200.', $e->getMessage());
+            self::assertSame([422, 'body.total_cards'], [$e->getStatusCode(), $e->getLocation()]);
+        }
+    }
+
+    public function testANumberWithNoUpperLimitSaysOnlyTheLowerOne(): void
+    {
+        $this->expectExceptionObject(new ApiException('Deck system must be a whole number of 1 or more.'));
+
+        Input::int(0, 1, PHP_INT_MAX, 'body.deck_system_id', 'Deck system');
+    }
+
     public function testTextUpToTheLimitIsKept(): void
     {
         // Counted in characters, not bytes.

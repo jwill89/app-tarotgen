@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace Tarot\Tests\Http;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Routes\Internal\AdminDeckSystemController;
 use Tarot\Data\DeckData;
 use Tarot\Data\DeckSystemData;
 use Tarot\Repository\DeckSystemRepository;
+use Tarot\Service\DeckInput;
+use Tarot\Structure\Deck;
 use Tarot\Structure\DeckSystem;
 
 /**
@@ -20,8 +23,11 @@ use Tarot\Structure\DeckSystem;
 #[CoversClass(DeckSystemRepository::class)]
 #[CoversClass(DeckSystemData::class)]
 #[CoversClass(DeckData::class)]
+#[CoversClass(DeckInput::class)]
 final class AdminDeckSystemsTest extends HttpTestCase
 {
+    private const string IN_USE = "This deck system can't be deleted while decks use it. Move those decks to another system first, or delete them.";
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -96,7 +102,6 @@ final class AdminDeckSystemsTest extends HttpTestCase
             'cards' => [
                 ['name' => '  The Fool ', 'keywords' => 'beginnings'],
                 ['card_id' => 2, 'name' => 'The Magician', 'reversed_meaning' => 'Trickery'],
-                'not a card',
             ],
         ]);
 
@@ -107,6 +112,55 @@ final class AdminDeckSystemsTest extends HttpTestCase
             ['card_id' => 1, 'name' => 'The Fool', 'keywords' => 'beginnings', 'reversed_meaning' => null],
             ['card_id' => 2, 'name' => 'The Magician', 'keywords' => null, 'reversed_meaning' => 'Trickery'],
         ], $this->rows('SELECT card_id, name, keywords, reversed_meaning FROM deck_system_cards ORDER BY card_id'));
+    }
+
+    public function testAnEditThatFailsHalfwayChangesNothing(): void
+    {
+        $system = $this->system('Rider-Waite-Smith', approved: true);
+        $this->service(DeckSystemData::class)->storeCards($system->deck_system_id, [['card_id' => 1, 'name' => 'Fool'], ['card_id' => 2, 'name' => 'Magician']]);
+        $this->db->exec("CREATE TRIGGER no_second BEFORE INSERT ON deck_system_cards WHEN NEW.card_id = 2 BEGIN SELECT RAISE(ABORT, 'disk error'); END");
+
+        $this->assertProblem(500, $this->request('PUT', "/admin/deck-systems/{$system->deck_system_id}", [
+            'name' => 'RWS', 'cards' => [['name' => 'The Fool'], ['name' => 'The Magician']],
+        ]));
+
+        $this->assertSame([['name' => 'Rider-Waite-Smith']], $this->rows('SELECT name FROM deck_systems'));
+        $this->assertSame([['name' => 'Fool'], ['name' => 'Magician']], $this->rows('SELECT name FROM deck_system_cards ORDER BY card_id'));
+    }
+
+    /**
+     * @return iterable<string,array{array<string,mixed>,string,string}>
+     */
+    public static function refusedEdits(): iterable
+    {
+        $count = 'Total cards must be a whole number from 1 to 200.';
+        yield 'no cards in the system' => [['total_cards' => 0], 'body.total_cards', $count];
+        yield 'too many' => [['total_cards' => 201], 'body.total_cards', $count];
+        yield 'a fraction' => [['total_cards' => 7.5], 'body.total_cards', $count];
+        yield 'a word' => [['total_cards' => 'many'], 'body.total_cards', $count];
+        yield 'nothing' => [['total_cards' => null], 'body.total_cards', $count];
+        yield 'cards by name instead of a list' => [['cards' => ['fool' => ['name' => 'Fool']]], 'body.cards', 'The cards must be a list, one entry for each.'];
+        yield 'cards as text' => [['cards' => 'Fool, Magician'], 'body.cards', 'The cards must be a list, one entry for each.'];
+        yield 'more cards than a system can have' => [['cards' => array_fill(0, 201, ['name' => 'Fool'])], 'body.cards', 'A deck system can have at most 200 cards.'];
+        yield 'a card with no name' => [['cards' => [['name' => 'Fool'], ['name' => ' ']]], 'body.cards[1].name', 'Card #2 requires a name.'];
+        yield 'a card that is not one' => [['cards' => [['name' => 'Fool'], 'Magician']], 'body.cards[1].name', 'Card #2 requires a name.'];
+        yield 'a card numbered zero' => [['cards' => [['card_id' => 0, 'name' => 'Fool']]], 'body.cards[0].card_id', "Card #1's ID must be a whole number from 1 to 200."];
+        yield 'two cards with one number' => [['cards' => [['card_id' => 2, 'name' => 'Fool'], ['name' => 'Magician']]], 'body.cards[1].card_id', 'Two cards have the ID 2.'];
+    }
+
+    /** @param array<string,mixed> $edit */
+    #[DataProvider('refusedEdits')]
+    public function testAnEditThatIsNotACardListOrIsOutOfRangeIsRefusedWhole(array $edit, string $location, string $message): void
+    {
+        $system = $this->system('Rider-Waite-Smith', approved: true);
+        $this->service(DeckSystemData::class)->storeCards($system->deck_system_id, [['card_id' => 1, 'name' => 'Kept']]);
+
+        $response = $this->request('PUT', "/admin/deck-systems/{$system->deck_system_id}", ['name' => 'Renamed'] + $edit);
+
+        $this->assertDocumentedProblem('put', '/admin/deck-systems/{id}', 422, $response);
+        $this->assertSame([$location => $message], $this->problemErrors($response));
+        $this->assertSame([['name' => 'Rider-Waite-Smith', 'total_cards' => 78]], $this->rows('SELECT name, total_cards FROM deck_systems'));
+        $this->assertSame([['name' => 'Kept']], $this->rows('SELECT name FROM deck_system_cards'));
     }
 
     public function testRenamingASystemToAnotherSystemsNameIsAConflict(): void
@@ -180,16 +234,46 @@ final class AdminDeckSystemsTest extends HttpTestCase
         $this->assertSame(['Rider-Waite-Smith'], array_column($this->rows('SELECT name FROM deck_systems'), 'name'));
     }
 
-    public function testDecksOfADeletedSystemStayReadable(): void
+    public function testASystemDecksUseIsNotDeleted(): void
     {
         $system = $this->system('Lenormand', approved: true);
-        $deck = $this->service(DeckData::class)->store(['name' => 'Petit', 'deck_system_id' => $system->deck_system_id, 'usable' => true]);
-        $this->assertNotNull($deck);
+        // Waiting for review counts too: approving it later would publish a deck with no cards.
+        $deck = $this->deck($system, approved: false);
 
+        $refused = $this->request('DELETE', "/admin/deck-systems/{$system->deck_system_id}");
+
+        $this->assertSame(self::IN_USE, $this->assertDocumentedProblem('delete', '/admin/deck-systems/{id}', 409, $refused));
+        $this->assertSame(1, $this->rowCount('deck_systems'));
+
+        // Its last deck gone, it can be.
+        $this->assertSame(204, $this->request('DELETE', "/admin/decks/{$deck->deck_id}")->getStatusCode());
         $this->assertSame(204, $this->request('DELETE', "/admin/deck-systems/{$system->deck_system_id}")->getStatusCode());
+        $this->assertSame(0, $this->rowCount('deck_systems'));
+    }
 
-        // The deck keeps pointing at the missing system, and reads back with an empty
-        // short name and no cards: the NULLs the empty join produces can't take every deck list down.
+    public function testADeckAddedMeanwhileKeepsItsSystem(): void
+    {
+        $system = $this->system('Lenormand', approved: true);
+        $this->interleave('deck_systems', function () use ($system): void {
+            $this->deck($system);
+        });
+
+        $response = $this->request('DELETE', "/admin/deck-systems/{$system->deck_system_id}");
+
+        $this->assertInterleaved();
+        $this->assertSame(self::IN_USE, $this->assertProblem(409, $response));
+        $this->assertSame(1, $this->rowCount('deck_systems'));
+    }
+
+    public function testADeckWhoseSystemIsMissingStaysReadable(): void
+    {
+        $system = $this->system('Lenormand', approved: true);
+        $this->deck($system);
+        // No foreign key ties a deck to its system, so a database can hold one without.
+        $this->db->exec('DELETE FROM deck_systems');
+
+        // It reads back with an empty short name and no cards: the NULLs the empty
+        // join produces can't take every deck list down.
         $public = $this->assertJsonResponse(200, $this->get('/decks'));
         $this->assertDocumented('get', '/decks', 200, $public);
         $this->assertSame([['Petit', '', 0]], array_map(
@@ -197,6 +281,14 @@ final class AdminDeckSystemsTest extends HttpTestCase
             $public
         ));
         $this->assertJsonResponse(200, $this->get('/admin/decks'));
+    }
+
+    private function deck(DeckSystem $system, bool $approved = true): Deck
+    {
+        $deck = $this->service(DeckData::class)->store(['name' => 'Petit', 'deck_system_id' => $system->deck_system_id, 'approved' => $approved, 'usable' => true]);
+        $this->assertNotNull($deck);
+
+        return $deck;
     }
 
     private function system(string $name, bool $approved, ?int $submittedBy = null): DeckSystem

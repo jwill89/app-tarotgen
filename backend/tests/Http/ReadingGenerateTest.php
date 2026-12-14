@@ -177,7 +177,6 @@ final class ReadingGenerateTest extends HttpTestCase
                 ['order' => 3, 'title' => 'Future', 'x' => 80, 'y' => 50],
             ],
         ]);
-        $this->assertNotNull($spread);
 
         $created = $this->assertJsonResponse(201, $this->post('/readings/generate', [
             'deck_id' => $this->deckId, 'number_of_cards' => 1, 'spread_id' => $spread->spread_id,

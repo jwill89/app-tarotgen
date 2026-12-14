@@ -48,7 +48,6 @@ final class ReadingPositionDescriptionsTest extends HttpTestCase
                 ['order' => 3, 'title' => 'Right path', 'x' => 75, 'y' => 30],
             ],
         ]);
-        $this->assertNotNull($spread);
         $this->spreadId = $spread->spread_id;
     }
 

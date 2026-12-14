@@ -1,0 +1,6 @@
+{
+  "type": "about:blank",
+  "title": "Unauthorized",
+  "status": 401,
+  "detail": "This account link is no longer valid. Link your account again in the plugin."
+}

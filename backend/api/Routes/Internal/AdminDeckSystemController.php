@@ -6,8 +6,10 @@ use Psr\Http\Message\ResponseInterface;
 use Routes\Problem;
 use Slim\Http\ServerRequest as Request;
 use Slim\Http\Response;
+use Tarot\Exception\ApiException;
 use Tarot\Exception\NameTakenException;
 use Tarot\Repository\DeckSystemRepository;
+use Tarot\Service\DeckInput;
 use Tarot\Structure\DeckSystem;
 use OpenApi\Spec as OAS;
 
@@ -18,6 +20,7 @@ use OpenApi\Spec as OAS;
 class AdminDeckSystemController extends AbstractController
 {
     private const string NAME_TAKEN = 'A deck system with that name already exists';
+    private const string IN_USE = "This deck system can't be deleted while decks use it. Move those decks to another system first, or delete them.";
 
     public function __construct(
         private readonly DeckSystemRepository $deckSystems,
@@ -146,8 +149,22 @@ class AdminDeckSystemController extends AbstractController
                 properties: [
                     new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string')),
                     new OAS\Property(property: 'short_name', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'total_cards', schema: new OAS\Schema(type: 'integer')),
-                    new OAS\Property(property: 'cards', schema: new OAS\Schema(type: 'array', items: new OAS\Schema\Items(type: 'object'))),
+                    new OAS\Property(property: 'total_cards', schema: new OAS\Schema(type: 'integer', maximum: DeckSystem::MAX_CARDS, minimum: 1)),
+                    new OAS\Property(
+                        property: 'cards',
+                        schema: new OAS\Schema(
+                            description: 'Every card it has from now on. Left out, null or empty, its cards stay as they are.',
+                            type: 'array',
+                            items: new OAS\Schema\Items(
+                                required: ['name'],
+                                properties: [
+                                    new OAS\Property(property: 'card_id', schema: new OAS\Schema(description: 'Its place in the list when left out. No two cards share one.', type: 'integer', maximum: DeckSystem::MAX_CARDS, minimum: 1)),
+                                    new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string')),
+                                ]
+                            ),
+                            maxItems: DeckSystem::MAX_CARDS
+                        )
+                    ),
                 ]
             )
         ),
@@ -159,7 +176,7 @@ class AdminDeckSystemController extends AbstractController
             ),
             new OAS\Response(response: 404, description: 'Deck system not found'),
             new OAS\Response(response: 409, description: 'Another deck system already has that name'),
-            new OAS\Response(response: 422, description: 'Name or short name is required (one sent blank)'),
+            new OAS\Response(response: 422, description: 'A name or short name sent blank, a card count outside 1 to 200, or a card without a name or with an ID that is out of range or taken'),
         ]
     )]
     public function updateDeckSystem(Request $request, Response $response, array $args): Response|ResponseInterface
@@ -167,54 +184,23 @@ class AdminDeckSystemController extends AbstractController
         $id     = (int) ($args['id'] ?? 0);
         $params = $this->parsedBody($request);
 
-        // The system must exist; but an edit that only changes card definitions
-        // (no name/short_name/total_cards/approved change) is still valid, so a
-        // null from update() is not on its own a 404.
+        // The system must exist; but an edit with nothing to write (an empty card
+        // list) is still valid, so a null from update() is not on its own a 404.
         $existing = $this->deckSystems->get($id);
         if (!($existing instanceof DeckSystem)) {
             return Problem::respond($response, 404, 'Deck system not found');
         }
 
-        // A rename may not blank either name, any more than a submission may leave it out.
-        foreach (['name' => 'Name', 'short_name' => 'Short name'] as $field => $label) {
-            if (array_key_exists($field, $params) && trim((string) $params[$field]) === '') {
-                return Problem::invalid($response, "body.{$field}", "{$label} is required");
-            }
-        }
-
-        // A taken name is refused before the cards are touched, so nothing changes.
         try {
-            $system = $this->deckSystems->update($id, $params) ?? $existing;
+            $cards  = DeckInput::deckSystemCards($params['cards'] ?? []);
+            $system = $this->deckSystems->update($id, DeckInput::deckSystem($params), $cards === [] ? null : $cards);
+        } catch (ApiException $e) {
+            return Problem::fromException($response, $e);
         } catch (NameTakenException) {
             return Problem::respond($response, 409, self::NAME_TAKEN);
         }
 
-        // If cards were supplied, update them
-        $cards = $params['cards'] ?? null;
-        if (is_array($cards)) {
-            $cardData = [];
-            foreach ($cards as $i => $card) {
-                if (!is_array($card)) {
-                    continue;
-                }
-                $cardData[] = [
-                    'card_id'           => (int) ($card['card_id'] ?? ($i + 1)),
-                    'name'              => trim((string) ($card['name'] ?? '')),
-                    'keywords'          => $card['keywords'] ?? null,
-                    'meaning'           => $card['meaning'] ?? null,
-                    'advice'            => $card['advice'] ?? null,
-                    'reversed_keywords' => $card['reversed_keywords'] ?? null,
-                    'reversed_meaning'  => $card['reversed_meaning'] ?? null,
-                    'reversed_advice'   => $card['reversed_advice'] ?? null,
-                ];
-            }
-            if ($cardData !== []) {
-                $this->deckSystems->deleteCards($id);
-                $this->deckSystems->saveCards($id, $cardData);
-            }
-        }
-
-        return $response->withJson($system);
+        return $response->withJson($system ?? $existing);
     }
 
     /**
@@ -231,16 +217,17 @@ class AdminDeckSystemController extends AbstractController
         responses: [
             new OAS\Response(response: 204, description: 'Deleted'),
             new OAS\Response(response: 404, description: 'Deck system not found'),
+            new OAS\Response(response: 409, description: 'Decks use this deck system'),
         ]
     )]
     public function deleteDeckSystem(Request $request, Response $response, array $args): Response|ResponseInterface
     {
         $id = (int) ($args['id'] ?? 0);
 
-        $result = $this->deckSystems->delete($id);
-
-        if (!$result) {
-            return Problem::respond($response, 404, 'Deck system not found');
+        if (!$this->deckSystems->delete($id)) {
+            return $this->deckSystems->get($id) instanceof DeckSystem
+                ? Problem::respond($response, 409, self::IN_USE)
+                : Problem::respond($response, 404, 'Deck system not found');
         }
 
         return $response->withStatus(204);

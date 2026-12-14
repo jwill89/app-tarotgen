@@ -116,30 +116,37 @@ describe('usePluginLink connected apps', () => {
   it('lists the linked plugin tokens', async () => {
     stubApi({ 'GET /account/tokens': { body: [token(1, 'TarotGen FFXIV plugin')] } })
 
-    expect((await usePluginLink().listTokens()).map((t) => t.label)).toEqual([
+    expect((await usePluginLink().listTokens())?.map((t) => t.label)).toEqual([
       'TarotGen FFXIV plugin',
     ])
   })
 
-  it('shows no apps rather than failing when the list cannot load', async () => {
-    stubApi({ 'GET /account/tokens': { status: 401, body: problem('Not authenticated') } })
+  it('tells a list that could not load from an empty one', async () => {
+    stubApi({ 'GET /account/tokens': { body: [] } })
     expect(await usePluginLink().listTokens()).toEqual([])
+
+    stubApi({ 'GET /account/tokens': { status: 401, body: problem('Not authenticated') } })
+    expect(await usePluginLink().listTokens()).toBeNull()
 
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError(NETWORK_ERROR_MESSAGE)))
-    expect(await usePluginLink().listTokens()).toEqual([])
+    expect(await usePluginLink().listTokens()).toBeNull()
   })
 
-  it('ignores a list that is not a list', async () => {
+  it('takes an answer that is not a list for a failure', async () => {
     stubApi({ 'GET /account/tokens': { body: { tokens: [token(1, 'x')] } } })
 
-    expect(await usePluginLink().listTokens()).toEqual([])
+    expect(await usePluginLink().listTokens()).toBeNull()
   })
 
   it('revokes a token by id and reports whether it worked', async () => {
     stubApi({ 'DELETE /account/tokens/4': { status: 204 } })
     expect(await usePluginLink().revokeToken(4)).toBe(true)
 
+    // Already revoked, in another tab or on the plugin's side.
     stubApi({ 'DELETE /account/tokens/4': { status: 404, body: problem('Not found.') } })
+    expect(await usePluginLink().revokeToken(4)).toBe(true)
+
+    stubApi({ 'DELETE /account/tokens/4': { status: 503, body: problem('Down.') } })
     expect(await usePluginLink().revokeToken(4)).toBe(false)
   })
 })

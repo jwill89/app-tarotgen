@@ -10,24 +10,24 @@ namespace TarotGen.Plugin.Core;
 /// </summary>
 public sealed class DrawKeyService : IDisposable
 {
-    // Longer than the account link's: the page has a challenge to solve first.
-    private static readonly TimeSpan BrowserTimeout = TimeSpan.FromMinutes(5);
-
     private readonly TarotApiClient api;
     private readonly ICredentialStore credentials;
     private readonly Action<string> openBrowser;
     private readonly Action<string> warn;
+    private readonly TimeProvider time;
 
     private CancellationTokenSource? flowCts;
 
     /// <param name="openBrowser">Opens a URL in the player's browser.</param>
     /// <param name="warn">Where a failed attempt is logged.</param>
-    public DrawKeyService(TarotApiClient api, ICredentialStore credentials, Action<string> openBrowser, Action<string> warn)
+    public DrawKeyService(
+        TarotApiClient api, ICredentialStore credentials, Action<string> openBrowser, Action<string> warn, TimeProvider? time = null)
     {
         this.api = api;
         this.credentials = credentials;
         this.openBrowser = openBrowser;
         this.warn = warn;
+        this.time = time ?? TimeProvider.System;
     }
 
     /// <summary>True while the player is getting a key in the browser.</summary>
@@ -62,9 +62,9 @@ public sealed class DrawKeyService : IDisposable
             var returned = await LoopbackCodeFlow.RunAsync(
                 this.api.SiteUrl + "/draw-key",
                 string.Empty,
-                "TarotGen: the plugin has its draw key. You can close this tab and return to the game.",
-                BrowserTimeout,
+                "Return to the game to finish getting your draw key. You can close this tab.",
                 this.openBrowser,
+                this.time,
                 cts.Token).ConfigureAwait(false);
             if (returned is null)
             {
@@ -83,7 +83,7 @@ public sealed class DrawKeyService : IDisposable
         catch (Exception ex)
         {
             // A Cancel() surfaces here (the listener was stopped) — report it as such.
-            this.Status = cts.IsCancellationRequested ? "Canceled." : $"Couldn't get a draw key: {ex.Message}";
+            this.Status = cts.IsCancellationRequested ? "Canceled." : $"Couldn't get a draw key: {ErrorMessage.From(ex)}";
             if (!cts.IsCancellationRequested)
                 this.warn($"Getting a draw key failed: {ex.Message}");
         }

@@ -7,15 +7,42 @@ namespace TarotGen.Plugin.Core;
 /// answers with RFC 9457 problem details (<c>application/problem+json</c>): <c>detail</c>
 /// says why, and a failed validation lists each broken field in <c>errors</c>, each with a
 /// <c>message</c>. An older server sent <c>{ "error": "…" }</c> or <c>{ "errors": ["…"] }</c>,
-/// which are still read.
+/// which are still read. Some answers carry a code, or words written for a program, where
+/// a sentence should be: <see cref="Sentences"/> gives those their sentence.
 /// </summary>
 public static class ErrorMessage
 {
+    /// <summary>For an answer that isn't what the API sends.</summary>
+    public const string Unreadable = "TarotGen.io sent something this plugin couldn't read. Try again in a minute.";
+
+    private const string TimedOut = "TarotGen.io took too long to answer. Try again.";
+    private const string Unreachable = "Couldn't reach TarotGen.io. Check your connection and try again.";
+
+    private static readonly Dictionary<string, string> Sentences = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["InvalidReadingID"] = "No reading has that code. It may have expired, or be private.",
+        ["InvalidDeckID"] = "That deck is no longer on TarotGen.io. Pick another one.",
+        ["InvalidSpreadID"] = "That spread is no longer on TarotGen.io. Pick another one.",
+        ["Not authenticated"] = "Your account link is no longer valid. Link your account again.",
+    };
+
     /// <summary>
     /// <c>detail</c>; else the <c>errors[].message</c> joined with "; "; else the older
-    /// <c>error</c> string or <c>errors</c> strings; else <c>HTTP {status}</c>.
+    /// <c>error</c> string or <c>errors</c> strings; else a sentence naming the status.
     /// </summary>
-    public static string From(int status, string? body) => Read(body) ?? $"HTTP {status}";
+    public static string From(int status, string? body)
+        => Read(body) is { } said
+            ? Sentences.GetValueOrDefault(said, said)
+            : $"TarotGen.io couldn't do that (HTTP {status}). Try again in a minute.";
+
+    /// <summary>What went wrong with a call, whichever way it failed.</summary>
+    public static string From(Exception failure) => failure switch
+    {
+        TimeoutException => TimedOut,
+        HttpRequestException or IOException => Unreachable,
+        JsonException or NotSupportedException => Unreadable,
+        _ => failure.Message,
+    };
 
     private static string? Read(string? body)
     {

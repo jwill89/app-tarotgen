@@ -75,19 +75,16 @@ final class AdminDeckImagesTest extends HttpTestCase
         $this->assertSame(['deck_id' => $deckId, 'generated' => 0, 'skipped' => 1, 'failed' => 0], $again);
     }
 
-    public function testGeneratingEveryDeckCoversPendingDecksAndCountsBrokenScans(): void
+    public function testAPendingDecksImagesCanBeMadeAndABrokenScanIsCounted(): void
     {
-        $approved = $this->deck('Thoth');
-        $pending = $this->deck('Wild Unknown', approved: false);
-        $this->scan($approved, 'Card_0001.png');
-        $this->scan($pending, 'Card_0001.png');
-        file_put_contents("{$this->imageRoot}/{$pending}/Card_0002.png", 'not a png');
+        $deckId = $this->deck('Wild Unknown', approved: false);
+        $this->scan($deckId, 'Card_0001.png');
+        file_put_contents("{$this->imageRoot}/{$deckId}/Card_0002.png", 'not a png');
         $this->signInAs($this->createUser('admin@example.test', admin: true)->user_id);
 
-        $totals = $this->assertJsonResponse(200, $this->post('/admin/decks/images'));
+        $result = $this->assertJsonResponse(200, $this->post("/admin/decks/{$deckId}/images"));
 
-        $this->assertDocumented('post', '/admin/decks/images', 200, $totals);
-        $this->assertSame(['decks' => 2, 'generated' => 2, 'skipped' => 0, 'failed' => 1], $totals);
+        $this->assertSame(['deck_id' => $deckId, 'generated' => 1, 'skipped' => 0, 'failed' => 1], $result);
     }
 
     public function testADeckWithNoScansHasNothingToDo(): void
@@ -116,7 +113,6 @@ final class AdminDeckImagesTest extends HttpTestCase
         $this->signInAs($this->createUser('reader@example.test')->user_id);
 
         $this->assertProblem(403, $this->post("/admin/decks/{$deckId}/images"));
-        $this->assertProblem(403, $this->post('/admin/decks/images'));
 
         $this->assertFileDoesNotExist("{$this->imageRoot}/{$deckId}/Card_0001.webp");
     }

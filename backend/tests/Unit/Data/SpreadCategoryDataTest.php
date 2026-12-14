@@ -16,7 +16,7 @@ use Tarot\Structure\SpreadCategory;
 /**
  * The spread library's categories on the production schema in memory, which
  * seeds the starting list: kept in order, names unique whatever their case, and
- * the spreads' foreign key standing behind "no deleting a category in use".
+ * never deleted while a spread is in one.
  */
 #[CoversClass(SpreadCategoryData::class)]
 #[CoversClass(SpreadData::class)]
@@ -89,14 +89,14 @@ final class SpreadCategoryDataTest extends TestCase
 
     public function testReorderingNumbersTheListInTheOrderGiven(): void
     {
-        $this->categories->reorder([6, 5, 4, 3, 2, 1]);
+        $this->assertTrue($this->categories->reorder([6, 5, 4, 3, 2, 1]));
 
         $this->assertSame(
             [[6, 1], [5, 2], [4, 3], [3, 4], [2, 5], [1, 6]],
             array_map(static fn(SpreadCategory $c): array => [$c->category_id, $c->sort_order], $this->categories->retrieve())
         );
         // A spread named into none goes into the first category, Seasonal after the reorder.
-        $this->assertSame(6, new SpreadData($this->db)->store(['name' => 'Solstice'])?->category_id);
+        $this->assertSame(6, new SpreadData($this->db)->store(['name' => 'Solstice'])->category_id);
     }
 
     public function testOnlyAnEmptyCategoryCanBeDeleted(): void
@@ -106,16 +106,22 @@ final class SpreadCategoryDataTest extends TestCase
         $this->assertTrue($this->categories->delete(4));
         $this->assertFalse($this->categories->delete(4));
 
-        // The controller checks first; the foreign key stands behind it.
-        $this->expectException(PDOException::class);
-        $this->categories->delete(3);
+        $this->assertFalse($this->categories->delete(3));
+        $this->assertCount(5, $this->categories->retrieve());
+    }
+
+    public function testAReorderThatDoesNotNameEveryCategoryWritesNothing(): void
+    {
+        $this->assertFalse($this->categories->reorder([6, 5, 4, 3, 2]));
+        $this->assertFalse($this->categories->reorder([6, 5, 4, 3, 2, 2]));
+
+        $this->assertSame([1, 2, 3, 4, 5, 6], array_map(static fn(SpreadCategory $c): int => $c->category_id, $this->categories->retrieve()));
     }
 
     public function testASpreadMovesBetweenCategoriesAndKeepsItsOwnWhenNoneIsNamed(): void
     {
         $spreads = new SpreadData($this->db);
         $spread = $spreads->store(['name' => 'Fork', 'category_id' => '4']);
-        $this->assertNotNull($spread);
         $this->assertSame(4, $spread->category_id);
 
         $this->assertSame(5, $spreads->update($spread->spread_id, ['category_id' => 5])?->category_id);

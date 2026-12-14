@@ -20,12 +20,16 @@ import { local } from '@/utils/storage'
 import { STORAGE_KEYS } from '@/constants'
 import { useToasts } from '@/composables/useToasts'
 import { useRecentReadings } from '@/composables/useRecentReadings'
+import { useKeptRows } from '@/composables/useKeptRows'
 import { useReadings } from '@/composables/useReadings'
+import { useDrawChallenge } from '@/composables/useDrawChallenge'
+import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
 import { useUser } from '@/composables/useUser'
-import { defaultDeckId } from '@/utils/deck'
+import { countCards, defaultDeckId } from '@/utils/deck'
 import { cardAspectStyle } from '@/utils/cardAspect'
 import { cardImageUrls } from '@/utils/cardImages'
 import type { DeckCard } from '@/types'
+import LoadFailed from '@/components/LoadFailed.vue'
 import LoadingOverlay from '@/components/LoadingOverlay.vue'
 import BaseModal from '@/components/BaseModal.vue'
 import TurnstileWidget from '@/components/TurnstileWidget.vue'
@@ -33,10 +37,10 @@ import TurnstileWidget from '@/components/TurnstileWidget.vue'
 const LAST_DECK_KEY = STORAGE_KEYS.lastDeck
 
 const router = useRouter()
-const { decks, fetchDecks, fetchDeckCards } = useDecks()
+const { decks, decksFailed, fetchDecks, fetchDeckCards } = useDecks()
 const { createCustom } = useReadings()
 const { fetchFavoriteDecks } = useFavoriteDecks()
-const { spreads, fetchSpreads } = useSpreads()
+const { spreads, spreadsFailed, fetchSpreads, fetchPublicSpreads } = useSpreads()
 const { confirm } = useConfirm()
 
 interface Slot extends SpreadSlotBase {
@@ -52,25 +56,40 @@ const deckId = ref<number | null>(null)
 const readingName = ref('')
 const deckCards = ref<DeckCard[]>([])
 const loadingCards = ref(false)
+const cardsFailed = ref(false)
 const cardCount = ref(1)
 const baseSpreadId = ref<number | null>(null)
 // A stable reactive array, seeded before the canvas mounts and mutated in place;
 // loads (applyTemplate / reset) bump editorKey to remount with a fresh history.
 const slots = ref<Slot[]>([newSlot()])
 const editorKey = ref(0)
+const editor = useTemplateRef<{ resetHistory(): void }>('editor')
 const isLoading = ref(false)
 const ownerOptions = useTemplateRef<InstanceType<typeof ReadingOwnerOptions>>('ownerOptions')
 const toasts = useToasts()
 const { record: recordReading } = useRecentReadings()
 const { isLoggedIn } = useUser()
 
-// A signed-out visitor passes a Turnstile challenge to save, where the site has
-// Turnstile on; a signed-in reader never sees one.
-const turnstileToken = ref('')
-const turnstileEnabled = ref(false)
 const turnstile = useTemplateRef('turnstile')
-const challengePending = computed(
-  () => !isLoggedIn.value && turnstileEnabled.value && !turnstileToken.value,
+const {
+  token: turnstileToken,
+  enabled: turnstileEnabled,
+  pending: challengePending,
+  explainRefusal,
+  checkOwner,
+} = useDrawChallenge(() => turnstile.value?.reset())
+
+const hasLayout = computed(() =>
+  slots.value.some((s) => s.placed || s.cardId !== null || s.title !== ''),
+)
+let saved = false
+useUnsavedChanges(
+  () =>
+    !saved &&
+    (hasLayout.value ||
+      readingName.value.trim() !== '' ||
+      ownerOptions.value?.hasContent() === true),
+  "Leave this page? The draw you're recreating hasn't been saved and will be lost.",
 )
 
 onMounted(() => {
@@ -97,32 +116,53 @@ const baseSpreadOptions = computed(() => [
 const baseSpreadModel = computed<number>({
   get: () => baseSpreadId.value ?? 0,
   set: (v) => {
-    baseSpreadId.value = v === 0 ? null : v
-    void applyTemplate()
+    void (v === 0 ? startFromScratch() : applyTemplate(v))
   },
 })
 
+/** Clear the canvas back to one card to place, asking first when there is work on it. */
+async function startFromScratch() {
+  if (hasLayout.value) {
+    const ok = await confirm({
+      title: 'Start from scratch',
+      message: 'Clear your current layout, with the cards and titles on it?',
+      confirmLabel: 'Clear layout',
+      danger: true,
+    })
+    if (!ok) {
+      return
+    }
+  }
+  clearLayout()
+}
+
 // Apply a saved spread as a starting layout: copy its positions into the slots,
-// leaving each card unassigned so the user still chooses what sat where.
-async function applyTemplate() {
-  const spread = spreads.value.find((s) => s.spread_id === baseSpreadId.value)
+// leaving each card unassigned so the user still chooses what sat where. The
+// picker follows only once it is applied, so it always names the layout in use.
+async function applyTemplate(spreadId: number) {
+  const spread = spreads.value.find((s) => s.spread_id === spreadId)
   if (!spread) {
     return
   }
+  if (spread.card_count > deckSize.value) {
+    toasts.warning(
+      `"${spread.name}" has ${String(spread.card_count)} positions, but this deck has only ${countCards(deckSize.value)}.`,
+    )
+    return
+  }
 
-  const hasWork = slots.value.some((s) => s.placed || s.cardId !== null)
-  if (hasWork) {
+  if (hasLayout.value) {
     const ok = await confirm({
       title: 'Apply spread template',
       message: `Replace your current layout with the "${spread.name}" template? The positions will be filled in for you — you'll still pick which card goes in each spot.`,
       confirmLabel: 'Apply template',
     })
     if (!ok) {
-      baseSpreadId.value = null
       return
     }
   }
 
+  baseSpreadId.value = spreadId
   const positions = [...spread.positions].sort((a, b) => a.order - b.order)
   slots.value.length = 0
   for (const p of positions) {
@@ -155,10 +195,23 @@ watch(
   { immediate: true },
 )
 
+/** The deck's cards for the picker; only the latest deck's answer counts. */
+async function loadDeckCards(id: number): Promise<void> {
+  loadingCards.value = true
+  cardsFailed.value = false
+  const cards = await fetchDeckCards(id)
+  if (deckId.value !== id) {
+    return
+  }
+  loadingCards.value = false
+  cardsFailed.value = cards === null
+  deckCards.value = cards ?? []
+}
+
 // Load the deck's cards whenever the deck changes; clear stale selections.
 watch(
   deckId,
-  async (val) => {
+  (val) => {
     if (val === null) {
       return
     }
@@ -166,25 +219,31 @@ watch(
     slots.value.forEach((s) => {
       s.cardId = null
     })
-    loadingCards.value = true
-    const cards = await fetchDeckCards(val)
-    loadingCards.value = false
-    if (!cards) {
-      toasts.error("Couldn't load this deck's cards. Please try again.")
-    }
-    deckCards.value = cards ?? []
+    forget()
+    // Undo would otherwise bring back the last deck's cards, which this one may not have.
+    editor.value?.resetHistory()
+    deckCards.value = []
+    void loadDeckCards(val)
   },
   { immediate: true },
 )
 
+/** How many cards there are to place: a deck holds each of its cards once. */
+const deckSize = computed(() => Math.min(78, deckCards.value.length || 78))
+
+const { resize, forget } = useKeptRows(newSlot)
+
 // Resize the slot list when the card count changes (in place).
 watch(cardCount, (val) => {
-  const target = Math.max(1, Math.min(78, Math.floor(val || 1)))
-  while (slots.value.length < target) {
-    slots.value.push(newSlot())
-  }
-  while (slots.value.length > target) {
-    slots.value.pop()
+  const before = slots.value.length
+  resize(slots.value, Math.max(1, Math.min(78, Math.floor(val || 1))))
+
+  // A slot brought back may hold a card given to another while it was away.
+  for (const [i, slot] of slots.value.entries()) {
+    const taken = slots.value.slice(0, i).some((other) => other.cardId === slot.cardId)
+    if (i >= before && taken) {
+      slot.cardId = null
+    }
   }
 })
 
@@ -223,20 +282,35 @@ function cardThumb(cardId: number | null): string {
   return cardImageUrls(deckId.value, cardId).thumb
 }
 
-function resetForm() {
-  readingName.value = ''
+function clearLayout() {
   baseSpreadId.value = null
+  forget()
   cardCount.value = 1
   slots.value.length = 0
   slots.value.push(newSlot())
   editorKey.value++
+}
+
+function resetForm() {
+  readingName.value = ''
+  clearLayout()
   // Or a password from before the reset would still lock the next reading.
   ownerOptions.value?.reset()
 }
 
 async function submit() {
+  // The overlay stops the mouse, not a second press of Enter.
+  if (isLoading.value) {
+    return
+  }
   if (deckId.value === null) {
     toasts.warning('Please choose a deck.')
+    return
+  }
+  if (slots.value.length > deckSize.value) {
+    toasts.warning(
+      `This deck has only ${countCards(deckSize.value)}. Lower the number of cards, or choose another deck.`,
+    )
     return
   }
   if (!allReady.value) {
@@ -270,11 +344,11 @@ async function submit() {
   isLoading.value = false
 
   if (!res.ok) {
-    toasts.error(res.error, { detail: res })
-    // The challenge token is single-use; reset so the visitor can try again.
-    turnstile.value?.reset()
+    await explainRefusal(res)
     return
   }
+  saved = true
+  await checkOwner(res.data.user_id !== null)
 
   recordReading({
     id: res.data.reading_id,
@@ -299,6 +373,13 @@ async function submit() {
             subtitle="Recreate a real spread by placing specific cards in the positions you want: choose the deck, place each card where it sat, name the positions, and pick the exact card (and orientation) for each spot."
           />
 
+          <LoadFailed v-if="decksFailed" message="Couldn't load the decks." @retry="fetchDecks()" />
+          <LoadFailed
+            v-if="spreadsFailed"
+            message="Couldn't load the spreads to base a layout on."
+            @retry="fetchPublicSpreads()"
+          />
+
           <div class="settings-panel">
             <div class="columns">
               <div class="column is-6">
@@ -306,6 +387,12 @@ async function submit() {
                   <label class="label" for="cr-deck">Deck</label>
                   <DeckComboBox id="cr-deck" v-model="deckId" :decks="decks" />
                 </div>
+                <LoadFailed
+                  v-if="cardsFailed && deckId !== null"
+                  message="Couldn't load this deck's cards."
+                  :loading="loadingCards"
+                  @retry="loadDeckCards(deckId)"
+                />
               </div>
               <div class="column is-6">
                 <div class="field">
@@ -333,7 +420,15 @@ async function submit() {
               <div class="column is-4">
                 <div class="field">
                   <label for="custom-number-of-cards" class="label">Number of Cards</label>
-                  <NumberField id="custom-number-of-cards" v-model="cardCount" :min="1" :max="78" />
+                  <NumberField
+                    id="custom-number-of-cards"
+                    v-model="cardCount"
+                    :min="1"
+                    :max="deckSize"
+                  />
+                  <p v-if="slots.length > deckSize" class="help is-danger">
+                    This deck has only {{ countCards(deckSize) }}.
+                  </p>
                 </div>
               </div>
               <div class="column is-8">
@@ -358,6 +453,7 @@ async function submit() {
             </div>
 
             <SpreadCanvasEditor
+              ref="editor"
               :key="editorKey"
               v-model="slots"
               :viewport-style="cardAspectStyle(selectedDeck)"
@@ -460,7 +556,7 @@ async function submit() {
                 <button
                   type="button"
                   class="button is-primary"
-                  :disabled="challengePending"
+                  :disabled="challengePending || isLoading"
                   @click="submit"
                 >
                   <span class="icon"><FontAwesomeIcon :icon="byPrefixAndName.fas['cards']" /></span>
@@ -481,7 +577,7 @@ async function submit() {
       </div>
     </div>
 
-    <LoadingOverlay v-if="isLoading" message="Saving your reading..." />
+    <LoadingOverlay v-if="isLoading" message="Saving your reading..." covers-nav />
   </section>
 </template>
 

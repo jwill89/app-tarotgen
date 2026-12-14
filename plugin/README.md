@@ -15,8 +15,8 @@ channel (`-Target plugin`).
 **In scope:**
 
 - **Generate a reading** — pick a public spread *or* a free draw (random card count), with reversals. No account needed: an unlinked install gets a **draw key** once (see "How it authenticates"). The spread pickers group the public spreads under the site's library categories, in the order the site lists them.
-- **View a reading** by its share code / URL, including password-protected readings (guest enters the password). Each position lists its card, with what the position asks beneath it when the spread says (the New Reading preview shows the same).
-- **Optional account** — link a TarotGen account to lock/finalize a reading, sort deck/spread pickers by your favorites, and track generated readings ("My Readings"). Guests never have to link.
+- **View a reading** by its share code / URL, including password-protected readings (guest enters the password). Each position lists its card, with what the position asks beneath it when the spread says (the New Reading preview shows the same), and cards drawn past the spread's positions are listed under it. A private reading says only its owner can open it, where its share code would be.
+- **Optional account** — link a TarotGen account to give readings a title or a password, have them locked as they're drawn, and list them ("My Readings"). Guests never have to link.
 - **Report a problem with a card's image** from the card lightbox — pick what's wrong (scan artifact, cropping, image quality, wrong card, or something else) and optionally describe it, so the site admins know what to fix.
 
 **Out of scope** (lives on the website): admin, account/profile management, changelog viewing, PNG
@@ -54,9 +54,9 @@ Dev Plugin Locations → point at the built DLL, then `/tarot`. The plugin **ver
 
 ## Tests and the window preview
 
-Everything that doesn't touch the game lives in `TarotGen.Plugin/Core/`: the API client and its models, how an error body becomes the message the player sees, the account-link and draw-key browser flows (PKCE over a loopback listener), the deck and spread pickers' grouping, and the spread geometry. What needs Dalamud stays outside it: `Plugin.cs`, the windows (`Windows/`), the DPAPI token store and the card texture cache (`Services/`).
+Everything that doesn't touch the game lives in `TarotGen.Plugin/Core/`: the API client and its models, how a failed call becomes the message the player sees, what each tab holds and asks the site for (`ReadingSession`, `DrawSession`, `CatalogSession`, `MyReadings`, `CardReports`), the account-link and draw-key browser flows (PKCE over a loopback listener), the card images (which file, the disk cache, and what is loaded, retried and let go: `CardImage*`), the deck and spread pickers' grouping, and the spread geometry. What needs Dalamud stays outside it and decides as little as it can: `Plugin.cs`, the windows (`Windows/`), the DPAPI token store and the textures themselves (`Services/`).
 
-`TarotGen.Plugin.Tests/` (xUnit v3) compiles `Core/` in, with no Dalamud, and talks to a fake site (`FakeServer.cs`) that answers with the fixtures in `Fixtures/`, written by hand from `backend/openapi.json`'s schemas with made-up names. It runs on Microsoft.Testing.Platform, which `plugin/global.json` selects, so run it from `plugin/`:
+`TarotGen.Plugin.Tests/` (xUnit v3) compiles `Core/` in, with no Dalamud, and talks to a fake site (`FakeServer.cs`, and `FakeAssets.cs` for the card images) that answers with the fixtures in `Fixtures/`, written by hand from `backend/openapi.json`'s schemas and the messages the controllers send, with made-up names. Time is a clock the tests move (`FakeClock.cs`), so no test sleeps. It runs on Microsoft.Testing.Platform, which `plugin/global.json` selects, so run it from `plugin/`:
 
 ```powershell
 cd plugin
@@ -102,9 +102,7 @@ cookie. Both of its credentials come from the same browser round trip (OAuth-sty
 PKCE**, no copy-paste: the site page hands a one-time code back to a local loopback listener, and the
 plugin swaps it, with its PKCE verifier, for the credential).
 
-- **Account token** (`tg_pat_…`) — linking an account opens the site's `/authorize` page. The plugin
-  then uses the token for the account routes it needs (locking a reading, favorites, My Readings) and
-  draws as that account. It can be revoked at any time from the site's *Connected Apps* screen.
+- **Account token** (`tg_pat_…`) — linking an account opens the site's `/authorize` page. The plugin then uses the token for the account routes it needs (locking a reading, My Readings) and draws as that account. It can be revoked at any time from the site's *Connected Apps* screen, and a password change revokes it too; once the site turns it down (a 401), the plugin forgets it and says to connect again. Any other failure keeps it.
 - **Draw key** (`tg_dk_…`, since 0.8.0) — the site asks a signed-out draw to pass a Cloudflare
   Turnstile challenge, which a game client can't show. So when the plugin isn't linked and has no
   key, New Reading offers **Get a draw key**: it opens the site's `/draw-key` page, the player passes
@@ -123,11 +121,18 @@ gets a one-time pop-up the next time its window opens, "Drawing now needs a draw
 and buttons to get a key or link an account (`Configuration.DrawKeyNoticeSeen`). A new install learns
 it in onboarding instead.
 
+## Card images
+
+The plugin shows the site's own images: the 400 px WebP copy (`assets/decks/{deck}/thumbs/Card_XXXX.webp`) in a spread or a grid, and the full-size WebP in the lightbox. Dalamud decodes through Windows' image codecs, and WebP's is an extension that not every Windows has, nor Wine, so where it's missing, or a card has no WebP copy, the plugin loads the PNG scan and cuts it down itself.
+
+- **On disk** (`cards/` in the plugin's config folder): each file is written under another name and renamed once whole, with a small `.json` note of the site's ETag and date beside it. A kept file shows at once and is then compared with the site's at most once a day, which downloads it again only when it has changed, so a replaced scan arrives by itself. One that can't be decoded is deleted and downloaded again.
+- **Loading:** four at a time, one of the four kept for the card in the lightbox. A download is given up on only when nothing arrives for 20 seconds. A failed card says "Couldn't load" and is tried again after 5 seconds, then at doubling waits up to 5 minutes (an hour when the site has no such file), or at once with **Try again** in the lightbox.
+- **In memory:** 160 MB of textures, the longest unused let go first, and never one on screen.
+
 ## Backend it talks to
 
 PHP **8.5 / Slim 4** on one DigitalOcean droplet — **Apache (event MPM) + PHP-FPM**, SQLite (WAL),
-behind **Cloudflare**. The endpoints it uses are the `Plugin`- and `Cards`-tagged routes in the API
-(`/plugin/*`, `/account/tokens`, `/card-reports`); browse the live reference at
+behind **Cloudflare**. The plugin calls `/decks`, `/spreads`, `/readings/*`, `/account/readings`, `/card-reports` and the `/plugin/*` code exchanges; browse the live reference at
 [`/api/docs`](https://tarotgen.io/api/docs).
 
-An API error is an RFC 9457 problem details body (`application/problem+json`). The plugin shows its `detail`; without one, the `message` of each entry in its `errors`, joined with "; "; from an older server, its `{ "error": "…" }` or `{ "errors": ["…"] }`; failing all of those, `HTTP <status>` (`Core/ErrorMessage.cs`).
+An API error is an RFC 9457 problem details body (`application/problem+json`). The plugin shows its `detail`; without one, the `message` of each entry in its `errors`, joined with "; "; from an older server, its `{ "error": "…" }` or `{ "errors": ["…"] }`; failing all of those, a sentence naming the status. Where the API says a code (`InvalidReadingID`) or words meant for a program (`Not authenticated`), `Core/ErrorMessage.cs` has the sentence the player sees, and the sentences for a site that can't be reached or takes too long.

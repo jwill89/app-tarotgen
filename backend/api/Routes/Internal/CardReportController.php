@@ -117,7 +117,7 @@ class CardReportController extends AbstractController
         if ($deckId < 1 || !$this->decks->get($deckId) instanceof Deck) {
             return Problem::invalid($response, 'body.deck_id', 'A valid deck and card are required.');
         }
-        if ($cardId < 0) {
+        if ($cardId < 0 || $cardId > Deck::MAX_CARD_ID) {
             return Problem::invalid($response, 'body.card_id', 'A valid deck and card are required.');
         }
 

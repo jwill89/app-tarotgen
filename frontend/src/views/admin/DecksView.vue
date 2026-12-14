@@ -4,30 +4,65 @@ import AdminSearchField from '@/components/admin/AdminSearchField.vue'
 import { byPrefixAndName } from '@/fontawesome'
 import { ref, computed, onMounted } from 'vue'
 import { useAdminApi } from '@/composables/useApi'
+import { useAdminList } from '@/composables/useAdminList'
+import { useAdminDeckSystems } from '@/composables/useAdminDeckSystems'
+import { useBusyRows } from '@/composables/useBusyRows'
 import { endpoints } from '@/api/endpoints'
 import { useConfirm } from '@/composables/useConfirm'
 import { useDataTable } from '@/composables/useDataTable'
-import { useToasts } from '@/composables/useToasts'
+import { useEditDialog } from '@/composables/useEditDialog'
+import { useFormErrors } from '@/composables/useFormErrors'
+import { useWebImages } from '@/composables/useWebImages'
 import BaseModal from '@/components/BaseModal.vue'
 import BaseSelect from '@/components/BaseSelect.vue'
+import FieldError from '@/components/FieldError.vue'
 import IconButton from '@/components/IconButton.vue'
 import Tooltip from '@/components/Tooltip.vue'
 import NumberField from '@/components/NumberField.vue'
+import { MAX_CARDS } from '@/components/deckCards'
 import SortableTh from '@/components/admin/SortableTh.vue'
-import type { Deck, DeckSystem } from '@/types'
+import type { Deck } from '@/types'
+
+/**
+ * What the dialog edits. A deck's approval and its usable flag are left out:
+ * they have buttons of their own, and sending them back as they were when the
+ * dialog opened would undo a change made since.
+ */
+type DeckForm = Pick<
+  Deck,
+  'name' | 'artist' | 'purchase_url' | 'additional_cards' | 'card_aspect_w' | 'card_aspect_h'
+> & { deck_system_id: number | null }
 
 const api = useAdminApi()
 const { confirm } = useConfirm()
-const toasts = useToasts()
 
-const decks = ref<Deck[]>([])
-const pendingDecks = ref<Deck[]>([])
-const deckSystems = ref<DeckSystem[]>([])
-const editingDeck = ref<Partial<Deck> | null>(null)
-const isNew = ref(false)
-const saving = ref(false)
-const generatingAll = ref(false)
-const imagesBusyId = ref<number | null>(null)
+const decks = useAdminList<Deck>('the decks', () => endpoints.admin.decks.list)
+const pendingDecks = useAdminList<Deck>('the submitted decks', () => endpoints.admin.decks.pending)
+const { systems: deckSystems } = useAdminDeckSystems()
+const { isBusy, run } = useBusyRows<number>()
+
+const { progress, generate, generateAll } = useWebImages()
+// Apart from the other row actions: a deck can be edited while its images are made.
+const { isBusy: isMakingImages, run: runImages } = useBusyRows<number>()
+
+/** The deck the dialog is open on, or null when it adds one. */
+const editedDeck = ref<Deck | null>(null)
+const {
+  form: deckForm,
+  saving,
+  open: openDialog,
+  close: closeEdit,
+  save,
+} = useEditDialog<DeckForm>("Your changes to this deck haven't been saved and will be lost.")
+const { errors, formError, check, showRefusal, clearErrors, control } = useFormErrors({
+  name: 'admin-deck-name',
+  artist: 'admin-deck-artist',
+  purchase_url: 'admin-deck-purchase-url',
+  deck_system_id: 'admin-deck-system',
+  additional_cards: 'admin-deck-additional-cards',
+  card_aspect_w: 'admin-deck-aspect-w',
+  card_aspect_h: 'admin-deck-aspect-h',
+})
 
 const {
   search,
@@ -35,7 +70,7 @@ const {
   sortDir,
   rows: visibleDecks,
   toggleSort,
-} = useDataTable(decks, {
+} = useDataTable(() => decks.rows, {
   searchText: (d) => `${d.name} ${d.artist} ${d.deck_id}`,
   sortAccessors: {
     deck_id: (d) => d.deck_id,
@@ -47,82 +82,75 @@ const {
 })
 
 const deckSystemOptions = computed(() =>
-  deckSystems.value.map((sys) => ({
+  deckSystems.rows.map((sys) => ({
     value: sys.deck_system_id,
     label: `${sys.name} — ${sys.total_cards} cards`,
   })),
 )
 
-function emptyDeck(): Partial<Deck> {
+function emptyDeck(): DeckForm {
+  const system = deckSystems.rows.find((s) => s.short_name === 'RWS') ?? deckSystems.rows.at(0)
   return {
     name: '',
     artist: '',
     purchase_url: '',
-    deck_system_id:
-      (deckSystems.value.find((s) => s.short_name === 'RWS') ?? deckSystems.value.at(0))
-        ?.deck_system_id ?? 1,
+    deck_system_id: system?.deck_system_id ?? null,
     additional_cards: 0,
     card_aspect_w: 5,
     card_aspect_h: 8.6,
   }
 }
 
-async function fetchDecks() {
-  const data = await api.get<Deck[]>(endpoints.admin.decks.list)
-  if (data) {
-    decks.value = data
-  }
-}
-
-async function fetchPendingDecks() {
-  const data = await api.get<Deck[]>(endpoints.admin.decks.pending)
-  if (data) {
-    pendingDecks.value = data
-  }
-}
-
-async function fetchDeckSystems() {
-  const data = await api.get<DeckSystem[]>(endpoints.admin.deckSystems.list)
-  if (data) {
-    deckSystems.value = data
-  }
+/** Both lists: a deck moves from one to the other, or leaves the one it is in. */
+async function reloadDecks(): Promise<void> {
+  await Promise.all([decks.load(), pendingDecks.load()])
 }
 
 function openAdd() {
-  isNew.value = true
-  editingDeck.value = emptyDeck()
+  editedDeck.value = null
+  clearErrors()
+  openDialog(emptyDeck())
 }
 
 function openEdit(deck: Deck) {
-  isNew.value = false
-  editingDeck.value = { ...deck }
-}
-
-function closeEdit() {
-  editingDeck.value = null
+  editedDeck.value = deck
+  clearErrors()
+  openDialog({
+    name: deck.name,
+    artist: deck.artist,
+    purchase_url: deck.purchase_url,
+    deck_system_id: deck.deck_system_id,
+    additional_cards: deck.additional_cards,
+    card_aspect_w: deck.card_aspect_w,
+    card_aspect_h: deck.card_aspect_h,
+  })
 }
 
 async function saveDeck() {
-  if (!editingDeck.value) {
-    return
-  }
-  saving.value = true
-  try {
-    const id = editingDeck.value.deck_id
-    let result
-    if (isNew.value) {
-      result = await api.post(endpoints.admin.decks.create, editingDeck.value, 'Deck created.')
-    } else if (id !== undefined) {
-      result = await api.patch(endpoints.admin.decks.byId(id), editingDeck.value, 'Deck updated.')
+  const edited = editedDeck.value
+  await save(async (form) => {
+    const complete = check({
+      name: !form.name.trim() && 'Enter a name for the deck.',
+      deck_system_id: form.deck_system_id === null && 'Choose a deck system.',
+    })
+    if (!complete) {
+      return false
     }
-    if (!result) {
-      return
+    const result = edited
+      ? await api.sendResult(
+          'PATCH',
+          endpoints.admin.decks.byId(edited.deck_id),
+          form,
+          'Deck updated.',
+        )
+      : await api.sendResult('POST', endpoints.admin.decks.create, form, 'Deck created.')
+    if (!result.ok) {
+      showRefusal(result)
+      return false
     }
-    await Promise.all([fetchDecks(), fetchPendingDecks()])
-    closeEdit()
-  } finally {
-    saving.value = false
-  }
+    void reloadDecks()
+    return true
+  })
 }
 
 async function deleteDeck(deck: Deck) {
@@ -135,93 +163,65 @@ async function deleteDeck(deck: Deck) {
   if (!ok) {
     return
   }
-  const result = await api.del(endpoints.admin.decks.byId(deck.deck_id), 'Deck deleted.')
-  if (result) {
-    await Promise.all([fetchDecks(), fetchPendingDecks()])
-  }
+  await run(deck.deck_id, async () => {
+    if (await api.del(endpoints.admin.decks.byId(deck.deck_id), 'Deck deleted.')) {
+      await reloadDecks()
+    }
+  })
 }
 
-async function approveDeck(deck: Deck) {
-  const result = await api.post(endpoints.admin.decks.approve(deck.deck_id), {}, 'Deck approved.')
-  if (result) {
-    await Promise.all([fetchDecks(), fetchPendingDecks()])
-  }
+function approveDeck(deck: Deck): Promise<void> {
+  return run(deck.deck_id, async () => {
+    if (await api.post(endpoints.admin.decks.approve(deck.deck_id), {}, 'Deck approved.')) {
+      await reloadDecks()
+    }
+  })
 }
 
-async function toggleUsable(deck: Deck) {
+function toggleUsable(deck: Deck): Promise<void> {
   const newUsable = !deck.usable
-  const msg = newUsable ? 'Deck marked usable.' : 'Deck marked unusable.'
-  const result = await api.patch(
-    endpoints.admin.decks.byId(deck.deck_id),
-    { usable: newUsable },
-    msg,
-  )
-  if (result) {
-    await fetchDecks()
-  }
-}
-
-/** Per-card counts from CardImageService (display WebP + thumbnail per card). */
-interface ImageResult {
-  deck_id?: number
-  decks?: number
-  generated: number
-  skipped: number
-  failed: number
-}
-
-function reportImages(scope: string, res: ImageResult) {
-  const summary = `${scope}: ${res.generated} card(s) processed, ${res.skipped} already current`
-  if (res.failed > 0) {
-    toasts.warning(`${summary}, ${res.failed} failed (unreadable scan or unwritable folder).`)
-  } else {
-    toasts.success(`${summary}.`)
-  }
-}
-
-async function generateImages(deck: Deck) {
-  imagesBusyId.value = deck.deck_id
-  const res = await api.post<ImageResult>(endpoints.admin.decks.images(deck.deck_id), {})
-  imagesBusyId.value = null
-  if (res) {
-    reportImages(`"${deck.name}"`, res)
-  }
-}
-
-async function generateAllImages() {
-  generatingAll.value = true
-  const res = await api.post<ImageResult>(endpoints.admin.decks.allImages, {})
-  generatingAll.value = false
-  if (res) {
-    reportImages(`${res.decks ?? 0} deck(s)`, res)
-  }
+  return run(deck.deck_id, async () => {
+    const changed = await api.patch(
+      endpoints.admin.decks.byId(deck.deck_id),
+      { usable: newUsable },
+      newUsable ? 'Deck marked usable.' : 'Deck marked unusable.',
+    )
+    if (changed) {
+      await decks.load()
+    }
+  })
 }
 
 function systemName(id: number): string {
-  const sys = deckSystems.value.find((s) => s.deck_system_id === id)
+  const sys = deckSystems.rows.find((s) => s.deck_system_id === id)
   return sys ? sys.short_name : '—'
 }
 
 function systemFullName(id: number): string {
-  const sys = deckSystems.value.find((s) => s.deck_system_id === id)
+  const sys = deckSystems.rows.find((s) => s.deck_system_id === id)
   return sys ? sys.name : ''
 }
 
 onMounted(() => {
-  void fetchDeckSystems()
-  void fetchDecks()
-  void fetchPendingDecks()
+  void deckSystems.load()
+  void reloadDecks()
 })
 </script>
 
 <template>
-  <AdminListPage title="Manage Decks" subtitle="Add, edit, or remove tarot decks.">
+  <AdminListPage
+    title="Manage Decks"
+    subtitle="Add, edit, or remove tarot decks."
+    :list="decks"
+    :alongside="[pendingDecks, deckSystems]"
+  >
     <template #actions>
       <button
         type="button"
         class="button is-link"
-        :class="{ 'is-loading': generatingAll }"
-        @click="generateAllImages"
+        :class="{ 'is-loading': progress !== null }"
+        :disabled="progress !== null || !decks.loaded"
+        @click="generateAll(decks.rows)"
       >
         <span class="icon"><FontAwesomeIcon :icon="byPrefixAndName.fas['images']" /></span>
         <span>Generate All Web Images</span>
@@ -232,10 +232,15 @@ onMounted(() => {
       </button>
     </template>
 
+    <p v-if="progress" class="myst-callout" role="status">
+      Making web images: {{ progress.done }} of {{ progress.total }} decks done. Keep this tab open
+      until it finishes.
+    </p>
+
     <!-- Submitted (Pending) Decks -->
-    <div v-if="pendingDecks.length > 0" class="mb-6">
+    <div v-if="pendingDecks.rows.length > 0" class="mb-6">
       <h2 class="title is-4">
-        Submitted Decks <span class="tag is-warning ml-2">{{ pendingDecks.length }}</span>
+        Submitted Decks <span class="tag is-warning ml-2">{{ pendingDecks.rows.length }}</span>
       </h2>
       <p class="subtitle is-6">Decks submitted by users, awaiting approval.</p>
       <div class="settings-panel">
@@ -252,7 +257,7 @@ onMounted(() => {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="deck in pendingDecks" :key="deck.deck_id">
+              <tr v-for="deck in pendingDecks.rows" :key="deck.deck_id">
                 <td>{{ deck.deck_id }}</td>
                 <td>{{ deck.name }}</td>
                 <td>{{ deck.artist }}</td>
@@ -264,6 +269,7 @@ onMounted(() => {
                       :icon="byPrefixAndName.fas['check']"
                       label="Approve"
                       intent="success"
+                      :loading="isBusy(deck.deck_id)"
                       @click="approveDeck(deck)"
                     />
                     <IconButton
@@ -275,6 +281,7 @@ onMounted(() => {
                       :icon="byPrefixAndName.fas['trash']"
                       label="Delete"
                       intent="danger"
+                      :disabled="isBusy(deck.deck_id)"
                       @click="deleteDeck(deck)"
                     />
                   </div>
@@ -357,6 +364,7 @@ onMounted(() => {
                     "
                     :label="deck.usable ? 'Mark as not usable' : 'Mark as usable'"
                     :intent="deck.usable ? 'warning' : 'success'"
+                    :loading="isBusy(deck.deck_id)"
                     @click="toggleUsable(deck)"
                   />
                   <IconButton
@@ -368,13 +376,14 @@ onMounted(() => {
                     :icon="byPrefixAndName.fas['images']"
                     label="Generate web images"
                     intent="gold"
-                    :loading="imagesBusyId === deck.deck_id"
-                    @click="generateImages(deck)"
+                    :loading="isMakingImages(deck.deck_id)"
+                    @click="runImages(deck.deck_id, () => generate(deck))"
                   />
                   <IconButton
                     :icon="byPrefixAndName.fas['trash']"
                     label="Delete"
                     intent="danger"
+                    :disabled="isBusy(deck.deck_id)"
                     @click="deleteDeck(deck)"
                   />
                 </div>
@@ -384,45 +393,55 @@ onMounted(() => {
         </table>
       </div>
     </div>
+    <p v-if="decks.rows.length === 0" class="has-text-grey">
+      No decks yet. Click "Add Deck" to create one.
+    </p>
   </AdminListPage>
 
   <!-- Add/Edit Modal -->
   <BaseModal
-    :active="editingDeck !== null"
-    :title="isNew ? 'Add Deck' : 'Edit Deck #' + (editingDeck?.deck_id ?? '')"
+    :active="deckForm !== null"
+    :title="editedDeck ? `Edit Deck #${editedDeck.deck_id}` : 'Add Deck'"
     max-width="700px"
     @close="closeEdit"
   >
-    <template v-if="editingDeck">
+    <template v-if="deckForm">
       <div class="field">
         <label for="admin-deck-name" class="label">Name</label>
-        <input id="admin-deck-name" v-model="editingDeck.name" class="input" />
+        <input v-bind="control('name')" v-model="deckForm.name" class="input" />
+        <FieldError control="admin-deck-name" :message="errors.name" />
       </div>
       <div class="field">
         <label for="admin-deck-artist" class="label">Artist</label>
-        <input id="admin-deck-artist" v-model="editingDeck.artist" class="input" />
+        <input v-bind="control('artist')" v-model="deckForm.artist" class="input" />
+        <FieldError control="admin-deck-artist" :message="errors.artist" />
       </div>
       <div class="field">
         <label for="admin-deck-purchase-url" class="label">Purchase URL</label>
-        <input id="admin-deck-purchase-url" v-model="editingDeck.purchase_url" class="input" />
+        <input v-bind="control('purchase_url')" v-model="deckForm.purchase_url" class="input" />
+        <FieldError control="admin-deck-purchase-url" :message="errors.purchase_url" />
       </div>
       <div class="field">
         <label for="admin-deck-system" class="label">Deck System</label>
         <BaseSelect
           id="admin-deck-system"
-          v-model="editingDeck.deck_system_id"
+          v-model="deckForm.deck_system_id"
           :options="deckSystemOptions"
+          placeholder="Choose a deck system"
         />
+        <FieldError control="admin-deck-system" :message="errors.deck_system_id" />
       </div>
       <div class="columns">
         <div class="column is-6">
           <div class="field">
             <label for="admin-deck-additional-cards" class="label">Additional Cards</label>
             <NumberField
-              id="admin-deck-additional-cards"
-              v-model="editingDeck.additional_cards"
+              v-bind="control('additional_cards')"
+              v-model="deckForm.additional_cards"
               :min="0"
+              :max="MAX_CARDS"
             />
+            <FieldError control="admin-deck-additional-cards" :message="errors.additional_cards" />
             <p class="help">Extra cards beyond the deck system's standard count.</p>
           </div>
         </div>
@@ -440,33 +459,39 @@ onMounted(() => {
           aria-labelledby="admin-deck-aspect"
         >
           <NumberField
-            v-model="editingDeck.card_aspect_w"
+            v-bind="control('card_aspect_w')"
+            v-model="deckForm.card_aspect_w"
             :min="0.1"
             :step="0.1"
             aria-label="Width"
           />
           <span aria-hidden="true">×</span>
           <NumberField
-            v-model="editingDeck.card_aspect_h"
+            v-bind="control('card_aspect_h')"
+            v-model="deckForm.card_aspect_h"
             :min="0.1"
             :step="0.1"
             aria-label="Height"
           />
         </div>
+        <FieldError control="admin-deck-aspect-w" :message="errors.card_aspect_w" />
+        <FieldError control="admin-deck-aspect-h" :message="errors.card_aspect_h" />
         <p class="help">Controls the card slot shape — only the ratio matters.</p>
       </div>
     </template>
 
     <template #footer>
-      <button type="button" class="button" @click="closeEdit">Cancel</button>
+      <p v-if="formError" class="has-text-danger is-flex-grow-1" role="alert">{{ formError }}</p>
+      <button type="button" class="button" :disabled="saving" @click="closeEdit">Cancel</button>
       <button
         type="button"
         class="button is-success"
         :class="{ 'is-loading': saving }"
+        :disabled="saving"
         @click="saveDeck"
       >
         <span class="icon"><FontAwesomeIcon :icon="byPrefixAndName.fas['floppy-disk']" /></span>
-        <span>{{ isNew ? 'Create' : 'Save' }}</span>
+        <span>{{ editedDeck ? 'Save' : 'Create' }}</span>
       </button>
     </template>
   </BaseModal>

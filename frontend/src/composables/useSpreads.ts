@@ -8,6 +8,8 @@ import { useFavoriteSpreads } from './useFavoriteSpreads'
 import { useUser } from './useUser'
 
 const spreads: Ref<Spread[]> = ref([])
+/** Whether the last load of the public spreads failed, so a page can offer to try again. */
+const spreadsFailed = ref(false)
 
 export function useSpreads() {
   const { userSpreads, fetchUserSpreads } = useUserSpreads()
@@ -21,6 +23,7 @@ export function useSpreads() {
    */
   async function fetchPublicSpreads(): Promise<boolean> {
     const res = await apiRequest<Spread[]>(endpoints.spreads.list)
+    spreadsFailed.value = !res.ok
     if (res.ok) {
       spreads.value = res.data
     } else {
@@ -73,5 +76,5 @@ export function useSpreads() {
     return [...userOpts, ...publicOpts]
   })
 
-  return { spreads, spreadOptions, fetchSpreads, fetchPublicSpreads }
+  return { spreads, spreadsFailed, spreadOptions, fetchSpreads, fetchPublicSpreads }
 }

@@ -76,6 +76,15 @@ final class ReadingShareMetaTest extends TestCase
         ], $this->meta->describe('spread0001'));
     }
 
+    public function testANameThatIsNotUtf8KeepsThePagesTitle(): void
+    {
+        $meta = $this->meta->describe('spread0001');
+
+        $html = ReadingShareMeta::inject('<head><title>Generic</title></head>', ['title' => "bad \xFF"] + $meta);
+
+        $this->assertStringContainsString("<title>bad \u{FFFD}</title>", $html);
+    }
+
     public function testANameWinsAndAFreeDrawCountsItsCards(): void
     {
         $this->insert('named00001', ['deck_id' => 2, 'draw' => [[]]], name: 'New moon');

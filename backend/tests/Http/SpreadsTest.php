@@ -54,7 +54,6 @@ final class SpreadsTest extends HttpTestCase
     public function testASingleSpreadOrNotFound(): void
     {
         $spread = $this->service(SpreadData::class)->store(['name' => 'Three Card', 'category_id' => 2, 'positions' => [self::POSITION]]);
-        $this->assertNotNull($spread);
 
         $body = $this->assertJsonResponse(200, $this->get("/spreads/{$spread->spread_id}"));
         $this->assertDocumented('get', '/spreads/{spread_id}', 200, $body);
@@ -180,7 +179,6 @@ final class SpreadsTest extends HttpTestCase
                 ['order' => 2, 'title' => 'Crossing', 'x' => 40, 'y' => 50, 'rotation' => 90],
             ],
         ]);
-        $this->assertNotNull($spread);
         $this->signInAs($reader->user_id);
 
         $copy = $this->assertJsonResponse(201, $this->post("/spreads/{$spread->spread_id}/copy"));
@@ -203,7 +201,6 @@ final class SpreadsTest extends HttpTestCase
     public function testAGuestCannotCopyASpread(): void
     {
         $spread = $this->service(SpreadData::class)->store(['name' => 'Three Card', 'positions' => [self::POSITION]]);
-        $this->assertNotNull($spread);
 
         $this->assertSame('Not authenticated', $this->assertProblem(401, $this->post("/spreads/{$spread->spread_id}/copy")));
         $this->assertSame(0, $this->rowCount('user_spreads'));

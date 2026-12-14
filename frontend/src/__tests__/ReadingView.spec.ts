@@ -8,10 +8,12 @@ import { useConfirm } from '@/composables/useConfirm'
 import { useDecks } from '@/composables/useDecks'
 import { useRecentReadings } from '@/composables/useRecentReadings'
 import { useToasts } from '@/composables/useToasts'
+import { useUser } from '@/composables/useUser'
 import { NETWORK_ERROR_MESSAGE } from '@/composables/apiClient'
 import { formatDateTime } from '@/utils/datetime'
 import { cardBackImageUrls, cardImageUrls } from '@/utils/cardImages'
 import {
+  holdAnswer,
   mountWithApp,
   cleanup,
   signIn,
@@ -87,6 +89,7 @@ function reading(overrides: Partial<Reading> = {}): Reading {
     is_owner: false,
     is_final: false,
     can_draw_more: false,
+    can_arrange: false,
     locked: false,
     visibility: 'link',
     expires_at: null,
@@ -94,7 +97,11 @@ function reading(overrides: Partial<Reading> = {}): Reading {
   }
 }
 
-const locked: LockedReading = { locked: true, reading_name: 'My secret reading' }
+const locked: LockedReading = {
+  locked: true,
+  reading_id: 'abc123',
+  reading_name: 'My secret reading',
+}
 
 /** The calls the page makes on load: the decks, and the reading answered with `body`. */
 function loads(body: Reading | LockedReading, extra: Parameters<typeof stubApi>[0] = {}) {
@@ -256,6 +263,29 @@ describe('ReadingView', () => {
 
       expect(writeText).toHaveBeenCalledWith('https://tarotgen.io/reading/abc123')
       expect(toastMessages()).toEqual([['success', 'Reading link copied to clipboard.']])
+    })
+
+    it('says so when the browser refuses to copy the link', async () => {
+      loads(reading())
+      vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('NotAllowed'))
+      await openReading()
+
+      await click('Copy')
+
+      expect(toastMessages()).toEqual([
+        ['error', "Couldn't copy the link. Select it and copy it yourself."],
+      ])
+    })
+
+    it('names the deck among the recent readings however late the decks come', async () => {
+      const release = holdAnswer(loads(reading()), 'GET /decks')
+      await openReading()
+      expect(useRecentReadings().recent.value[0]?.deckName).toBe('Tarot')
+
+      release()
+      await flushPromises()
+
+      expect(useRecentReadings().recent.value.map((r) => r.deckName)).toEqual(['Rider-Waite Tarot'])
     })
 
     it('shows a loading overlay until the reading arrives', async () => {
@@ -522,7 +552,14 @@ describe('ReadingView', () => {
         ...spreadInfo,
         draw: [...spreadInfo.draw, { card_id: 20, reversed: false, card_name: 'Judgment' }],
       }
-      loads(reading({ reading_info: fourCards, is_owner: true, can_draw_more: true }))
+      loads(
+        reading({
+          reading_info: fourCards,
+          is_owner: true,
+          can_draw_more: true,
+          can_arrange: true,
+        }),
+      )
       const { wrapper, router } = await openReading()
 
       const callout = wrapper.get('.myst-callout')
@@ -531,6 +568,17 @@ describe('ReadingView', () => {
         router.resolve({ name: 'free-draw-placement', params: { id: 'abc123' } }).href,
       )
     })
+  })
+
+  it('asks nobody to place cards who cannot', async () => {
+    const fourCards: ReadingInfo = {
+      ...spreadInfo,
+      draw: [...spreadInfo.draw, { card_id: 20, reversed: false, card_name: 'Judgment' }],
+    }
+    loads(reading({ reading_info: fourCards, can_arrange: false }))
+    const { wrapper } = await openReading()
+
+    expect(wrapper.text()).not.toContain('waiting to be placed')
   })
 
   it("shows the owner's notes, open, as rendered markdown", async () => {
@@ -563,21 +611,40 @@ describe('ReadingView', () => {
       expect(toastMessages()).toEqual([['error', "We couldn't find a reading with that code."]])
       const links = wrapper.findAll('a').map((a) => [a.text(), a.attributes('href')])
       expect(links).toEqual([
+        ['log in', '/login?redirect=/reading/abc123'],
         ['Start a New Draw', router.resolve({ name: 'new-reading' }).href],
         ['Back to Home', router.resolve({ name: 'home' }).href],
       ])
     })
 
-    it("says what went wrong when it isn't a missing reading", async () => {
-      loads(reading(), {
-        'GET /readings/abc123': { status: 429, body: problem('Too many requests.') },
-      })
-      await openReading()
+    it('asks a signed-in reader for no log-in', async () => {
+      signIn(testUser())
+      loads(reading(), { 'GET /readings/abc123': { status: 404, body: problem('Not found') } })
+      const { wrapper } = await openReading()
 
-      expect(toastMessages()).toEqual([['error', 'Too many requests.']])
+      expect(wrapper.get('h1').text()).toBe('Reading not found')
+      expect(wrapper.text()).not.toContain('log in')
     })
 
-    it('says when the connection failed', async () => {
+    it("says what went wrong when it isn't a missing reading, and loads it again", async () => {
+      let busy = true
+      loads(reading(), {
+        'GET /readings/abc123': () =>
+          busy ? { status: 429, body: problem('Too many requests.') } : { body: reading() },
+      })
+      const { wrapper } = await openReading()
+
+      expect(wrapper.text()).toContain("Couldn't load this reading. Too many requests.")
+      expect(wrapper.text()).not.toContain('Reading not found')
+
+      busy = false
+      await click('Try again')
+
+      expect(meta(wrapper)['Reading ID']).toBe('abc123')
+      expect(wrapper.text()).not.toContain("Couldn't load")
+    })
+
+    it('says when the connection failed, not that there is no such reading', async () => {
       const api = loads(reading())
       api.mockImplementation(async (input: string) => {
         if (input.endsWith('/decks')) {
@@ -585,9 +652,10 @@ describe('ReadingView', () => {
         }
         throw new TypeError('Failed to fetch')
       })
-      await openReading()
+      const { wrapper } = await openReading()
 
-      expect(toastMessages()).toEqual([['error', NETWORK_ERROR_MESSAGE]])
+      expect(wrapper.text()).toContain(`Couldn't load this reading. ${NETWORK_ERROR_MESSAGE}`)
+      expect(wrapper.text()).not.toContain('Reading not found')
     })
   })
 
@@ -605,7 +673,7 @@ describe('ReadingView', () => {
     })
 
     it('calls an untitled one a protected reading', async () => {
-      loads({ locked: true, reading_name: null })
+      loads({ locked: true, reading_id: 'abc123', reading_name: null })
       const { wrapper } = await openReading()
 
       expect(wrapper.get('h1').text()).toBe('Protected Reading')
@@ -919,17 +987,56 @@ describe('ReadingView', () => {
     it("keeps the draw form open and shows the server's error when the draw fails", async () => {
       signIn(testUser())
       loads(owned(), {
-        'POST /readings/abc123/draw': { status: 409, body: problem('This reading is final.') },
+        'POST /readings/abc123/draw': { status: 429, body: problem('Too many requests.') },
       })
       await openReading()
 
       await click('Draw More Cards')
       await click('Draw')
 
-      expect(toastMessages()).toEqual([['error', 'This reading is final.']])
+      expect(toastMessages()).toEqual([['error', 'Too many requests.']])
       expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain(
         'Draw More Cards',
       )
+    })
+
+    it('shows the reading as it is now when it was made final in another tab', async () => {
+      signIn(testUser())
+      let state = owned()
+      loads(owned(), {
+        'GET /readings/abc123': () => ({ body: state }),
+        'POST /readings/abc123/draw': { status: 409, body: problem('This reading is final.') },
+      })
+      const { wrapper } = await openReading()
+
+      await click('Draw More Cards')
+      state = owned({ is_final: true, can_draw_more: false })
+      await click('Draw')
+
+      expect(toastMessages()).toEqual([['error', 'This reading is final.']])
+      expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+      expect(wrapper.get('.reading-final-tag').text()).toBe('Final')
+      expect(hasButton('Draw More Cards')).toBe(false)
+    })
+
+    it('says the session ended, rather than that the reading is not the reader’s', async () => {
+      signIn(testUser())
+      loads(owned(), {
+        'POST /readings/abc123/draw': {
+          status: 403,
+          body: problem('You do not own this reading.'),
+        },
+        'GET /auth/me': { body: { user: null } },
+      })
+      await openReading()
+
+      await click('Draw More Cards')
+      await click('Draw')
+
+      expect(toastMessages()).toEqual([
+        ['error', "You've been signed out, so the reading wasn't changed. Log in and try again."],
+      ])
+      expect(useUser().isLoggedIn.value).toBe(false)
     })
 
     it('marks the reading final once the owner confirms', async () => {
@@ -966,6 +1073,7 @@ describe('ReadingView', () => {
       signIn(testUser())
       loads(owned(), {
         'POST /readings/abc123/finalize': { status: 403, body: problem('Not your reading.') },
+        'GET /auth/me': { body: { user: testUser() } },
       })
       await openReading()
 
@@ -994,6 +1102,112 @@ describe('ReadingView', () => {
 
     expect(meta(wrapper)['Reading ID']).toBe('xyz789')
     expect(captions(wrapper)).toEqual(['Card 1'])
+  })
+
+  describe('moving on to another reading', () => {
+    const other = reading({
+      reading_id: 'xyz789',
+      reading_info: {
+        ...freeDrawInfo,
+        draw: [
+          { card_id: 5, reversed: false, card_name: 'The Hierophant' },
+          { card_id: 6, reversed: false, card_name: 'The Lovers' },
+        ],
+      },
+    })
+    const mine = reading({ is_owner: true, can_draw_more: true })
+
+    /** A reading open at abc123, `call` held back, then the page moved to xyz789. */
+    async function moveOnDuring(
+      call: string,
+      extra: Parameters<typeof stubApi>[0],
+      begin: (wrapper: VueWrapper) => Promise<void>,
+      body: Reading | LockedReading = mine,
+    ) {
+      const api = loads(body, { 'GET /readings/xyz789': { body: other }, ...extra })
+      const release = holdAnswer(api, call)
+      const { wrapper, router } = await openReading()
+      await begin(wrapper)
+      await router.push('/reading/xyz789')
+      await flushPromises()
+      release()
+      await flushPromises()
+      return wrapper
+    }
+
+    it('keeps the newer one when the first answers last', async () => {
+      const wrapper = await moveOnDuring('GET /readings/abc123', {}, async () => {})
+
+      expect(meta(wrapper)['Reading ID']).toBe('xyz789')
+      expect(cardNames(wrapper)).toHaveLength(2)
+      expect(useRecentReadings().recent.value.map((r) => r.id)).toEqual(['xyz789'])
+    })
+
+    it('leaves it alone when a draw into the first one lands', async () => {
+      signIn(testUser())
+      const wrapper = await moveOnDuring(
+        'POST /readings/abc123/draw',
+        { 'POST /readings/abc123/draw': { body: mine } },
+        async () => {
+          await click('Draw More Cards')
+          await click('Draw')
+        },
+      )
+
+      expect(meta(wrapper)['Reading ID']).toBe('xyz789')
+      expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+      expect(toastMessages()).toEqual([])
+    })
+
+    it('leaves it alone when the first one is marked final', async () => {
+      signIn(testUser())
+      const wrapper = await moveOnDuring(
+        'POST /readings/abc123/finalize',
+        { 'POST /readings/abc123/finalize': { body: { ...mine, is_final: true } } },
+        async () => {
+          await click('Mark as Final')
+          await click('Mark Final')
+        },
+      )
+
+      expect(meta(wrapper)['Reading ID']).toBe('xyz789')
+      expect(wrapper.find('.reading-final-tag').exists()).toBe(false)
+    })
+
+    it('leaves it alone when the first one unlocks', async () => {
+      const wrapper = await moveOnDuring(
+        'POST /readings/abc123/unlock',
+        { 'POST /readings/abc123/unlock': { body: reading() } },
+        async (page) => {
+          await page.get('input[type="password"]').setValue('open sesame')
+          await page.get('form').trigger('submit')
+        },
+        locked,
+      )
+
+      expect(meta(wrapper)['Reading ID']).toBe('xyz789')
+    })
+
+    it('stops turning cards, so the new ones stay face down', async () => {
+      vi.useFakeTimers()
+      try {
+        loads(reading(), { 'GET /readings/xyz789': { body: other } })
+        const { wrapper, router } = await openReading()
+
+        await click('Flip All')
+        await router.push('/reading/xyz789')
+        await flushPromises()
+        await vi.advanceTimersByTimeAsync(2000)
+
+        expect(captions(wrapper)).toEqual(['Card 1', 'Card 2'])
+        // And they can still be turned.
+        await click('Flip All')
+        await vi.advanceTimersByTimeAsync(2000)
+        expect(captions(wrapper)).toEqual(['The Hierophant', 'The Lovers'])
+      } finally {
+        vi.useRealTimers()
+      }
+    })
   })
 
   describe('the journal and who can open it', () => {
@@ -1141,6 +1355,7 @@ describe('ReadingView', () => {
         'Choose a password of at least 4 characters for this reading.',
       )
       await click('Cancel')
+      await click('Discard Changes')
       expect(editDialog()).toBeUndefined()
     })
   })

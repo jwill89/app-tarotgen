@@ -25,6 +25,9 @@ use Tarot\Utility\AfterResponse;
 #[CoversClass(AfterResponse::class)]
 final class AuthRegistrationTest extends HttpTestCase
 {
+    private const string NAME_TAKEN = 'That display name is already taken.'
+        . ' If you chose it in an earlier sign-up with this email, check your inbox for a link.';
+
     private string $password;
 
     protected function setUp(): void
@@ -57,6 +60,16 @@ final class AuthRegistrationTest extends HttpTestCase
         $this->assertSame(['body.email', 'body.display_name', 'body.password'], array_keys($this->problemErrors($refused)));
     }
 
+    public function testAFieldThatIsNotTextIsAMissingOne(): void
+    {
+        // PHP would turn a list into the text "Array", a name like any other.
+        $refused = $this->post('/auth/register', ['email' => 'reader@example.test', 'display_name' => ['Reader'], 'password' => $this->password]);
+
+        $this->assertProblem(422, $refused);
+        $this->assertSame(['body.display_name'], array_keys($this->problemErrors($refused)));
+        $this->assertSame(0, $this->rowCount('users'));
+    }
+
     public function testADisplayNameIsLettersNumbersSpacesAndDotsDashesUnderscores(): void
     {
         $refused = $this->register('reader@example.test', 'Reader<script>');
@@ -75,17 +88,18 @@ final class AuthRegistrationTest extends HttpTestCase
         $this->assertSame([['email' => 'reader@example.test']], $this->rows('SELECT email FROM users'));
 
         // Names are public, so saying one is taken gives nothing away.
-        $taken = 'That display name is already taken.';
-        $this->assertSame($taken, $this->assertDocumentedProblem('post', '/auth/register', 409, $this->register('someone@example.test', 'READER')));
-        $this->assertSame($taken, $this->assertProblem(409, $this->register('READER@example.test', 'reader')));
+        $this->assertSame(self::NAME_TAKEN, $this->assertDocumentedProblem('post', '/auth/register', 409, $this->register('someone@example.test', 'READER')));
+        // The account's own email gets the same answer: anything else would say whose name it is.
+        $this->assertSame(self::NAME_TAKEN, $this->assertProblem(409, $this->register('READER@example.test', 'reader')));
         $this->assertSame(1, $this->rowCount('users'));
     }
 
     public function testATakenEmailIsAnsweredLikeANewAccountAndItsOwnerIsTold(): void
     {
         $this->setEnv('APP_ENV', 'production');
-        $notices = $this->recordSignUpAttemptNotices();
+        $notices = $this->recordSignUpEmails();
         $this->assertJsonResponse(201, $this->register('reader@example.test', 'Reader'));
+        $this->db->exec('UPDATE users SET is_active = 1');
         $before = $this->rows('SELECT * FROM users');
         $tokens = $this->rowCount('user_tokens');
 
@@ -97,12 +111,77 @@ final class AuthRegistrationTest extends HttpTestCase
         $this->assertSame($before, $this->rows("SELECT * FROM users WHERE email = 'reader@example.test'"));
         $this->assertSame([], $this->rows("SELECT 1 FROM users WHERE display_name = 'Someone Else'"));
         $this->assertSame($tokens + 1, $this->rowCount('user_tokens'), "only the newcomer's activation link");
-        $this->assertSame([['reader@example.test', 'Reader', 'https://tarotgen.io/login', 'https://tarotgen.io/forgot-password']], $notices->getArrayCopy());
+        $this->assertSame(
+            ['activation to reader@example.test', 'activation to newcomer@example.test', 'notice to reader@example.test: https://tarotgen.io/login or https://tarotgen.io/forgot-password'],
+            $notices->getArrayCopy()
+        );
     }
 
-    public function testOutsideProductionATakenEmailHasNoActivationLinkToShow(): void
+    public function testSigningUpAgainBeforeActivatingIsAnsweredLikeANewAccountAndResendsTheLink(): void
+    {
+        $this->setEnv('APP_ENV', 'production');
+        $emails = $this->recordSignUpEmails();
+        $fresh = $this->assertJsonResponse(201, $this->register('reader@example.test', 'Reader'));
+        $before = $this->rows('SELECT * FROM users');
+        $lost = $this->rows('SELECT token_hash FROM user_tokens');
+
+        $again = $this->assertJsonResponse(201, $this->register('reader@example.test', 'Someone Else'));
+
+        $this->assertSame($fresh, $again);
+        $this->assertSame($before, $this->rows('SELECT * FROM users'), 'nothing the second sign-up said is kept');
+        $this->assertSame(['activation to reader@example.test', 'activation to reader@example.test'], $emails->getArrayCopy());
+        // One live link: the new one.
+        $this->assertSame(1, $this->rowCount('user_tokens'));
+        $this->assertNotSame($lost, $this->rows('SELECT token_hash FROM user_tokens'));
+    }
+
+    public function testTheSameDetailsAgainGetTheEmailThoughTheNameIsTaken(): void
+    {
+        $emails = $this->recordSignUpEmails();
+        $this->assertJsonResponse(201, $this->register('reader@example.test', 'Reader'));
+
+        $this->assertSame(self::NAME_TAKEN, $this->assertProblem(409, $this->register('reader@example.test', 'reader')));
+        // Someone else after the same name: the same answer, and no email to anyone.
+        $this->assertSame(self::NAME_TAKEN, $this->assertProblem(409, $this->register('someone@example.test', 'Reader')));
+        $this->assertSame(['activation to reader@example.test', 'activation to reader@example.test'], $emails->getArrayCopy());
+
+        $this->db->exec('UPDATE users SET is_active = 1');
+        $this->assertSame(self::NAME_TAKEN, $this->assertProblem(409, $this->register('reader@example.test', 'Reader')));
+        $this->assertStringStartsWith('notice to reader@example.test', $emails[2] ?? '');
+    }
+
+    public function testADoubleSubmitMakesOneAccount(): void
+    {
+        $service = $this->service(AuthService::class);
+        $this->interleave('users', function () use ($service): void {
+            $this->assertTrue($service->register('reader@example.test', 'Reader', $this->password)['ok']);
+        });
+        $this->assertSame(self::NAME_TAKEN, $this->assertProblem(409, $this->register('reader@example.test', 'Reader')));
+        $this->assertInterleaved();
+
+        $this->interleave('users', function () use ($service): void {
+            $this->assertTrue($service->register('other@example.test', 'Other', $this->password)['ok']);
+        });
+        $this->assertJsonResponse(201, $this->register('other@example.test', 'Another'));
+        $this->assertInterleaved();
+
+        $this->assertSame([['display_name' => 'Reader'], ['display_name' => 'Other']], $this->rows('SELECT display_name FROM users ORDER BY user_id'));
+    }
+
+    public function testASignUpThatFailsPartwayLeavesNoAccount(): void
+    {
+        $this->db->exec("CREATE TRIGGER no_tokens BEFORE INSERT ON user_tokens BEGIN SELECT RAISE(ABORT, 'the disk is full'); END");
+
+        $this->assertProblem(500, $this->register('reader@example.test', 'Reader'));
+
+        // An account without a link would hold the name and the email for nobody.
+        $this->assertSame(0, $this->rowCount('users'));
+    }
+
+    public function testOutsideProductionAnActiveAccountsEmailHasNoActivationLinkToShow(): void
     {
         $this->assertJsonResponse(201, $this->register('reader@example.test', 'Reader'));
+        $this->db->exec('UPDATE users SET is_active = 1');
 
         $taken = $this->assertJsonResponse(201, $this->register('reader@example.test', 'Someone Else'));
 
@@ -239,23 +318,29 @@ final class AuthRegistrationTest extends HttpTestCase
     }
 
     /**
-     * Stand in for SMTP's sign-up attempt notices: each one "sent" lands in the
-     * list returned, as [to, name, sign-in link, reset link].
+     * Stand in for SMTP: each sign-up email "sent" lands in the list returned.
      *
-     * @return ArrayObject<int,array{string,string,string,string}>
+     * @return ArrayObject<int,string>
      */
-    private function recordSignUpAttemptNotices(): ArrayObject
+    private function recordSignUpEmails(): ArrayObject
     {
-        /** @var ArrayObject<int,array{string,string,string,string}> $sent */
+        /** @var ArrayObject<int,string> $sent */
         $sent = new ArrayObject();
         $this->replaceService(Mailer::class, new class ($sent) extends Mailer {
-            /** @param ArrayObject<int,array{string,string,string,string}> $sent */
+            /** @param ArrayObject<int,string> $sent */
             public function __construct(private readonly ArrayObject $sent) {}
+
+            #[\Override]
+            public function sendActivation(string $toEmail, string $toName, string $activationLink): bool
+            {
+                $this->sent->append("activation to {$toEmail}");
+                return true;
+            }
 
             #[\Override]
             public function sendRegistrationAttempt(string $toEmail, string $toName, string $signInLink, string $resetLink): bool
             {
-                $this->sent->append([$toEmail, $toName, $signInLink, $resetLink]);
+                $this->sent->append("notice to {$toEmail}: {$signInLink} or {$resetLink}");
                 return true;
             }
         });

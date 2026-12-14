@@ -76,16 +76,16 @@ Every error, the framework's own included (an unknown route, a method a route do
 
 | Status | When |
 |--------|------|
-| `400` | The server can't read the request: a JSON body that isn't JSON or isn't an object. Also a plugin code exchange (`POST /plugin/token`, `POST /plugin/draw-keys/token`) with a code or verifier that is wrong, expired or spent, which is RFC 6749's `invalid_grant`. |
+| `400` | The server can't read the request: a JSON body that isn't JSON or isn't an object, or a form or query string that isn't UTF-8. Also a plugin code exchange (`POST /plugin/token`, `POST /plugin/draw-keys/token`) with a code or verifier that is wrong, expired or spent, which is RFC 6749's `invalid_grant`. |
 | `401` | Not signed in (or a plugin Bearer credential that no longer resolves); from the `/auth/*` sign-in operations, a sign-in that failed. |
-| `403` | Signed in but not allowed: a signed-in account that isn't an admin on `/admin/*`, a wrong **current** password when changing it or deleting the account, a reading that isn't yours to place or draw into, a wrong reading password, a protected account, a cross-origin state change. |
+| `403` | Signed in but not allowed: a signed-in account that isn't an admin on `/admin/*`, a wrong **current** password when changing it or deleting the account, a reading that isn't yours to place or draw into (a guest's can be placed for 24 hours after it is drawn), a wrong reading password, a protected account, a cross-origin state change. |
 | `404` | An unknown id, or anything the requester may not see (someone else's reading or spread, a submission awaiting approval), so ids can't be probed. |
-| `409` | A conflict with what is stored: a taken name, a passkey already registered, the last way to sign in, a final or custom reading, a day that already has its card, a ceremony with no challenge pending, an account already active. |
+| `409` | A conflict with what is stored: a taken name, a passkey already registered, the last way to sign in, a final or custom reading, a reading that changed since it was read, a deck system that decks use, a day that already has its card, a ceremony with no challenge pending, an account already active. |
 | `422` | A failed validation: a missing field, a value out of range or over its length (refused, never clamped or cut), a reference to nothing (an unknown deck or category), a weak password, a failed captcha. |
 | `429` | A rate limit, with `Retry-After`. |
 | `500` | The server's own failure. |
 
-The Google sign-in start and callback (`GET /auth/google`, `GET /auth/google/callback`) are navigated to, not called, so they always answer `302`: a failure goes back to the page it came from (`/login`, `/register` or `/account/settings`) with the reason in `?oauth_error=`.
+The Google sign-in start and callback (`GET /auth/google`, `GET /auth/google/callback`) are navigated to, not called, so they always answer `302`: a failure goes back to the page it came from (`/login`, `/register` or `/account/settings`) with the reason in `?oauth_error=`. A `redirect` given to the start (a path on this site) is where a sign-in goes on to, and comes back with a failure.
 
 ### Authentication & authorization
 
@@ -108,7 +108,7 @@ The **Dalamud plugin** is the one non-browser client. Viewing readings needs no 
 - **No account enumeration.** Nothing tells an outsider whether an email has an
   account. `POST /auth/register` with a taken email answers exactly like a new
   sign-up (201, same message), creates nothing, and emails that address's owner a
-  notice instead; `POST /auth/forgot-password` answers the same either way; a
+  notice instead (a new activation link if the account was never activated); `POST /auth/forgot-password` answers the same either way; a
   password sign-in with an unknown email takes as long as a wrong password; and
   `POST /auth/passkeys/login/options` with an email lists credentials whether or
   not it has passkeys (stand-ins when it has none). Only a taken **display name**
@@ -120,8 +120,8 @@ The **Dalamud plugin** is the one non-browser client. Viewing readings needs no 
   unlinking Google); the message says what to set up first.
 - **Sessions end with the password.** Changing it ends the account's other
   sessions (the browser that changed it continues under a new session id);
-  resetting it, or deleting the account, ends all of them. Plugin tokens are
-  revoked separately (Connected Apps).
+  resetting it, or deleting the account, ends all of them. Each also revokes
+  every plugin token; one token alone is revoked under Connected Apps.
 
 Logging in is done via the auth endpoints (`POST /api/auth/login`, passkeys, or
 Google) — there is no separate admin login.

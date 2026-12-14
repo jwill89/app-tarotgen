@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import ContactsView from '@/views/admin/ContactsView.vue'
 import { useUser } from '@/composables/useUser'
 import { formatDateTime } from '@/utils/datetime'
-import { cleanup, stubApi, signIn, testUser, lazyLoad, problem } from './helpers/app'
+import { cleanup, holdAnswer, stubApi, signIn, testUser, lazyLoad, problem } from './helpers/app'
 import {
   mountPage,
   resetPageState,
@@ -10,6 +10,7 @@ import {
   hasButton,
   click,
   dialog,
+  alerts,
   toasts,
   row,
   tableRows,
@@ -19,6 +20,7 @@ import {
   typeInto,
   apiCalls,
 } from './helpers/page'
+import { soon } from '../../../shared/test/web/wait.js'
 import type { Contact } from '@/types'
 
 const contact = (contact_id: number, name: string, overrides: Partial<Contact> = {}): Contact => ({
@@ -85,6 +87,54 @@ describe('admin ContactsView', () => {
       '/api/admin/contacts?show_read=1',
       '/api/admin/contacts?show_read=0',
     ])
+  })
+
+  describe('Show Read', () => {
+    it('keeps its label with the list on screen, however quickly it is pressed', async () => {
+      const api = stubApi({
+        'GET /admin/contacts': (_body, url) => ({
+          body: url.searchParams.get('show_read') === '1' ? [...unread, read] : unread,
+        }),
+      })
+      await mountPage(ContactsView, { path: '/admin/contacts' })
+      const release = holdAnswer(api, 'GET /admin/contacts')
+      api.mockClear()
+
+      button('Show Read').click()
+      await click(button('Show Read'))
+
+      // Nothing has come back, so the label still says what is listed.
+      expect(hasButton('Show Read')).toBe(true)
+      expect(column(2)).toEqual(['Cal', 'Ann'])
+
+      release()
+      await soon(() => expect(hasButton('Showing Read')).toBe(true))
+      expect(column(2)).toEqual(['Cal', 'Bo', 'Ann'])
+      expect(apiCalls(api)).toHaveLength(1)
+    })
+
+    it('stays as it was when the other list could not be loaded', async () => {
+      let up = true
+      stubApi({
+        'GET /admin/contacts': (_body, url) =>
+          up
+            ? { body: url.searchParams.get('show_read') === '1' ? [...unread, read] : unread }
+            : { status: 503, body: problem('The database is busy.') },
+      })
+      await mountPage(ContactsView, { path: '/admin/contacts' })
+
+      up = false
+      await click(button('Show Read'))
+      expect(alerts()[0]).toContain("Couldn't load the contact submissions. The database is busy.")
+      expect(hasButton('Show Read')).toBe(true)
+      expect(column(2)).toEqual(['Cal', 'Ann'])
+
+      // Trying again asks for what the button asked for.
+      up = true
+      await click(button('Try again'))
+      expect(hasButton('Showing Read')).toBe(true)
+      expect(column(2)).toEqual(['Cal', 'Bo', 'Ann'])
+    })
   })
 
   it('says there are no messages at all when none are left, read ones included', async () => {

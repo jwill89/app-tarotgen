@@ -7,6 +7,7 @@ namespace Tarot\Tests\Http;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Routes\Internal\AccountController;
+use Tarot\Data\SpreadData;
 use Tarot\Data\UserSpreadData;
 use Tarot\Repository\FavoriteSpreadRepository;
 use Tarot\Repository\UserSpreadRepository;
@@ -208,6 +209,8 @@ final class AccountSpreadsTest extends HttpTestCase
         $this->signInAs($this->userId);
         $this->assertJsonResponse(201, $this->post('/account/favorites', ['spread_type' => 'personal', 'spread_id' => $id]));
         // The public spread with the same id is a different spread.
+        $public = $this->service(SpreadData::class)->store(['name' => 'Three Card', 'positions' => [['order' => 1]]]);
+        $this->assertSame($id, $public->spread_id);
         $this->assertJsonResponse(201, $this->post('/account/favorites', ['spread_type' => 'public', 'spread_id' => $id]));
 
         $response = $this->request('DELETE', "/account/spreads/{$id}");
@@ -215,6 +218,19 @@ final class AccountSpreadsTest extends HttpTestCase
         $this->assertSame(204, $response->getStatusCode());
         $this->assertSame(0, $this->rowCount('user_spreads'));
         $this->assertSame([['spread_type' => 'public']], $this->rows('SELECT spread_type FROM user_favorite_spreads'));
+    }
+
+    public function testADeleteThatFailsPartwayLeavesTheSpreadAndItsFavorite(): void
+    {
+        $id = $this->storeSpread($this->userId, 'Kept');
+        $this->signInAs($this->userId);
+        $this->assertJsonResponse(201, $this->post('/account/favorites', ['spread_type' => 'personal', 'spread_id' => $id]));
+        $this->db->exec("CREATE TRIGGER no_delete BEFORE DELETE ON user_favorite_spreads BEGIN SELECT RAISE(ABORT, 'disk error'); END");
+
+        $this->assertProblem(500, $this->request('DELETE', "/account/spreads/{$id}"));
+
+        $this->assertSame(1, $this->rowCount('user_spreads'));
+        $this->assertSame(1, $this->rowCount('user_favorite_spreads'));
     }
 
     public function testSubmittingASpreadQueuesACopyForReview(): void

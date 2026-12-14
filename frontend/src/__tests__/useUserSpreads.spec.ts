@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { useUserSpreads } from '@/composables/useUserSpreads'
 import type { UserSpread } from '@/types'
-import { stubApi, problem } from './helpers/app'
+import { stubApi, problem, signIn, testUser } from './helpers/app'
 
 function fakeResponse(body: unknown, { ok = true, status = 200 } = {}): Response {
   return { ok, status, json: async () => body } as unknown as Response
@@ -76,13 +76,39 @@ describe('useUserSpreads loading and sharing', () => {
     expect(userSpreads.value.map((s) => s.name)).toEqual(['Four', 'Five'])
   })
 
-  it('keeps the list it has when a reload fails', async () => {
+  it('keeps the list it has when a reload fails, and says that it did', async () => {
     stubApi({ 'GET /account/spreads': { status: 500 } })
-    const { fetchUserSpreads, userSpreads } = useUserSpreads()
+    const { fetchUserSpreads, userSpreads, userSpreadsFailed } = useUserSpreads()
 
-    await fetchUserSpreads()
+    expect(await fetchUserSpreads()).toBe(false)
 
     expect(userSpreads.value.map((s) => s.name)).toEqual(['One'])
+    expect(userSpreadsFailed.value).toBe(true)
+
+    stubApi({ 'GET /account/spreads': { body: [] } })
+    expect(await fetchUserSpreads()).toBe(true)
+    expect(userSpreadsFailed.value).toBe(false)
+  })
+
+  it("never shows one reader's spreads to the next at the same browser", async () => {
+    signIn(testUser({ user_id: 7 }))
+    let answer: (r: Response) => void = () => {}
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))),
+    )
+    const { fetchUserSpreads, userSpreads } = useUserSpreads()
+    userSpreads.value = [spread(1, 'One')]
+    const loading = fetchUserSpreads()
+
+    signIn(null)
+    expect(userSpreads.value).toEqual([])
+    signIn(testUser({ user_id: 8 }))
+    answer(new Response(JSON.stringify([spread(1, 'One')])))
+
+    expect(await loading).toBe(false)
+    expect(userSpreads.value).toEqual([])
+    signIn(null)
   })
 
   it('takes a deleted spread off the list', async () => {
@@ -116,7 +142,7 @@ describe('useUserSpreads loading and sharing', () => {
   })
 
   it('submits a spread for review and reports whether it went', async () => {
-    stubApi({ 'POST /account/spreads/1/submit': { status: 201 } })
+    stubApi({ 'POST /account/spreads/1/submit': { status: 201, body: { success: true } } })
     expect(await useUserSpreads().submitAsPublic(1)).toBe(true)
 
     stubApi({

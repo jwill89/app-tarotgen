@@ -9,6 +9,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAdminApi } from '@/composables/useApi'
 import { useAdminDeckSystems } from '@/composables/useAdminDeckSystems'
+import { useBusyRows } from '@/composables/useBusyRows'
 import { endpoints } from '@/api/endpoints'
 import { useConfirm } from '@/composables/useConfirm'
 import AdminListPage from '@/components/admin/AdminListPage.vue'
@@ -21,15 +22,15 @@ const BACK = { to: { name: 'admin-deck-systems' }, label: 'Back to Deck Systems'
 const api = useAdminApi()
 const router = useRouter()
 const { confirm } = useConfirm()
-const { pending, loadPending } = useAdminDeckSystems()
+const { pending } = useAdminDeckSystems()
+const { isBusy, run } = useBusyRows<number>()
 
 const previewing = ref<DeckSystem | null>(null)
 /** The previewed system's cards, once they have arrived. */
 const previewCards = ref<DeckSystemCard[] | null>(null)
-const busyId = ref<number | null>(null)
 
 const waiting = computed(() =>
-  pending.value.length === 1 ? '1 submission' : `${pending.value.length} submissions`,
+  pending.rows.length === 1 ? '1 submission' : `${pending.rows.length} submissions`,
 )
 
 /** The preview's line under its title: short name, size, and who sent it when known. */
@@ -62,29 +63,29 @@ function isPreviewing(system: DeckSystem): boolean {
   return previewing.value?.deck_system_id === system.deck_system_id
 }
 
-function closePreview(system: DeckSystem): void {
+/** Close the preview of a submission that has been dealt with, and reload the queue. */
+async function removeFromQueue(system: DeckSystem): Promise<void> {
   if (isPreviewing(system)) {
     previewing.value = null
   }
+  await pending.load()
 }
 
 function edit(system: DeckSystem): void {
   void router.push({ name: 'admin-deck-system-edit', params: { id: system.deck_system_id } })
 }
 
-async function approve(system: DeckSystem): Promise<void> {
-  busyId.value = system.deck_system_id
-  const result = await api.post<DeckSystem>(
-    endpoints.admin.deckSystems.approve(system.deck_system_id),
-    {},
-    'Deck system approved.',
-  )
-  busyId.value = null
-  if (!result) {
-    return
-  }
-  closePreview(system)
-  await loadPending()
+function approve(system: DeckSystem): Promise<void> {
+  return run(system.deck_system_id, async () => {
+    const approved = await api.post<DeckSystem>(
+      endpoints.admin.deckSystems.approve(system.deck_system_id),
+      {},
+      'Deck system approved.',
+    )
+    if (approved) {
+      await removeFromQueue(system)
+    }
+  })
 }
 
 async function reject(system: DeckSystem): Promise<void> {
@@ -97,21 +98,19 @@ async function reject(system: DeckSystem): Promise<void> {
   if (!ok) {
     return
   }
-  busyId.value = system.deck_system_id
-  const result = await api.del(
-    endpoints.admin.deckSystems.byId(system.deck_system_id),
-    'Submission rejected.',
-  )
-  busyId.value = null
-  if (!result) {
-    return
-  }
-  closePreview(system)
-  await loadPending()
+  await run(system.deck_system_id, async () => {
+    const rejected = await api.del(
+      endpoints.admin.deckSystems.byId(system.deck_system_id),
+      'Submission rejected.',
+    )
+    if (rejected) {
+      await removeFromQueue(system)
+    }
+  })
 }
 
 onMounted(() => {
-  void loadPending()
+  void pending.load()
 })
 </script>
 
@@ -120,8 +119,9 @@ onMounted(() => {
     title="Deck System Submissions"
     subtitle="Review the deck systems visitors submit. Approving one adds it to the catalog."
     :back="BACK"
+    :list="pending"
   >
-    <p v-if="pending.length === 0" class="has-text-grey">No pending submissions right now.</p>
+    <p v-if="pending.rows.length === 0" class="has-text-grey">No pending submissions right now.</p>
     <template v-else>
       <p class="has-text-grey mb-3">{{ waiting }} waiting for review.</p>
       <div class="settings-panel">
@@ -138,7 +138,7 @@ onMounted(() => {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="sys in pending" :key="sys.deck_system_id">
+              <tr v-for="sys in pending.rows" :key="sys.deck_system_id">
                 <td>{{ sys.deck_system_id }}</td>
                 <td>{{ sys.name }}</td>
                 <td>{{ sys.short_name }}</td>
@@ -155,7 +155,7 @@ onMounted(() => {
                       :icon="byPrefixAndName.fas['check']"
                       label="Approve"
                       intent="success"
-                      :loading="busyId === sys.deck_system_id"
+                      :loading="isBusy(sys.deck_system_id)"
                       @click="approve(sys)"
                     />
                     <IconButton
@@ -167,6 +167,7 @@ onMounted(() => {
                       :icon="byPrefixAndName.fas['xmark']"
                       label="Reject"
                       intent="danger"
+                      :disabled="isBusy(sys.deck_system_id)"
                       @click="reject(sys)"
                     />
                   </div>
@@ -204,7 +205,8 @@ onMounted(() => {
       <button
         type="button"
         class="button is-success"
-        :class="{ 'is-loading': busyId === previewing.deck_system_id }"
+        :class="{ 'is-loading': isBusy(previewing.deck_system_id) }"
+        :disabled="isBusy(previewing.deck_system_id)"
         @click="approve(previewing)"
       >
         <span class="icon"><FontAwesomeIcon :icon="byPrefixAndName.fas['check']" /></span>
@@ -214,7 +216,12 @@ onMounted(() => {
         <span class="icon"><FontAwesomeIcon :icon="byPrefixAndName.fas['pen-to-square']" /></span>
         <span>Edit</span>
       </button>
-      <button type="button" class="button is-danger" @click="reject(previewing)">
+      <button
+        type="button"
+        class="button is-danger"
+        :disabled="isBusy(previewing.deck_system_id)"
+        @click="reject(previewing)"
+      >
         <span class="icon"><FontAwesomeIcon :icon="byPrefixAndName.fas['xmark']" /></span>
         <span>Reject</span>
       </button>

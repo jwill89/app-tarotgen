@@ -56,11 +56,41 @@ const CARD_PLACEHOLDER = '#24242f' // empty card slot — matches --myst-surface
 const TEXT = '#ecebf2'
 const MUTED = 'rgba(236, 235, 242, 0.6)'
 
+/** A card image that hasn't come by now counts as missing, so the export always ends. */
+const IMAGE_TIMEOUT = 20_000
+
+/** Some browsers never answer for a canvas they are too short of memory to encode. */
+const ENCODE_TIMEOUT = 30_000
+
+/** The canvas as a PNG, or null when the browser can't make one. */
+function toPng(canvas: HTMLCanvasElement): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      resolve(null)
+    }, ENCODE_TIMEOUT)
+    canvas.toBlob((blob) => {
+      clearTimeout(timer)
+      resolve(blob)
+    }, 'image/png')
+  })
+}
+
 function loadImage(url: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
+    const settle = (result: HTMLImageElement | null) => {
+      clearTimeout(timer)
+      resolve(result)
+    }
+    const timer = setTimeout(() => {
+      settle(null)
+    }, IMAGE_TIMEOUT)
     const img = new Image()
-    img.onload = () => resolve(img)
-    img.onerror = () => resolve(null)
+    img.onload = () => {
+      settle(img)
+    }
+    img.onerror = () => {
+      settle(null)
+    }
     img.src = url
   })
 }
@@ -382,7 +412,7 @@ function renderGrid(
 }
 
 export function useReadingExport() {
-  const { success, error } = useToasts()
+  const { success, warning, error } = useToasts()
   const exporting = ref(false)
 
   async function exportReading(opts: ExportOptions): Promise<void> {
@@ -393,10 +423,15 @@ export function useReadingExport() {
     try {
       const scale = opts.scale && opts.scale > 0 ? opts.scale : 1
       const images = await Promise.all(opts.cards.map(loadCardImage))
+      const missing = images.filter((img) => img === null).length
+      if (missing > 0 && missing === images.length) {
+        error("Couldn't load the card images. Check your connection and try again.")
+        return
+      }
       const hasSpread = !!(opts.positions && opts.positions.length > 0)
       const canvas = hasSpread ? renderSpread(opts, images, scale) : renderGrid(opts, images, scale)
 
-      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+      const blob = await toPng(canvas)
       if (!blob) {
         error('Could not generate the image.')
         return
@@ -410,7 +445,13 @@ export function useReadingExport() {
       a.click()
       a.remove()
       URL.revokeObjectURL(url)
-      success('Reading image saved.')
+      if (missing > 0) {
+        warning(
+          `Reading image saved, but ${String(missing)} of its card images couldn't be loaded. Save it again for a complete one.`,
+        )
+      } else {
+        success('Reading image saved.')
+      }
     } catch (e) {
       error('Could not generate the image.', { detail: e })
     } finally {

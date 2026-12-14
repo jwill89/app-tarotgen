@@ -3,12 +3,10 @@ import { byPrefixAndName } from '@/fontawesome'
 import ToggleSwitch from '@/components/ToggleSwitch.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { ref, computed, onMounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
 import { useUser } from '@/composables/useUser'
-import { endpoints } from '@/api/endpoints'
+import { useSignInReturn } from '@/composables/useSignInReturn'
 
-const route = useRoute()
-const router = useRouter()
+const { returnQuery, continueWithGoogle, takeGoogleAnswer } = useSignInReturn()
 const { register } = useUser()
 
 const email = ref('')
@@ -26,10 +24,9 @@ const activationLink = ref('')
 const passwordsMatch = computed(() => confirm.value === '' || password.value === confirm.value)
 
 onMounted(() => {
-  const oauthError = route.query.oauth_error
-  if (typeof oauthError === 'string' && oauthError) {
-    errors.value = [oauthError]
-    void router.replace({ ...route, query: {} })
+  const google = takeGoogleAnswer()
+  if (google.error !== '') {
+    errors.value = [google.error]
   }
 })
 
@@ -54,10 +51,6 @@ async function submit() {
   } finally {
     loading.value = false
   }
-}
-
-function registerWithGoogle() {
-  window.location.href = '/api' + endpoints.authGoogle.start + '?intent=register'
 }
 </script>
 
@@ -182,7 +175,11 @@ function registerWithGoogle() {
               </div>
 
               <div class="field">
-                <button class="button is-fullwidth" type="button" @click="registerWithGoogle">
+                <button
+                  class="button is-fullwidth"
+                  type="button"
+                  @click="continueWithGoogle('register')"
+                >
                   <span class="icon"
                     ><FontAwesomeIcon :icon="byPrefixAndName.fab['google']"
                   /></span>
@@ -192,7 +189,7 @@ function registerWithGoogle() {
 
               <p class="has-text-centered is-size-7">
                 Already have an account?
-                <router-link :to="{ name: 'login' }">Log in</router-link>.
+                <router-link :to="{ name: 'login', query: returnQuery }">Log in</router-link>.
               </p>
             </form>
           </div>
@@ -213,7 +210,7 @@ function registerWithGoogle() {
             </div>
 
             <div class="buttons is-centered mt-4">
-              <router-link class="button is-primary" :to="{ name: 'login' }">
+              <router-link class="button is-primary" :to="{ name: 'login', query: returnQuery }">
                 <span class="icon"
                   ><FontAwesomeIcon :icon="byPrefixAndName.fas['right-to-bracket']"
                 /></span>

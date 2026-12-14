@@ -9,6 +9,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Tarot\Data\PluginAuthCodeData;
 use Tarot\Data\PluginTokenData;
+use Tarot\Database\Transaction;
 use Tarot\Repository\PluginAuthCodeRepository;
 use Tarot\Repository\PluginTokenRepository;
 use Tarot\Service\PluginTokenService;
@@ -61,6 +62,7 @@ final class PluginTokenServiceTest extends TestCase
         $this->service = new PluginTokenService(
             new PluginTokenRepository(new PluginTokenData($this->pdo)),
             new PluginAuthCodeRepository(new PluginAuthCodeData($this->pdo)),
+            new Transaction($this->pdo),
         );
     }
 

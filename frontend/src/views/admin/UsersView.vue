@@ -2,8 +2,10 @@
 import AdminListPage from '@/components/admin/AdminListPage.vue'
 import AdminSearchField from '@/components/admin/AdminSearchField.vue'
 import { byPrefixAndName } from '@/fontawesome'
-import { ref, onMounted } from 'vue'
+import { onMounted } from 'vue'
 import { useAdminApi } from '@/composables/useApi'
+import { useAdminList } from '@/composables/useAdminList'
+import { useBusyRows } from '@/composables/useBusyRows'
 import { endpoints } from '@/api/endpoints'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToasts } from '@/composables/useToasts'
@@ -20,8 +22,8 @@ const { confirm } = useConfirm()
 const toasts = useToasts()
 const { currentUser } = useUser()
 
-const users = ref<AdminUser[]>([])
-const busyId = ref<number | null>(null)
+const users = useAdminList<AdminUser>('the accounts', () => endpoints.admin.users.list)
+const { isBusy, run } = useBusyRows<number>()
 
 const {
   search,
@@ -29,7 +31,7 @@ const {
   sortDir,
   rows: visibleUsers,
   toggleSort,
-} = useDataTable(users, {
+} = useDataTable(() => users.rows, {
   searchText: (u) => `${u.email} ${u.display_name} ${u.user_id}`,
   sortAccessors: {
     user_id: (u) => u.user_id,
@@ -43,13 +45,6 @@ const {
   initialDir: 'desc',
 })
 
-async function fetchUsers() {
-  const data = await api.get<AdminUser[]>(endpoints.admin.users.list)
-  if (data) {
-    users.value = data
-  }
-}
-
 /**
  * Your own account (Account Settings is where you leave) and a protected one
  * can't be demoted or deleted: the server refuses, so neither is offered. A
@@ -59,41 +54,41 @@ function isLocked(user: AdminUser): boolean {
   return user.is_protected || user.user_id === currentUser.value?.user_id
 }
 
-async function activate(user: AdminUser) {
-  busyId.value = user.user_id
-  const result = await api.post(
-    endpoints.admin.users.activate(user.user_id),
-    {},
-    `${user.display_name} activated.`,
-  )
-  busyId.value = null
-  if (result) {
-    await fetchUsers()
-  }
+function activate(user: AdminUser): Promise<void> {
+  return run(user.user_id, async () => {
+    const activated = await api.post(
+      endpoints.admin.users.activate(user.user_id),
+      {},
+      `${user.display_name} activated.`,
+    )
+    if (activated) {
+      await users.load()
+    }
+  })
 }
 
-async function resend(user: AdminUser) {
-  busyId.value = user.user_id
-  const result = await api.post<{ success: boolean; emailed: boolean; activation_link?: string }>(
-    endpoints.admin.users.resendActivation(user.user_id),
-    {},
-  )
-  busyId.value = null
-
-  if (!result) {
-    return
-  }
-
-  if (result.emailed) {
-    toasts.success(`Activation email sent to ${user.email}.`)
-  } else if (result.activation_link) {
-    // Dev/no-SMTP: surface the link so it can be used directly.
-    toasts.warning(`Email not configured. Activation link: ${result.activation_link}`, {
-      duration: 0,
-    })
-  } else {
-    toasts.success('Activation link regenerated.')
-  }
+function resend(user: AdminUser): Promise<void> {
+  return run(user.user_id, async () => {
+    const result = await api.post<{ success: boolean; emailed: boolean; activation_link?: string }>(
+      endpoints.admin.users.resendActivation(user.user_id),
+      {},
+    )
+    if (!result) {
+      return
+    }
+    if (result.emailed) {
+      toasts.success(`Activation email sent to ${user.email}.`)
+    } else if (result.activation_link) {
+      // No mail server (development): the link itself, to use directly.
+      toasts.warning(`Email not configured. Activation link: ${result.activation_link}`, {
+        duration: 0,
+      })
+    } else {
+      toasts.error(
+        `The activation email couldn't be sent to ${user.email}. Try again once email is working.`,
+      )
+    }
+  })
 }
 
 async function toggleAdmin(user: AdminUser) {
@@ -110,18 +105,18 @@ async function toggleAdmin(user: AdminUser) {
     return
   }
 
-  busyId.value = user.user_id
-  const result = await api.patch<AdminUser>(
-    endpoints.admin.users.byId(user.user_id),
-    { is_admin: makingAdmin },
-    makingAdmin
-      ? `${user.display_name} is now an admin.`
-      : `Admin removed from ${user.display_name}.`,
-  )
-  busyId.value = null
-  if (result) {
-    await fetchUsers()
-  }
+  await run(user.user_id, async () => {
+    const changed = await api.patch<AdminUser>(
+      endpoints.admin.users.byId(user.user_id),
+      { is_admin: makingAdmin },
+      makingAdmin
+        ? `${user.display_name} is now an admin.`
+        : `Admin removed from ${user.display_name}.`,
+    )
+    if (changed) {
+      await users.load()
+    }
+  })
 }
 
 async function remove(user: AdminUser) {
@@ -134,19 +129,23 @@ async function remove(user: AdminUser) {
   if (!ok) {
     return
   }
-  const result = await api.del(endpoints.admin.users.byId(user.user_id), 'Account deleted.')
-  if (result) {
-    await fetchUsers()
-  }
+  await run(user.user_id, async () => {
+    if (await api.del(endpoints.admin.users.byId(user.user_id), 'Account deleted.')) {
+      await users.load()
+    }
+  })
 }
 
-onMounted(fetchUsers)
+onMounted(() => {
+  void users.load()
+})
 </script>
 
 <template>
   <AdminListPage
     title="Manage Users"
     subtitle="Activate, resend activation emails, or remove accounts."
+    :list="users"
   >
     <AdminSearchField v-model="search" placeholder="Search by email, name, or ID..." />
 
@@ -240,7 +239,7 @@ onMounted(fetchUsers)
                     :icon="byPrefixAndName.fas['circle-check']"
                     label="Activate"
                     intent="success"
-                    :loading="busyId === user.user_id"
+                    :loading="isBusy(user.user_id)"
                     @click="activate(user)"
                   />
                   <IconButton
@@ -248,7 +247,7 @@ onMounted(fetchUsers)
                     :icon="byPrefixAndName.fas['paper-plane']"
                     label="Resend Email"
                     intent="gold"
-                    :loading="busyId === user.user_id"
+                    :loading="isBusy(user.user_id)"
                     @click="resend(user)"
                   />
                   <IconButton
@@ -256,7 +255,7 @@ onMounted(fetchUsers)
                     :icon="byPrefixAndName.fas['user-shield']"
                     :label="user.is_admin ? 'Revoke Admin' : 'Make Admin'"
                     :intent="user.is_admin ? 'warning' : 'default'"
-                    :disabled="busyId === user.user_id"
+                    :disabled="isBusy(user.user_id)"
                     @click="toggleAdmin(user)"
                   />
                   <IconButton
@@ -264,6 +263,7 @@ onMounted(fetchUsers)
                     :icon="byPrefixAndName.fas['trash']"
                     label="Delete"
                     intent="danger"
+                    :disabled="isBusy(user.user_id)"
                     @click="remove(user)"
                   />
                 </div>
@@ -273,6 +273,6 @@ onMounted(fetchUsers)
         </table>
       </div>
     </div>
-    <p v-if="users.length === 0" class="has-text-grey">No accounts yet.</p>
+    <p v-if="users.rows.length === 0" class="has-text-grey">No accounts yet.</p>
   </AdminListPage>
 </template>

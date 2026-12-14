@@ -219,15 +219,4 @@ final class CardImageServiceTest extends TestCase
         $this->assertSame('Card_0078.png', CardImageService::scanFileName(78));
         $this->assertSame('Card_12345.png', CardImageService::scanFileName(12345));
     }
-
-    public function testGenerateAllAggregatesAcrossDecks(): void
-    {
-        $this->makeCard(1, 1);
-        $this->makeCard(1, 2);
-        $this->makeCard(2, 1);
-
-        $result = $this->service->generateAll([1, 2]);
-
-        $this->assertSame(['decks' => 2, 'generated' => 3, 'skipped' => 0, 'failed' => 0], $result);
-    }
 }

@@ -42,7 +42,7 @@ class UserController extends AbstractController
     #[OAS\Operation\Post(
         path: '/auth/register',
         summary: 'Create an account (inactive until email activation). Rate-limited: 5/IP/hour.',
-        description: 'An email that already has an account gets the same 201 and message as a new one (no account enumeration): nothing is created, and that address is emailed a notice that someone tried to sign up with it. A display name that is taken is still refused (names are public).',
+        description: 'An email that already has an account gets the same 201 and message as a new one (no account enumeration): nothing is created or changed, and that address is emailed a new activation link if the account was never activated, or else a notice that someone tried to sign up with it. A display name that is taken is still refused (names are public), the account\'s own included, with the email sent all the same.',
         tags: ['Authentication'],
         requestBody: new OAS\RequestBody(
             required: true,
@@ -64,7 +64,7 @@ class UserController extends AbstractController
                     properties: [
                         new OAS\Property(property: 'success', schema: new OAS\Schema(type: 'boolean')),
                         new OAS\Property(property: 'message', schema: new OAS\Schema(description: 'What to do next, to show the user.', type: 'string')),
-                        new OAS\Property(property: 'activation_link', schema: new OAS\Schema(description: 'The link that activates the new account. Sent only outside production, only for an account just created, and only when the activation email could not be sent.', type: 'string')),
+                        new OAS\Property(property: 'activation_link', schema: new OAS\Schema(description: 'The link that activates the account. Sent only outside production, only for an account not active yet, and only when the activation email could not be sent.', type: 'string')),
                     ]
                 )
             ),
@@ -83,9 +83,9 @@ class UserController extends AbstractController
         }
 
         $params      = $this->parsedBody($request);
-        $email       = (string) ($params['email'] ?? '');
-        $displayName = (string) ($params['display_name'] ?? '');
-        $password    = (string) ($params['password'] ?? '');
+        $email       = Input::string($params['email'] ?? null);
+        $displayName = Input::string($params['display_name'] ?? null);
+        $password    = Input::string($params['password'] ?? null);
 
         $result = $this->auth->register($email, $displayName, $password);
 
@@ -96,9 +96,8 @@ class UserController extends AbstractController
             $detail = $errors === [] ? 'Registration failed.' : implode(' ', $errors);
 
             return match ($result['reason'] ?? null) {
-                'taken'  => Problem::respond($response, 409, $detail),
-                'failed' => Problem::respond($response, 500, $detail),
-                default  => Problem::respond($response, 422, $detail, self::bodyLocations($errors)),
+                'taken' => Problem::respond($response, 409, $detail),
+                default => Problem::respond($response, 422, $detail, self::bodyLocations($errors)),
             };
         }
 
@@ -110,8 +109,8 @@ class UserController extends AbstractController
         ];
 
         // In non-production, when no SMTP is configured the email can't be sent,
-        // so surface a new account's activation link directly to keep dev/testing
-        // usable. (An email that already had an account has no link to show.)
+        // so surface the activation link directly to keep dev/testing usable. (An
+        // email whose account is active has no link to show.)
         if (!Env::isProduction() && isset($result['activation_link']) && !($result['emailed'] ?? false)) {
             $payload['activation_link'] = $result['activation_link'];
             $payload['message'] .= ' (Email is not configured in this environment — use the activation link below.)';
@@ -131,7 +130,7 @@ class UserController extends AbstractController
         responses: [
             new OAS\Response(
                 response: 200,
-                description: 'Account activated',
+                description: 'Account activated, by this request or (the link opened twice) an earlier one; the message says which',
                 content: new OAS\MediaType\Json(
                     required: ['success', 'message'],
                     properties: [
@@ -140,22 +139,25 @@ class UserController extends AbstractController
                     ]
                 )
             ),
-            new OAS\Response(response: 422, description: 'Invalid/expired token'),
+            new OAS\Response(response: 422, description: 'Invalid/expired token, or a used one whose account is not active'),
         ]
     )]
     public function activate(Request $request, Response $response): Response|ResponseInterface
     {
         $params = $this->parsedBody($request);
-        $token  = (string) ($params['token'] ?? '');
+        $token  = Input::string($params['token'] ?? null);
 
-        if ($this->auth->activate($token)) {
-            return $response->withJson([
+        return match ($this->auth->activate($token)) {
+            'activated' => $response->withJson([
                 'success' => true,
                 'message' => 'Your account is now active. You can log in.',
-            ]);
-        }
-
-        return Problem::invalid($response, 'body.token', 'This activation link is invalid or has expired.');
+            ]),
+            'already_active' => $response->withJson([
+                'success' => true,
+                'message' => 'Your account is already active. You can log in.',
+            ]),
+            'invalid' => Problem::invalid($response, 'body.token', 'This activation link is invalid or has expired.'),
+        };
     }
 
     #[OAS\Operation\Post(
@@ -192,7 +194,7 @@ class UserController extends AbstractController
         }
 
         $params = $this->parsedBody($request);
-        $email  = (string) ($params['email'] ?? '');
+        $email  = Input::string($params['email'] ?? null);
 
         $result = $this->auth->requestPasswordReset($email);
         $limiter->hit($ip);
@@ -219,7 +221,7 @@ class UserController extends AbstractController
     #[OAS\Operation\Post(
         path: '/auth/reset-password',
         summary: 'Complete a password reset',
-        description: "Sets the new password, marks the account active, and ends every session of the account, so whoever knew the old password is signed out everywhere. Linked plugins keep their tokens (they're revoked under Connected Apps).",
+        description: "Sets the new password, turns password login back on if it was off, marks the account active, and ends every session of the account, so whoever knew the old password is signed out everywhere. Every linked plugin's token is revoked too: link the plugin again afterwards.",
         tags: ['Authentication'],
         requestBody: new OAS\RequestBody(
             required: true,
@@ -249,8 +251,8 @@ class UserController extends AbstractController
     public function resetPassword(Request $request, Response $response): Response|ResponseInterface
     {
         $params   = $this->parsedBody($request);
-        $token    = (string) ($params['token'] ?? '');
-        $password = (string) ($params['password'] ?? '');
+        $token    = Input::string($params['token'] ?? null);
+        $password = Input::string($params['password'] ?? null);
 
         $result = $this->auth->resetPassword($token, $password);
 
@@ -309,14 +311,14 @@ class UserController extends AbstractController
         }
 
         $params     = $this->parsedBody($request);
-        $email      = (string) ($params['email'] ?? '');
-        $password   = (string) ($params['password'] ?? '');
+        $email      = Input::string($params['email'] ?? null);
+        $password   = Input::string($params['password'] ?? null);
         $rememberMe = Input::bool($params['remember_me'] ?? null);
 
         // Bot/abuse guard: when Turnstile is configured, a valid challenge token
         // is required before we even check credentials.
         if ($this->turnstile->isConfigured()) {
-            $token = (string) ($params['turnstile_token'] ?? '');
+            $token = Input::string($params['turnstile_token'] ?? null);
             if (!$this->turnstile->verify($token, $ip)) {
                 $limiter->hit($ip);
                 return Problem::invalid($response, 'body.turnstile_token', 'Captcha verification failed. Please try again.');
@@ -327,7 +329,7 @@ class UserController extends AbstractController
 
         if ($result['status'] === 'inactive') {
             $limiter->hit($ip);
-            return Problem::respond($response, 403, 'Your account is not activated yet. Please use the activation link sent to your email.');
+            return Problem::respond($response, 403, 'Your account is not activated yet. Use the activation link we emailed you, or Forgot Password: setting a new password activates it too.');
         }
 
         if ($result['status'] === 'password_disabled') {

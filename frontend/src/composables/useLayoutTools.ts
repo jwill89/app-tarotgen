@@ -42,11 +42,6 @@ export function useLayoutTools(
     selected.value = next
   }
 
-  /** Drop any selected indices that are out of range (e.g. after a resize). */
-  function pruneSelection(length: number): void {
-    selected.value = new Set([...selected.value].filter((i) => i < length))
-  }
-
   // ── Geometry helpers ────────────────────────────────────────
   const clampPct = (v: number): number => Math.max(0, Math.min(100, v))
   const round2 = (v: number): number => Math.round(v * 100) / 100
@@ -186,7 +181,6 @@ export function useLayoutTools(
     setSelection,
     toggleSelection,
     clearSelection,
-    pruneSelection,
     snapVal,
     centerAll,
     align,

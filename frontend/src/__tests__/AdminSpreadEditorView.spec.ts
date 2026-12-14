@@ -10,6 +10,9 @@ import {
   button,
   hasButton,
   click,
+  alerts,
+  answerConfirm,
+  confirmDialog,
   toasts,
   row,
   column,
@@ -21,6 +24,7 @@ import {
   apiCalls,
   choose,
 } from './helpers/page'
+import { soon } from '../../../shared/test/web/wait.js'
 import { categories, position, spread, spreads, threeCard } from './helpers/spreads'
 
 const editing = {
@@ -192,9 +196,48 @@ describe('admin SpreadEditorView', () => {
 
       await click(button('Save Spread'))
 
-      expect(toasts()).toEqual(['Spread not found'])
+      expect(alerts()).toEqual(['Spread not found'])
+      expect(toasts()).toEqual([])
       expect(router.currentRoute.value.name).toBe('admin-spread-edit')
-      expect(document.body.textContent).toContain('Failed to save the spread. Please try again.')
+    })
+
+    it('keeps the layout when the session has ended, and says how to save it', async () => {
+      stubApi({
+        ...editing,
+        'PUT /admin/spreads/1': { status: 401, body: problem('Not authenticated') },
+      })
+      const router = await browse('/admin/spreads/1/edit')
+      await typeInto(labeled('Spread Name'), 'Past, Present, Future')
+
+      await click(button('Save Spread'))
+
+      expect(alerts()).toEqual([
+        'Your session has ended. Sign in again in another tab, then try again.',
+      ])
+      expect(router.currentRoute.value.name).toBe('admin-spread-edit')
+      expect(valueOf(labeled('Spread Name'))).toBe('Past, Present, Future')
+      expect(useUser().currentUser.value).not.toBeNull()
+    })
+
+    it('asks before an edited layout is lost, and only once', async () => {
+      stubApi({ ...listing, ...editing })
+      const router = await browse('/admin/spreads')
+      await click(button('Edit', row('Three Card')))
+      await arrive(router, 'admin-spread-edit')
+      await typeInto(labeled('Spread Name'), 'Past, Present, Future')
+
+      await click(link('Back to Spreads'))
+      await soon(() =>
+        expect(confirmDialog()?.textContent).toContain('Your changes to this spread'),
+      )
+      await answerConfirm('cancel')
+      await soon(() => expect(window.location.pathname).toBe('/admin/spreads/1/edit'))
+      expect(valueOf(labeled('Spread Name'))).toBe('Past, Present, Future')
+
+      await click(button('Cancel'))
+      await answerConfirm('confirm')
+      await arrive(router, 'admin-spreads')
+      expect(confirmDialog()).toBeNull()
     })
   })
 
@@ -225,19 +268,25 @@ describe('admin SpreadEditorView', () => {
       expect(document.body.textContent).toContain('There is no spread #three-card.')
     })
 
-    it("says why when the spread couldn't be loaded", async () => {
+    it("says why when the spread couldn't be loaded, and tries again", async () => {
+      let up = false
       stubApi({
         'GET /admin/spread-categories': { body: categories },
-        'GET /admin/spreads/1': { status: 500, body: problem('The database is busy.') },
+        'GET /admin/spreads/1': () =>
+          up ? { body: threeCard } : { status: 500, body: problem('The database is busy.') },
       })
       await mountPage(SpreadEditorView, { path: '/admin/spreads/1/edit' })
 
       expect(pageTitle()).toBe('Edit Spread')
-      expect(document.body.querySelector('.notification')?.textContent.trim()).toBe(
-        "The spread couldn't be loaded: The database is busy.",
-      )
+      expect(alerts()[0]).toContain("Couldn't load the spread. The database is busy.")
       expect(toasts()).toEqual([])
       expect(hasButton('Save Spread')).toBe(false)
+
+      up = true
+      await click(button('Try again'))
+
+      expect(alerts()).toEqual([])
+      expect(valueOf(labeled('Spread Name'))).toBe('Three Card')
     })
 
     it('drops to the login page when the session has expired', async () => {
@@ -246,8 +295,9 @@ describe('admin SpreadEditorView', () => {
       const { router } = await mountPage(SpreadEditorView, { path: '/admin/spreads/1/edit' })
 
       await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('login'), lazyLoad)
+      expect(router.currentRoute.value.query).toEqual({ redirect: '/admin/spreads/1/edit' })
       expect(useUser().currentUser.value).toBeNull()
-      expect(toasts()).toEqual([])
+      expect(toasts()).toEqual(['Your session has ended. Please sign in again.'])
     })
   })
 

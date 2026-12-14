@@ -3,12 +3,14 @@
  * Edit one of the reader's own readings: title, the journal fields (question,
  * who it was for, tags), notes, who can open it, and the hidden-name flag. Used
  * by My Readings and by the owner on the reading page. Open while `reading` is
- * set; `saved` hands back the reading as stored, `close` asks to be closed.
+ * set; `saved` hands back the reading as stored, `close` asks to be closed, once
+ * the reader has agreed to lose whatever they changed.
  */
 import { byPrefixAndName } from '@/fontawesome'
 import { reactive, ref, useId, watch } from 'vue'
 import { useAccount } from '@/composables/useAccount'
 import { useReadingTags } from '@/composables/useReadingTags'
+import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
 import BaseModal from '@/components/BaseModal.vue'
 import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import ReadingPrivacyField from '@/components/ReadingPrivacyField.vue'
@@ -60,6 +62,19 @@ const form = reactive<{
 const saving = ref(false)
 const errorMsg = ref('')
 
+/** The form as the dialog opened with it. */
+const opened = ref('')
+const { confirmDiscard } = useUnsavedChanges(
+  () => props.reading !== null && JSON.stringify(form) !== opened.value,
+  "Close the editor? What you've changed in this reading will be lost.",
+)
+
+async function close(): Promise<void> {
+  if (await confirmDiscard()) {
+    emit('close')
+  }
+}
+
 // Fill the form from the reading each time the dialog opens.
 watch(
   () => props.reading,
@@ -75,13 +90,14 @@ watch(
     form.visibility = r.visibility
     form.password = ''
     form.hide_user = r.hide_user
+    opened.value = JSON.stringify(form)
     errorMsg.value = ''
   },
   { immediate: true },
 )
 
 async function save(): Promise<void> {
-  if (!props.reading) {
+  if (!props.reading || saving.value) {
     return
   }
   saving.value = true
@@ -107,12 +123,7 @@ async function save(): Promise<void> {
 </script>
 
 <template>
-  <BaseModal
-    :active="reading !== null"
-    title="Edit Reading"
-    max-width="680px"
-    @close="emit('close')"
-  >
+  <BaseModal :active="reading !== null" title="Edit Reading" max-width="680px" @close="close">
     <div v-if="errorMsg" class="notification is-danger is-light">{{ errorMsg }}</div>
 
     <div class="field">
@@ -186,7 +197,7 @@ async function save(): Promise<void> {
     </div>
 
     <template #footer>
-      <button type="button" class="button" @click="emit('close')">Cancel</button>
+      <button type="button" class="button" @click="close">Cancel</button>
       <button
         type="button"
         class="button is-success"

@@ -1,139 +1,98 @@
-using System.Collections.Concurrent;
+using Dalamud.Interface.Textures;
 using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Plugin.Services;
+using TarotGen.Plugin.Core;
 using TarotGen.Plugin.Windows;
 
 namespace TarotGen.Plugin.Services;
 
 /// <summary>
-/// Downloads card art from the site's static <c>/assets/decks/…</c> tree, loads
-/// it into ImGui textures via <see cref="ITextureProvider"/>, and caches the
-/// results in memory (owned wraps, disposed on unload) plus on disk so immutable
-/// art is fetched at most once. All texture creation happens off the framework
-/// thread; <see cref="GetCard"/>/<see cref="GetCardBack"/> return null until a
-/// load finishes, so <c>Draw()</c> shows a placeholder meanwhile.
+/// Card art as ImGui textures: <see cref="CardImageCache{TTexture}"/> decides what is loaded,
+/// kept and let go, and this makes the textures, through <see cref="ITextureProvider"/> and
+/// off the framework thread.
 /// </summary>
 public sealed class CardTextureCache : ICardTextures, IDisposable
 {
-    private readonly HttpClient http;
+    // Every card of a whole-deck draw at the small size (about 90 MB), and a few opened ones.
+    private const long MemoryBudget = 160L * 1024 * 1024;
+
     private readonly ITextureProvider textures;
     private readonly IPluginLog log;
-    private readonly string diskDir;
-    private readonly CancellationTokenSource cts = new();
+    private readonly CardImageCache<IDalamudTextureWrap> cache;
 
-    private readonly ConcurrentDictionary<string, IDalamudTextureWrap> cache = new();
-    private readonly HashSet<string> inflight = new();
-    private readonly HashSet<string> failed = new();
-    private readonly object gate = new();
-
+    /// <param name="http">A client with no timeout of its own (see <see cref="CardImageStore"/>).</param>
     public CardTextureCache(HttpClient http, ITextureProvider textures, IPluginLog log, string diskDir)
     {
-        this.http = http;
         this.textures = textures;
         this.log = log;
-        this.diskDir = diskDir;
-        try { Directory.CreateDirectory(diskDir); }
-        catch (Exception ex) { this.log.Warning($"Couldn't create card cache dir: {ex.Message}"); }
+        var store = new CardImageStore(http, Configuration.SiteUrl, diskDir, message => log.Debug(message));
+        var readsWebP = new Lazy<bool>(this.ReadsWebP);
+        var loader = new CardImageLoader<IDalamudTextureWrap>(store, this.DecodeAsync, () => readsWebP.Value);
+        this.cache = new CardImageCache<IDalamudTextureWrap>(
+            loader.LoadAsync,
+            texture => 4L * texture.Width * texture.Height,
+            MemoryBudget,
+            message => log.Warning(message));
     }
 
-    private static string SiteBase => Configuration.SiteUrl;
+    /// <inheritdoc/>
+    public CardImage<IDalamudTextureWrap> GetCard(int deckId, int cardId, CardSize size)
+        => this.cache.Get(new CardImageKey(deckId, cardId, size));
 
-    /// <summary>The full-res face texture for a card, or null while it loads.</summary>
-    public IDalamudTextureWrap? GetCard(int deckId, int cardId) => this.Get(
-        key: $"{deckId}_{cardId:0000}",
-        url: $"{SiteBase}/assets/decks/{deckId}/Card_{cardId:0000}.png");
-
-    /// <summary>The card-back texture for a deck, or null while it loads.</summary>
-    public IDalamudTextureWrap? GetCardBack(int deckId) => this.Get(
-        key: $"{deckId}_back",
-        url: $"{SiteBase}/assets/decks/{deckId}/Card_Back.png");
-
-    private IDalamudTextureWrap? Get(string key, string url)
+    /// <inheritdoc/>
+    public void Retry(int deckId, int cardId)
     {
-        if (this.cache.TryGetValue(key, out var wrap))
-            return wrap;
-
-        lock (this.gate)
-        {
-            if (this.failed.Contains(key) || this.inflight.Contains(key))
-                return null;
-            this.inflight.Add(key);
-        }
-
-        _ = Task.Run(() => this.LoadAsync(key, url));
-        return null;
+        this.cache.Retry(new CardImageKey(deckId, cardId, CardSize.Small));
+        this.cache.Retry(new CardImageKey(deckId, cardId, CardSize.Full));
     }
 
-    private async Task LoadAsync(string key, string url)
+    /// <summary>Called as each frame begins, whether or not the window is open.</summary>
+    public void NewFrame() => this.cache.NewFrame();
+
+    public void Dispose() => this.cache.Dispose();
+
+    /// <summary>
+    /// Dalamud decodes through Windows' own image codecs, and WebP's is an extension that
+    /// not every Windows has, nor Wine.
+    /// </summary>
+    private bool ReadsWebP()
     {
         try
         {
-            var file = Path.Combine(this.diskDir, key + ".png");
-            byte[] bytes;
-            if (TryReadFile(file, out var cached))
-            {
-                bytes = cached;
-            }
-            else
-            {
-                bytes = await this.http.GetByteArrayAsync(url, this.cts.Token).ConfigureAwait(false);
-                this.TryWriteFile(file, bytes);
-            }
-
-            // ITextureProvider.CreateFromImageAsync(ReadOnlyMemory<byte>, string? debugName, CancellationToken)
-            // -> Task<IDalamudTextureWrap>. This is the owned-texture path (we dispose the wrap).
-            var texture = await this.textures.CreateFromImageAsync(bytes, key, this.cts.Token).ConfigureAwait(false);
-            this.cache[key] = texture;
-        }
-        catch (OperationCanceledException)
-        {
-            // plugin unloading — ignore
+            return this.textures.GetSupportedImageDecoderInfos()
+                .Any(codec => codec.Extensions.Contains(".webp", StringComparer.OrdinalIgnoreCase));
         }
         catch (Exception ex)
         {
-            this.log.Warning($"Card texture load failed for {key}: {ex.Message}");
-            lock (this.gate) this.failed.Add(key);
-        }
-        finally
-        {
-            lock (this.gate) this.inflight.Remove(key);
+            this.log.Debug($"Couldn't list the image codecs, so card art loads as PNG: {ex.Message}");
+            return false;
         }
     }
 
-    private static bool TryReadFile(string path, out byte[] bytes)
+    private async Task<IDalamudTextureWrap> DecodeAsync(byte[] bytes, CardImageKey key, CancellationToken ct)
     {
+        var name = $"TarotGen deck {key.DeckId} card {key.CardId}";
+        var scan = await this.textures.CreateFromImageAsync(bytes, name, ct).ConfigureAwait(false);
+        var (width, height) = CardImageFile.FitSmall(scan.Width, scan.Height);
+        if (key.Size == CardSize.Full || width == scan.Width)
+            return scan;
+
+        // A whole scan takes up to 25 MB as a texture, so a small one is made from it.
         try
         {
-            if (File.Exists(path))
-            {
-                bytes = File.ReadAllBytes(path);
-                return bytes.Length > 0;
-            }
+            var small = await this.textures.CreateFromExistingTextureAsync(
+                scan,
+                new TextureModificationArgs { NewWidth = width, NewHeight = height },
+                leaveWrapOpen: true,
+                name,
+                ct).ConfigureAwait(false);
+            scan.Dispose();
+            return small;
         }
-        catch
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            /* fall through to network */
+            this.log.Debug($"Couldn't make a small texture of {name}: {ex.Message}");
+            return scan;
         }
-
-        bytes = Array.Empty<byte>();
-        return false;
-    }
-
-    private void TryWriteFile(string path, byte[] bytes)
-    {
-        try { File.WriteAllBytes(path, bytes); }
-        catch (Exception ex) { this.log.Debug($"Couldn't cache card to disk ({path}): {ex.Message}"); }
-    }
-
-    public void Dispose()
-    {
-        this.cts.Cancel();
-        foreach (var wrap in this.cache.Values)
-        {
-            try { wrap.Dispose(); }
-            catch { /* best-effort */ }
-        }
-        this.cache.Clear();
-        this.cts.Dispose();
     }
 }

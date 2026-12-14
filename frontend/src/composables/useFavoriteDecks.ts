@@ -1,15 +1,20 @@
 import { ref, type Ref } from 'vue'
 import { apiRequest } from './apiClient'
 import { endpoints } from '@/api/endpoints'
-import { useUser } from './useUser'
+import { onAccountChange, useUser } from './useUser'
 import { useToasts } from './useToasts'
 
 const favoriteDecks: Ref<number[]> = ref([])
 // Dedupe concurrent callers into a single in-flight request (see useFavoriteSpreads).
 let inFlight: Promise<void> | null = null
 
+onAccountChange(() => {
+  favoriteDecks.value = []
+  inFlight = null
+})
+
 export function useFavoriteDecks() {
-  const { isLoggedIn } = useUser()
+  const { currentUser, isLoggedIn } = useUser()
 
   function fetchFavoriteDecks(): Promise<void> {
     // Favorites are account data: for a signed-out visitor this endpoint can
@@ -22,8 +27,12 @@ export function useFavoriteDecks() {
     if (inFlight) {
       return inFlight
     }
-    inFlight = (async () => {
+    const userId = currentUser.value?.user_id
+    const request = (async () => {
       const res = await apiRequest<number[]>(endpoints.account.favoriteDecks)
+      if (currentUser.value?.user_id !== userId) {
+        return
+      }
       if (res.ok) {
         favoriteDecks.value = res.data
       } else if (res.status !== 401) {
@@ -31,9 +40,12 @@ export function useFavoriteDecks() {
         useToasts().error(`Couldn't load your favorite decks. ${res.error}`, { detail: res })
       }
     })().finally(() => {
-      inFlight = null
+      if (inFlight === request) {
+        inFlight = null
+      }
     })
-    return inFlight
+    inFlight = request
+    return request
   }
 
   function isFavorite(deckId: number): boolean {

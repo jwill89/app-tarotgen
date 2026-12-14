@@ -46,6 +46,7 @@ final class DecksTest extends HttpTestCase
         $this->deck('Thoth', usable: true, submittedBy: $maker->user_id);
         $this->deck('Retired', usable: false);
         $this->deck('Submitted', approved: false, usable: false, submittedBy: $maker->user_id);
+        $this->deck('Not yet approved', approved: false, usable: true);
 
         $response = $this->get('/decks');
 
@@ -212,6 +213,28 @@ final class DecksTest extends HttpTestCase
 
         $this->assertSame($required, $this->assertProblem(422, $this->post('/decks', ['name' => 'Thoth'])));
         $this->assertSame($required, $this->assertProblem(422, $this->post('/decks', ['name' => '  ', 'artist' => 'Harris'])));
+        $this->assertSame(0, $this->rowCount('decks'));
+    }
+
+    public function testASubmittedDeckNeedsAnApprovedSystemAndACountThatCanBe(): void
+    {
+        $pending = $this->service(DeckSystemData::class)->store(['name' => 'Unreviewed', 'short_name' => 'UNR', 'approved' => false]);
+        $this->assertNotNull($pending);
+        $this->signInAs($this->createUser('maker@example.test')->user_id);
+        $noSystem = ['body.deck_system_id' => 'There is no such deck system.'];
+
+        foreach ([
+            [['deck_system_id' => 999], $noSystem],
+            [['deck_system_id' => $pending->deck_system_id], $noSystem],
+            [['deck_system_id' => 0], ['body.deck_system_id' => 'Deck system must be a whole number of 1 or more.']],
+            [['additional_cards' => 201], ['body.additional_cards' => 'Additional cards must be a whole number from 0 to 200.']],
+        ] as [$fields, $errors]) {
+            $response = $this->post('/decks', ['name' => 'Thoth', 'artist' => 'Harris'] + $fields);
+
+            $this->assertDocumentedProblem('post', '/decks', 422, $response);
+            $this->assertSame($errors, $this->problemErrors($response));
+        }
+
         $this->assertSame(0, $this->rowCount('decks'));
     }
 

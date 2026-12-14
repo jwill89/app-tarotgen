@@ -36,12 +36,13 @@ readonly class UserRepository
         return $this->data->emailExists($email);
     }
 
-    public function displayNameExists(string $displayName): bool
+    /** Whether anyone, or anyone but $exceptUserId, has the name. */
+    public function displayNameExists(string $displayName, ?int $exceptUserId = null): bool
     {
-        return $this->data->displayNameExists($displayName);
+        return $this->data->displayNameExists($displayName, $exceptUserId);
     }
 
-    public function create(string $email, string $displayName, string $passwordHash): ?User
+    public function create(string $email, string $displayName, string $passwordHash): User
     {
         return $this->data->create($email, $displayName, $passwordHash);
     }
@@ -98,7 +99,7 @@ readonly class UserRepository
         return $this->data->googleIdExists($googleId);
     }
 
-    public function createFromGoogle(string $email, string $displayName, string $googleId): ?User
+    public function createFromGoogle(string $email, string $displayName, string $googleId): User
     {
         return $this->data->createFromGoogle($email, $displayName, $googleId);
     }

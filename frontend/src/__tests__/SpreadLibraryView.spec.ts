@@ -3,8 +3,9 @@ import { flushPromises } from '@vue/test-utils'
 import SpreadLibraryView from '@/views/SpreadLibraryView.vue'
 import { useSpreads } from '@/composables/useSpreads'
 import { useUserSpreads } from '@/composables/useUserSpreads'
-import { cleanup, signIn, stubApi, testUser, problem } from './helpers/app'
+import { cleanup, holdAnswer, signIn, stubApi, testUser, problem } from './helpers/app'
 import {
+  alerts,
   mountPage,
   resetPageState,
   button,
@@ -197,14 +198,23 @@ describe('SpreadLibraryView', () => {
     expect(document.body.querySelector('[role="tablist"]')).toBeNull()
   })
 
-  it("says the spreads couldn't load, rather than that there are none", async () => {
+  it("says the spreads couldn't load, rather than that there are none, and tries again", async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    stubApi({ ...loads(), 'GET /spreads': { status: 503, body: problem('Down.') } })
+    let down = true
+    stubApi({
+      'GET /spreads': () =>
+        down ? { status: 503, body: problem('Down.') } : { body: [threeCard, twoHearts] },
+    })
     await open()
 
-    expect(document.body.textContent).toContain("The spreads couldn't be loaded just now.")
+    expect(alerts()).toContainEqual(expect.stringContaining("Couldn't load the spreads."))
     expect(document.body.textContent).not.toContain('There are no public spreads yet.')
-    expect(toasts()).toEqual(["Couldn't load the spreads. Down."])
+
+    down = false
+    await click(button('Try again'))
+
+    expect(listed()).toHaveLength(2)
+    expect(hasButton('Try again')).toBe(false)
   })
 
   it('opens a spread to its numbered layout and what each position asks', async () => {
@@ -302,6 +312,31 @@ describe('SpreadLibraryView', () => {
 
     expect(toasts()).toEqual(['Not authenticated'])
     expect(button('Copy to My Spreads').disabled).toBe(false)
+  })
+
+  it('says nothing of a copy on another spread opened before it landed', async () => {
+    signIn(testUser())
+    const api = stubApi({
+      ...loads(),
+      'POST /spreads/4/copy': {
+        status: 201,
+        body: { user_spread_id: 21, name: 'Two Hearts (copy)' },
+      },
+    })
+    const release = holdAnswer(api, 'POST /spreads/4/copy')
+    await open()
+    await openSpread('Two Hearts')
+    await click(button('Copy to My Spreads'))
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+    const detail = await openSpread('Crossroads')
+
+    release()
+    await flushPromises()
+
+    expect(detail.textContent).not.toContain('Copied as')
+    expect(button('Copy to My Spreads').disabled).toBe(false)
+    expect(toasts()).toEqual(['Copied to My Spreads as “Two Hearts (copy)”.'])
   })
 
   it('starts each spread it opens afresh, and closes', async () => {

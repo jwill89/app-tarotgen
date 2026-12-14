@@ -12,6 +12,7 @@ use Tarot\Data\DeckData;
 use Tarot\Data\DeckSystemData;
 use Tarot\Data\FavoriteSpreadData;
 use Tarot\Data\PasskeyData;
+use Tarot\Data\SpreadData;
 
 /**
  * The lists whose rows are Structures send what the spec documents for them,
@@ -78,12 +79,13 @@ final class ListPayloadsTest extends HttpTestCase
     public function testTheFavoritesListSendsWhatItDocuments(): void
     {
         $user = $this->createUser('fan@example.test');
-        $this->service(FavoriteSpreadData::class)->add($user->user_id, 'personal', 7);
+        $spread = $this->service(SpreadData::class)->store(['name' => 'Three Card', 'positions' => [['order' => 1]]]);
+        $this->service(FavoriteSpreadData::class)->add($user->user_id, 'public', $spread->spread_id);
         $this->signInAs($user->user_id);
 
         $list = $this->assertJsonResponse(200, $this->get('/account/favorites'));
 
         $this->assertDocumented('get', '/account/favorites', 200, $list);
-        $this->assertSame([['spread_type' => 'personal', 'spread_id' => 7]], $list);
+        $this->assertSame([['spread_type' => 'public', 'spread_id' => $spread->spread_id]], $list);
     }
 }

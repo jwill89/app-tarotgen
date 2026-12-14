@@ -4,7 +4,16 @@ import DailyCardView from '@/views/DailyCardView.vue'
 import { useDecks } from '@/composables/useDecks'
 import { useToasts } from '@/composables/useToasts'
 import { STORAGE_KEYS } from '@/constants'
-import { mountWithApp, cleanup, stubApi, signIn, testUser, lazyLoad, problem } from './helpers/app'
+import {
+  holdAnswer,
+  mountWithApp,
+  cleanup,
+  stubApi,
+  signIn,
+  testUser,
+  lazyLoad,
+  problem,
+} from './helpers/app'
 import type { DailyCard, Deck } from '@/types'
 
 const TODAY = '2026-10-30'
@@ -437,6 +446,58 @@ describe('DailyCardView', () => {
     })
   })
 
+  describe('a page left open past midnight', () => {
+    /** The clock moves on, and the reader comes back to the tab. */
+    async function comeBack(at: Date): Promise<void> {
+      vi.setSystemTime(at)
+      document.dispatchEvent(new Event('visibilitychange'))
+      await flushPromises()
+    }
+
+    it("offers the new day's card, yesterday's kept in the calendar", async () => {
+      const { asked } = serve({ '2026-10': [card(TODAY, { card_name: 'The Sun' })] })
+      await mountPage()
+      expect(document.body.querySelector('.daily-today__name')?.textContent).toBe('The Sun')
+
+      await comeBack(new Date(2026, 9, 31, 8, 0))
+
+      expect(document.body.querySelector('.daily-today__name')).toBeNull()
+      expect(button("Draw today's card").disabled).toBe(false)
+      expect(document.body.querySelector('[aria-current="date"]')).toBe(dayCell(31))
+      expect(drawnDay(30)).toBeDefined()
+      expect(asked).toEqual(['2026-10', '2026-10'])
+    })
+
+    it('moves on to the new month', async () => {
+      vi.setSystemTime(new Date(2026, 9, 31, 23, 50))
+      const { asked } = serve({})
+      await mountPage()
+
+      await comeBack(new Date(2026, 10, 1, 0, 10))
+
+      expect(asked).toEqual(['2026-10', '2026-11'])
+      expect(document.body.querySelector('.daily-calendar__title')?.textContent.trim()).toBe(
+        monthName(2026, 11),
+      )
+      expect(button('Next month').disabled).toBe(true)
+    })
+
+    it('draws for the day it is, even seconds after midnight', async () => {
+      const { api } = serve(
+        {},
+        { 'POST /account/daily-cards': { status: 201, body: card('2026-10-31') } },
+      )
+      await mountPage()
+
+      vi.setSystemTime(new Date(2026, 9, 31, 0, 0, 5))
+      button("Draw today's card").click()
+      await flushPromises()
+
+      const post = api.mock.calls.find(([, init]) => init?.method === 'POST')
+      expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({ day: '2026-10-31' })
+    })
+  })
+
   describe('when loading fails', () => {
     it('says so in place of the draw, and tries again', async () => {
       const months: Parameters<typeof serve>[0] = {
@@ -453,6 +514,48 @@ describe('DailyCardView', () => {
       await flushPromises()
 
       expect(pageText()).not.toContain("Couldn't load")
+      expect(button("Draw today's card").disabled).toBe(false)
+    })
+
+    it("waits for today's card, however quickly the reader turns to another month", async () => {
+      const { api } = serve({ '2026-10': [card(TODAY, { card_name: 'The Sun' })] })
+      const release = holdAnswer(api, 'GET /account/daily-cards')
+      await mountPage()
+
+      button('Previous month').click()
+      await flushPromises()
+
+      // Not yet known is not a failure.
+      expect(pageText()).not.toContain("Couldn't load")
+      release()
+      await flushPromises()
+
+      expect(document.body.querySelector('.daily-today__name')?.textContent).toBe('The Sun')
+      expect(document.body.querySelector('.daily-calendar__title')?.textContent.trim()).toBe(
+        monthName(2026, 9),
+      )
+      expect(drawnDay(30)).toBeUndefined()
+    })
+
+    it('says when the decks could not be loaded, and tries them again', async () => {
+      let down = true
+      serve(
+        {},
+        {
+          'GET /decks': () =>
+            down
+              ? { status: 503, body: problem('Down.') }
+              : { body: [deck(1, 'Rider-Waite'), deck(2, 'Thoth')] },
+        },
+      )
+      await mountPage()
+
+      expect(pageText()).toContain("Couldn't load the decks to draw from.")
+      down = false
+      button('Try again').click()
+      await flushPromises()
+
+      expect(pageText()).not.toContain("Couldn't load the decks to draw from.")
       expect(button("Draw today's card").disabled).toBe(false)
     })
 

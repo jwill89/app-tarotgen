@@ -23,6 +23,8 @@ interface DrawOp {
 let ops: DrawOp[] = []
 let canvases: HTMLCanvasElement[] = []
 const brokenUrls = new Set<string>()
+/** Images whose request neither succeeds nor fails. */
+const stuckUrls = new Set<string>()
 
 function recordingContext() {
   const state: Record<string, unknown> = {}
@@ -62,6 +64,9 @@ class FakeImage {
   }
   set src(url: string) {
     this.#src = url
+    if (stuckUrls.has(url)) {
+      return
+    }
     queueMicrotask(() => (brokenUrls.has(url) ? this.onerror?.() : this.onload?.()))
   }
 }
@@ -121,6 +126,7 @@ describe('useReadingExport', () => {
     canvases = []
     downloads = []
     brokenUrls.clear()
+    stuckUrls.clear()
     useToasts().toasts.value = []
     vi.stubGlobal('Image', FakeImage)
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:reading')
@@ -306,7 +312,7 @@ describe('useReadingExport', () => {
       expect(drawn instanceof FakeImage && drawn.src).toBe('/img/Card_0000.png')
     })
 
-    it('leaves an empty slot for a card with no image and still saves the rest', async () => {
+    it('leaves an empty slot for a card with no image, saves the rest and says so', async () => {
       brokenUrls.add('/img/The Fool.webp')
       brokenUrls.add('/img/Card_0000.png')
       const fool = { ...card('The Fool'), fallbackUrl: '/img/Card_0000.png' }
@@ -318,7 +324,42 @@ describe('useReadingExport', () => {
         '/img/The Tower.webp',
       ])
       expect(texts()).toContain('The Fool')
-      expect(toastMessages()).toEqual(['Reading image saved.'])
+      expect(toastMessages()).toEqual([
+        "Reading image saved, but 1 of its card images couldn't be loaded. Save it again for a complete one.",
+      ])
+    })
+
+    it('saves nothing when no card has an image', async () => {
+      brokenUrls.add('/img/The Fool.webp')
+      brokenUrls.add('/img/The Tower.webp')
+
+      const { exportReading, exporting } = useReadingExport()
+      await exportReading(baseOptions())
+
+      expect(downloads).toEqual([])
+      expect(toastMessages()).toEqual([
+        "Couldn't load the card images. Check your connection and try again.",
+      ])
+      expect(exporting.value).toBe(false)
+    })
+
+    it('gives up on an image that never comes, so another export can start', async () => {
+      vi.useFakeTimers()
+      try {
+        stuckUrls.add('/img/The Fool.webp')
+        const { exportReading, exporting } = useReadingExport()
+
+        const done = exportReading(baseOptions())
+        await vi.advanceTimersByTimeAsync(5_000)
+        expect(exporting.value).toBe(true)
+        await vi.advanceTimersByTimeAsync(60_000)
+        await done
+
+        expect(exporting.value).toBe(false)
+        expect(downloads).toHaveLength(1)
+      } finally {
+        vi.useRealTimers()
+      }
     })
   })
 
@@ -336,6 +377,23 @@ describe('useReadingExport', () => {
       expect(downloads).toEqual([])
       expect(toastMessages()).toEqual(['Could not generate the image.'])
       expect(exporting.value).toBe(false)
+    })
+
+    it('says so when the canvas never answers', async () => {
+      vi.useFakeTimers()
+      try {
+        Object.defineProperty(canvasProto, 'toBlob', { configurable: true, value: () => {} })
+        const { exportReading, exporting } = useReadingExport()
+
+        const done = exportReading(baseOptions())
+        await vi.advanceTimersByTimeAsync(60_000)
+        await done
+
+        expect(toastMessages()).toEqual(['Could not generate the image.'])
+        expect(exporting.value).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it('says so when the canvas produces no image', async () => {

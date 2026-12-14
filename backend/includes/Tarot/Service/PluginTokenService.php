@@ -3,6 +3,7 @@
 namespace Tarot\Service;
 
 use Random\RandomException;
+use Tarot\Database\Transaction;
 use Tarot\Repository\PluginAuthCodeRepository;
 use Tarot\Repository\PluginTokenRepository;
 use Tarot\Structure\PluginToken;
@@ -37,6 +38,7 @@ class PluginTokenService
     public function __construct(
         private readonly PluginTokenRepository $tokens,
         private readonly PluginAuthCodeRepository $codes,
+        private readonly Transaction $transaction,
     ) {}
 
     /**
@@ -86,10 +88,11 @@ class PluginTokenService
             return null;
         }
 
-        // Single-use: burn the code before issuing so it can't be replayed.
-        $this->codes->markUsed($authCode->id);
-
-        return $this->issueToken($authCode->user_id, $authCode->scope, $label);
+        // Single-use: only the request that burns the code gets a token for it,
+        // and a token that can't be issued leaves the code good for another try.
+        return $this->transaction->run(fn(): ?string => $this->codes->markUsed($authCode->id)
+            ? $this->issueToken($authCode->user_id, $authCode->scope, $label)
+            : null);
     }
 
     /**
@@ -154,6 +157,18 @@ class PluginTokenService
     public function revoke(int $userId, int $tokenId): bool
     {
         return $this->tokens->revoke($tokenId, $userId);
+    }
+
+    /**
+     * Unlink every plugin of a user: their tokens stop working, and so does a code
+     * handed out but not exchanged yet, which would become a token afterwards.
+     */
+    public function revokeAllForUser(int $userId): void
+    {
+        $this->transaction->run(function () use ($userId): void {
+            $this->codes->voidForUser($userId);
+            $this->tokens->revokeAllForUser($userId);
+        });
     }
 
     private function hash(string $value): string

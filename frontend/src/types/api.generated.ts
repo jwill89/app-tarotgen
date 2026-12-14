@@ -144,7 +144,7 @@ export interface paths {
         put?: never;
         /**
          * Change the account password
-         * @description Ends every other session of the account; the browser making the change stays signed in, under a new session id. Linked plugins keep their tokens (they're revoked under Connected Apps).
+         * @description Ends every other session of the account; the browser making the change stays signed in, under a new session id. Every linked plugin's token is revoked too: link the plugin again afterwards.
          */
         post: operations["70ac3d9471f6b7020edd89bfa6393c36"];
         delete?: never;
@@ -541,23 +541,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/decks/images": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Generate missing or stale web images for all decks */
-        post: operations["b3b3dff2f559f731b3614ca3dc57273a"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/decks/{deck_id}": {
         parameters: {
             query?: never;
@@ -825,7 +808,7 @@ export interface paths {
         /** Update a public spread */
         put: operations["cd4508c20a4678781e41fe0efc685565"];
         post?: never;
-        /** Delete a public spread */
+        /** Delete a public spread (and any favorites of it) */
         delete: operations["9ab1e82b1250724d073d386a152b1478"];
         options?: never;
         head?: never;
@@ -1202,9 +1185,10 @@ export interface paths {
         /**
          * Redirect to Google's consent screen
          * @description Initiate the OAuth flow. Accepts an optional ?intent query param
-         *     ('login', 'register', or 'link') so the callback knows what to do. The
-         *     browser navigates here, so a flow that can't start sends it back to the
-         *     page it came from with the reason, as the callback does.
+         *     ('login', 'register', or 'link') so the callback knows what to do, and a
+         *     ?redirect to come back to, which waits in the session rather than going
+         *     through Google. The browser navigates here, so a flow that can't start sends
+         *     it back to the page it came from with the reason, as the callback does.
          */
         get: operations["eac6533cfebab1e8ffaeaaadc83f09d3"];
         put?: never;
@@ -1545,9 +1529,7 @@ export interface paths {
         get?: never;
         /**
          * Save spread/placement positions onto an existing reading
-         * @description Update a reading's spread/placement information after a "Free Draw With Placement"
-         *     has been generated. The caller provides position data which is merged into the
-         *     existing reading_info JSON as a spread snapshot.
+         * @description For its owner; or, for a guest reading, anyone with its link until 24 hours after it was drawn. `can_arrange` in the reading says whether the requester may.
          */
         put: operations["36bf5ca46d89e9e49656c8a282962abc"];
         post?: never;
@@ -1670,7 +1652,7 @@ export interface paths {
         put?: never;
         /**
          * Create an account (inactive until email activation). Rate-limited: 5/IP/hour.
-         * @description An email that already has an account gets the same 201 and message as a new one (no account enumeration): nothing is created, and that address is emailed a notice that someone tried to sign up with it. A display name that is taken is still refused (names are public).
+         * @description An email that already has an account gets the same 201 and message as a new one (no account enumeration): nothing is created or changed, and that address is emailed a new activation link if the account was never activated, or else a notice that someone tried to sign up with it. A display name that is taken is still refused (names are public), the account's own included, with the email sent all the same.
          */
         post: operations["ad99e4939452f71308786370a3ed004a"];
         delete?: never;
@@ -1724,7 +1706,7 @@ export interface paths {
         put?: never;
         /**
          * Complete a password reset
-         * @description Sets the new password, marks the account active, and ends every session of the account, so whoever knew the old password is signed out everywhere. Linked plugins keep their tokens (they're revoked under Connected Apps).
+         * @description Sets the new password, turns password login back on if it was off, marks the account active, and ends every session of the account, so whoever knew the old password is signed out everywhere. Every linked plugin's token is revoked too: link the plugin again afterwards.
          */
         post: operations["1fb4bc9555f6546ebf8546a28aa1c9d3"];
         delete?: never;
@@ -1866,6 +1848,8 @@ export interface components {
             is_final: boolean;
             /** @description The requester may draw more cards into it: their own, not final, not custom. */
             can_draw_more: boolean;
+            /** @description The requester may lay out its cards (PUT /readings/{reading_id}/placement): their own reading, or a guest reading drawn less than 24 hours ago; never a final one. */
+            can_arrange: boolean;
             /**
              * @description Always false here; see LockedReading.
              * @enum {boolean}
@@ -1898,7 +1882,9 @@ export interface components {
              * @enum {boolean}
              */
             locked: true;
-            /** @description The owner's title for it, if any — the only thing shown before unlocking. */
+            /** @description The code in the reading link, as asked for. */
+            reading_id: string;
+            /** @description The owner's title for it, if any — the only thing about it shown before unlocking. */
             reading_name: string | null;
         };
         /** @description Every reading the user owns: the JSON journal download. */
@@ -2890,7 +2876,7 @@ export interface operations {
                     "application/json": components["schemas"]["UserSpread"];
                 };
             };
-            /** @description Name (of at most 200 characters) and positions required, or a position that is not an object or is past a limit */
+            /** @description Name (of at most 200 characters) and 1 to 200 positions required, or a position that is not an object or is past a limit */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2934,7 +2920,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description No changes provided, a blank or over-long name, or positions that are empty, not objects or past a limit */
+            /** @description No changes provided, a blank or over-long name, or positions that are empty, more than 200, not objects or past a limit */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3055,7 +3041,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description Invalid spread type or ID */
+            /** @description Invalid spread type or ID: no such public spread, or no such personal spread of your own */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3498,6 +3484,7 @@ export interface operations {
                     name: string;
                     artist?: string;
                     purchase_url?: string;
+                    /** @description The first system (1) when left out. */
                     deck_system_id?: number;
                     additional_cards?: number;
                 };
@@ -3522,7 +3509,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Name is required */
+            /** @description Name is required, additional cards or a card aspect are out of range, or there is no such deck system */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3620,31 +3607,6 @@ export interface operations {
             };
         };
     };
-    b3b3dff2f559f731b3614ca3dc57273a: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Per-card totals across decks: generated, skipped (already current), failed */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        decks: number;
-                        generated: number;
-                        skipped: number;
-                        failed: number;
-                    };
-                };
-            };
-        };
-    };
     "9f94e20d57ab652eaf81e54730ea4172": {
         parameters: {
             query?: never;
@@ -3663,8 +3625,8 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Failed to delete deck */
-            500: {
+            /** @description Deck not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3689,6 +3651,11 @@ export interface operations {
                 "application/json": {
                     name?: string;
                     artist?: string;
+                    purchase_url?: string;
+                    deck_system_id?: number;
+                    additional_cards?: number;
+                    card_aspect_w?: number;
+                    card_aspect_h?: number;
                     usable?: boolean;
                 };
             };
@@ -3721,7 +3688,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Name is required (a name sent blank), or no field it can change */
+            /** @description Name is required (a name sent blank), additional cards or a card aspect are out of range, there is no such deck system, or no field it can change */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3767,7 +3734,7 @@ export interface operations {
             content: {
                 "application/json": {
                     card_id: number;
-                    name?: string;
+                    name: string;
                 };
             };
         };
@@ -3799,6 +3766,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description A card_id from 1 to 400 and a name are required */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
     cb7e66d7ba07034011c1b6f69b226aeb: {
@@ -3814,7 +3790,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    name?: string;
+                    name: string;
                 };
             };
         };
@@ -3830,6 +3806,15 @@ export interface operations {
             };
             /** @description Special card not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Name is required */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3858,8 +3843,8 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Failed to delete special card */
-            500: {
+            /** @description Special card not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3955,7 +3940,12 @@ export interface operations {
                     name?: string;
                     short_name?: string;
                     total_cards?: number;
-                    cards?: Record<string, never>[];
+                    /** @description Every card it has from now on. Left out, null or empty, its cards stay as they are. */
+                    cards?: {
+                        /** @description Its place in the list when left out. No two cards share one. */
+                        card_id?: number;
+                        name: string;
+                    }[];
                 };
             };
         };
@@ -3987,7 +3977,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Name or short name is required (one sent blank) */
+            /** @description A name or short name sent blank, a card count outside 1 to 200, or a card without a name or with an ID that is out of range or taken */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4018,6 +4008,15 @@ export interface operations {
             };
             /** @description Deck system not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Decks use this deck system */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4374,14 +4373,15 @@ export interface operations {
             content: {
                 "application/json": {
                     name: string;
-                    positions?: components["schemas"]["SpreadPosition"][];
+                    description?: string;
+                    positions: components["schemas"]["SpreadPosition"][];
                     /** @description Its library category; the first category when left out. */
                     category_id?: number;
                 };
             };
         };
         responses: {
-            /** @description Created spread */
+            /** @description Created spread (card_count is the number of positions) */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -4390,17 +4390,8 @@ export interface operations {
                     "application/json": components["schemas"]["Spread"];
                 };
             };
-            /** @description Name is required (of at most 200 characters), a position past a limit, or an unknown category */
+            /** @description A name (of at most 200 characters) and 1 to 200 positions are required, a position is past a limit, or the category is unknown */
             422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Failed to create spread */
-            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4454,6 +4445,7 @@ export interface operations {
             content: {
                 "application/json": {
                     name?: string;
+                    description?: string;
                     positions?: components["schemas"]["SpreadPosition"][];
                     /** @description Move it to another library category. */
                     category_id?: number;
@@ -4461,7 +4453,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Updated spread */
+            /** @description Updated spread (card_count is the number of positions) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4479,7 +4471,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Name is required (a name sent blank, or one over 200 characters), a position past a limit, an unknown category, or no field it can change */
+            /** @description Name is required (a name sent blank, or one over 200 characters), no positions or more than 200, a position past a limit, an unknown category, or no field it can change */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4507,6 +4499,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Spread not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
             };
         };
     };
@@ -4557,7 +4558,7 @@ export interface operations {
                     "application/json": components["schemas"]["Spread"];
                 };
             };
-            /** @description Pending spread not found */
+            /** @description Pending spread not found: there was none, or it has been approved or rejected already */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -4568,15 +4569,6 @@ export interface operations {
             };
             /** @description Unknown category */
             422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Failed to approve spread */
-            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4604,8 +4596,8 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Failed to reject spread */
-            500: {
+            /** @description Pending spread not found: there was none, or it has been approved or rejected already */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5116,6 +5108,7 @@ export interface operations {
                     name: string;
                     artist: string;
                     purchase_url?: string;
+                    /** @description One of GET /deck-systems; the first system (1) when left out. */
                     deck_system_id?: number;
                     additional_cards?: number;
                 };
@@ -5149,7 +5142,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Name and artist are required */
+            /** @description Name and artist are required, additional cards are outside 0 to 200, or there is no such deck system */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5257,9 +5250,11 @@ export interface operations {
                 "application/json": {
                     name: string;
                     short_name: string;
+                    /** @description 78 when left out. */
                     total_cards?: number;
+                    /** @description The cards in order, numbered from 1: at least total_cards of them, each with a name. */
                     cards: {
-                        name?: string;
+                        name: string;
                     }[];
                 };
             };
@@ -5292,7 +5287,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Validation failure */
+            /** @description A name, short name or card name is missing, a card count is outside 1 to 200, or there are fewer cards than that count */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5442,6 +5437,8 @@ export interface operations {
         parameters: {
             query?: {
                 intent?: "login" | "register" | "link";
+                /** @description For `login` and `register`: the page of this site to go to once signed in, as a path starting with one `/`. Anything else counts as the home page. */
+                redirect?: string;
             };
             header?: never;
             path?: never;
@@ -5449,7 +5446,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description To Google's consent screen; or, when the flow can't start (Google OAuth isn't configured, or linking without a session), back to the page the intent came from (/login, /register or /account/settings) with the reason in `oauth_error` */
+            /** @description To Google's consent screen; or, when the flow can't start (Google OAuth isn't configured, or linking without a session), back to the page the intent came from (/login, /register or /account/settings) with the reason in `oauth_error` and, signing in or up, the same `redirect` */
             302: {
                 headers: {
                     /** @description Where the browser goes next. */
@@ -5472,7 +5469,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Into the SPA: on success, the home page or (linking) /account/settings with `oauth_success`; on any failure, /login, /register or /login again with the reason in `oauth_error` */
+            /** @description Into the SPA: on success, the `redirect` the flow started with (the home page without one) or (linking) /account/settings with `oauth_success`; on any failure, /login, /register or /account/settings with the reason in `oauth_error` and the same `redirect` */
             302: {
                 headers: {
                     /** @description Where the browser goes next. */
@@ -6288,7 +6285,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description Not the owner */
+            /** @description Not the owner, or a guest reading drawn more than 24 hours ago */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -6306,7 +6303,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Reading is final */
+            /** @description Reading is final, or it changed since this request read it (more cards drawn, or placed from another tab): reload it */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6368,7 +6365,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Reading is final, a custom reading (which cannot draw), or every card of the deck is drawn */
+            /** @description Reading is final, a custom reading (which cannot draw), its deck has since been deleted, every card of the deck is drawn, or it changed since this request read it: reload it */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6417,6 +6414,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description It changed since this request read it (more cards drawn, or placed from another tab): reload it */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
     "5adec7eae6420940ee831f754e2f977d": {
@@ -6451,6 +6457,7 @@ export interface operations {
                 "application/json": {
                     name: string;
                     description?: string;
+                    /** @description The spread draws one card for each. */
                     positions: components["schemas"]["SpreadPosition"][];
                 };
             };
@@ -6467,7 +6474,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description Validation failure: a name (of at most 200 characters) and at least one position are required, and each position must be within the limits */
+            /** @description Validation failure: a name (of at most 200 characters) and 1 to 200 positions are required, and each position must be within the limits */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6589,7 +6596,7 @@ export interface operations {
                         success: boolean;
                         /** @description What to do next, to show the user. */
                         message: string;
-                        /** @description The link that activates the new account. Sent only outside production, only for an account just created, and only when the activation email could not be sent. */
+                        /** @description The link that activates the account. Sent only outside production, only for an account not active yet, and only when the activation email could not be sent. */
                         activation_link?: string;
                     };
                 };
@@ -6640,7 +6647,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Account activated */
+            /** @description Account activated, by this request or (the link opened twice) an earlier one; the message says which */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6653,7 +6660,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description Invalid/expired token */
+            /** @description Invalid/expired token, or a used one whose account is not active */
             422: {
                 headers: {
                     [name: string]: unknown;

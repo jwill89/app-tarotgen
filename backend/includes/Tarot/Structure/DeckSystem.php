@@ -10,6 +10,9 @@ use OpenApi\Spec as OAS;
 #[OAS\Schema(description: 'A tarot deck system (a family of decks sharing a card structure).')]
 class DeckSystem extends AbstractStructure
 {
+    /** The most cards a system can have, as the site's own forms allow. */
+    public const int MAX_CARDS = 200;
+
     #[OAS\Property(schema: new OAS\Schema(type: 'integer'))]
     public private(set) int $deck_system_id = 0;
 

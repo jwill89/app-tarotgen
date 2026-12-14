@@ -62,10 +62,25 @@ class DeckSystemData extends AbstractData
     /**
      * Null when the system couldn't be created — notably when its name is taken
      * (deck_systems.name is UNIQUE), which callers report rather than crash on.
+     * It is stored with all its cards, or not at all.
      *
      * @param array<string,mixed> $data
+     * @param list<array<string,mixed>> $cards
      */
-    public function store(array $data): ?DeckSystem
+    public function store(array $data, array $cards = []): ?DeckSystem
+    {
+        return $this->atomically(function () use ($data, $cards): ?DeckSystem {
+            $system = $this->insert($data);
+            if ($system !== null) {
+                $this->storeCards($system->deck_system_id, $cards);
+            }
+
+            return $system;
+        });
+    }
+
+    /** @param array<string,mixed> $data */
+    private function insert(array $data): ?DeckSystem
     {
         $sql = "INSERT INTO deck_systems (name, short_name, total_cards, approved, submitted_by)
                 VALUES (:name, :short_name, :total_cards, :approved, :submitted_by)";
@@ -93,30 +108,41 @@ class DeckSystemData extends AbstractData
     }
 
     /**
-     * Null when the system doesn't exist or $data holds no editable field.
+     * Null when the system doesn't exist, or there is nothing to change. The
+     * system and its cards change together, or not at all.
      *
      * @param array<string,mixed> $data
+     * @param list<array<string,mixed>>|null $cards Every card it has from now on; null to leave them.
      * @throws NameTakenException When the new name is another system's.
      */
-    public function update(int $id, array $data): ?DeckSystem
+    public function update(int $id, array $data, ?array $cards = null): ?DeckSystem
     {
         $allowed  = ['name', 'short_name', 'total_cards', 'approved'];
         $boolCols = ['approved'];
         $intCols  = ['total_cards'];
 
         try {
-            if (!$this->applyUpdate('deck_systems', $data, $allowed, ['deck_system_id' => $id], $intCols, $boolCols)) {
-                return null;
-            }
+            return $this->atomically(function () use ($id, $data, $cards, $allowed, $intCols, $boolCols): ?DeckSystem {
+                if ($this->retrieve($id) === []) {
+                    return null;
+                }
+
+                $written = $this->applyUpdate('deck_systems', $data, $allowed, ['deck_system_id' => $id], $intCols, $boolCols);
+                if ($cards !== null) {
+                    $this->deleteCards($id);
+                    $this->storeCards($id, $cards);
+                } elseif (!$written) {
+                    return null;
+                }
+
+                return $this->retrieve($id)[0] ?? null;
+            });
         } catch (PDOException $e) {
             if (self::isNameTaken($e)) {
                 throw new NameTakenException('A deck system with that name already exists.', 0, $e);
             }
             throw $e;
         }
-
-        $result = $this->retrieve($id);
-        return $result[0] ?? null;
     }
 
     /** deck_systems.name is UNIQUE (short_name isn't): the one constraint error callers report. */
@@ -125,9 +151,18 @@ class DeckSystemData extends AbstractData
         return str_contains($e->getMessage(), 'UNIQUE constraint failed: deck_systems.name');
     }
 
+    /**
+     * Delete a system and its cards. False when nothing was deleted: there is no
+     * such system, or a deck (awaiting approval or not) uses it and would be left
+     * with nameless cards.
+     */
     public function delete(int $id): bool
     {
-        $stmt = $this->db->prepare("DELETE FROM deck_systems WHERE deck_system_id = :id");
+        $stmt = $this->db->prepare(
+            'DELETE FROM deck_systems
+             WHERE deck_system_id = :id
+               AND NOT EXISTS (SELECT 1 FROM decks WHERE decks.deck_system_id = deck_systems.deck_system_id)'
+        );
         $stmt->execute([':id' => $id]);
         return $stmt->rowCount() > 0;
     }

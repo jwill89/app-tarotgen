@@ -49,6 +49,10 @@ class ReadingController extends AbstractController
     private const string ACCOUNT_LINK_INVALID = 'This account link is no longer valid. Link your account again in the plugin.';
     private const string KEY_LIMITED = 'Too many readings with this draw key. Please try again later.';
 
+    private const string READING_FINAL = 'This reading is final and can no longer be changed.';
+    private const string READING_CHANGED = 'This reading was changed somewhere else in the meantime. Reload it and try again.';
+    private const string ARRANGE_CLOSED = 'This reading can no longer be rearranged. One made without an account can be for 24 hours after it is drawn.';
+
     // Who may make a reading, as the two routes that make one document it.
     private const string DRAW_ACCESS_DOC = 'When Turnstile is configured, a request with no signed-in user (a browser '
         . 'session, or a linked plugin\'s account token) needs either a passed challenge in `turnstile_token` (a signed-out '
@@ -120,15 +124,17 @@ class ReadingController extends AbstractController
         $isOwner = $reading->isOwnedBy($viewerId);
 
         // Password gate: anyone who isn't the owner and hasn't already unlocked
-        // this reading in their session gets only the locked stub.
-        if ($reading->password_protected && !$isOwner && ($_SESSION['unlocked_readings'][$reading_id] ?? false) !== true) {
+        // this reading in their session, with the password it has now, gets only
+        // the locked stub.
+        $unlock = $_SESSION['unlocked_readings'][$reading_id] ?? null;
+        if ($reading->password_protected && !$isOwner && !(is_string($unlock) && $this->readings->isUnlockedBy($reading_id, $unlock))) {
             return $response
-                ->withJson(['locked' => true, 'reading_name' => $reading->reading_name])
+                ->withJson(['locked' => true, 'reading_id' => $reading->reading_id, 'reading_name' => $reading->reading_name])
                 ->withHeader('Cache-Control', 'private, no-store');
         }
 
         return $response
-            ->withJson($this->accessiblePayload($reading, $isOwner))
+            ->withJson($this->accessiblePayload($reading, $viewerId))
             // The response depends on the viewer's session, so it must not be cached.
             ->withHeader('Cache-Control', 'private, no-store');
     }
@@ -189,19 +195,21 @@ class ReadingController extends AbstractController
 
         if (!$reading->password_protected || $isOwner) {
             // Nothing to unlock — just return the reading.
-            return $response->withJson($this->accessiblePayload($reading, $isOwner))
+            return $response->withJson($this->accessiblePayload($reading, $viewerId))
                 ->withHeader('Cache-Control', 'private, no-store');
         }
 
         $password = (string) (($this->parsedBody($request))['password'] ?? '');
-        if (!$this->readings->verifyPassword($reading_id, $password)) {
+        $unlock   = $this->readings->unlock($reading_id, $password);
+        if ($unlock === null) {
             return Problem::respond($response, 403, 'Incorrect password.');
         }
 
-        // Remember the unlock for this session so refreshes keep working.
-        $_SESSION['unlocked_readings'][$reading_id] = true;
+        // Remember the unlock for this session so refreshes keep working, until
+        // the owner changes the password.
+        $_SESSION['unlocked_readings'][$reading_id] = $unlock;
 
-        return $response->withJson($this->accessiblePayload($reading, $isOwner))
+        return $response->withJson($this->accessiblePayload($reading, $viewerId))
             ->withHeader('Cache-Control', 'private, no-store');
     }
 
@@ -257,8 +265,7 @@ class ReadingController extends AbstractController
             $reading = $this->readingService->generate($this->parsedBody($request), $userId, $this->isAdmin($userId));
             // Return the viewer-aware payload (like getReading) so a linked owner
             // sees is_owner=true and can immediately finalize their new reading.
-            $isOwner = $userId !== null && $reading->user_id === $userId;
-            return $response->withJson($this->accessiblePayload($reading, $isOwner), 201);
+            return $response->withJson($this->accessiblePayload($reading, $userId), 201);
         } catch (ApiException $e) {
             return Problem::fromException($response, $e);
         }
@@ -315,6 +322,7 @@ class ReadingController extends AbstractController
     #[OAS\Operation\Put(
         path: '/readings/{reading_id}/placement',
         summary: 'Save spread/placement positions onto an existing reading',
+        description: 'For its owner; or, for a guest reading, anyone with its link until 24 hours after it was drawn. `can_arrange` in the reading says whether the requester may.',
         tags: ['Readings'],
         parameters: [
             new OAS\Parameter(name: 'reading_id', in: 'path', required: true, schema: new OAS\Schema(type: 'string')),
@@ -338,9 +346,9 @@ class ReadingController extends AbstractController
                     new OAS\Property(property: 'reading_id', schema: new OAS\Schema(type: 'string')),
                 ])
             ),
-            new OAS\Response(response: 403, description: 'Not the owner'),
+            new OAS\Response(response: 403, description: 'Not the owner, or a guest reading drawn more than 24 hours ago'),
             new OAS\Response(response: 404, description: "Reading not found: no such reading, one past its expiry, or someone else's private reading"),
-            new OAS\Response(response: 409, description: 'Reading is final'),
+            new OAS\Response(response: 409, description: 'Reading is final, or it changed since this request read it (more cards drawn, or placed from another tab): reload it'),
             new OAS\Response(response: 422, description: 'Position count mismatch, or a position that is not an object or is past a limit (a title over 100 characters, x or y outside 0–100), or a spread name over 100 characters'),
         ]
     )]
@@ -349,23 +357,22 @@ class ReadingController extends AbstractController
         $reading_id = $args['reading_id'] ?? '';
         $reading    = $reading_id !== '' ? $this->readings->get($reading_id) : null;
 
-        // Allow guests (by reading_id alone) or the owner — placement is done
-        // immediately after generation, before the user navigates away.
-        $userId = $this->currentUserId($request);
+        $userId     = $this->currentUserId($request);
 
         if (!($reading instanceof Reading) || !$reading->isVisibleTo($userId)) {
             return Problem::respond($response, 404, 'Reading not found.');
         }
 
-        $isOwner = $reading->isOwnedBy($userId);
-        $isGuest = $reading->user_id === null;
-
-        if (!$isOwner && !$isGuest) {
+        if ($reading->user_id !== null && !$reading->isOwnedBy($userId)) {
             return Problem::respond($response, 403, 'You do not own this reading.');
         }
 
         if ($reading->is_final) {
-            return Problem::respond($response, 409, 'This reading is final and can no longer be changed.');
+            return Problem::respond($response, 409, self::READING_FINAL);
+        }
+
+        if (!$reading->isArrangeableBy($userId)) {
+            return Problem::respond($response, 403, self::ARRANGE_CLOSED);
         }
 
         $params = $this->parsedBody($request);
@@ -375,14 +382,9 @@ class ReadingController extends AbstractController
             return Problem::invalid($response, 'body.positions', 'At least one position is required.');
         }
 
-        // Decode existing reading_info.
-        $info = json_decode($reading->reading_info, true, 512, JSON_THROW_ON_ERROR);
-        if (!is_array($info)) {
-            return Problem::respond($response, 500, 'Invalid reading data.');
-        }
-
-        $drawCount = count($info['draw'] ?? []);
-        if (count($positions) !== $drawCount) {
+        $info = $reading->info();
+        $draw = is_array($info['draw']) ? $info['draw'] : [];
+        if (count($positions) !== count($draw)) {
             return Problem::invalid($response, 'body.positions', 'Position count must match the number of drawn cards.');
         }
 
@@ -440,12 +442,10 @@ class ReadingController extends AbstractController
             'positions'   => $snappedPositions,
         ];
 
-        $updatedJson = json_encode($info, JSON_THROW_ON_ERROR);
-        $ownerId = $isOwner ? $userId : null;
-        $updated = $this->readings->updateReadingInfo($reading_id, $updatedJson, $ownerId);
+        $updated = $this->readings->updateReadingInfo($reading, json_encode($info, JSON_THROW_ON_ERROR), $reading->user_id);
 
         if ($updated === null) {
-            return Problem::respond($response, 500, 'Failed to save placement.');
+            return Problem::respond($response, 409, self::READING_CHANGED);
         }
 
         return $response->withJson(['success' => true, 'reading_id' => $reading_id]);
@@ -475,7 +475,7 @@ class ReadingController extends AbstractController
             ),
             new OAS\Response(response: 403, description: 'Not the owner'),
             new OAS\Response(response: 404, description: "Reading not found: no such reading, one past its expiry, or someone else's private reading"),
-            new OAS\Response(response: 409, description: 'Reading is final, a custom reading (which cannot draw), or every card of the deck is drawn'),
+            new OAS\Response(response: 409, description: 'Reading is final, a custom reading (which cannot draw), its deck has since been deleted, every card of the deck is drawn, or it changed since this request read it: reload it'),
         ]
     )]
     public function drawCards(Request $request, Response $response, array $args): Response|ResponseInterface
@@ -493,13 +493,10 @@ class ReadingController extends AbstractController
         }
 
         if ($reading->is_final) {
-            return Problem::respond($response, 409, 'This reading is final and can no longer be changed.');
+            return Problem::respond($response, 409, self::READING_FINAL);
         }
 
-        $info = json_decode($reading->reading_info, true, 512, JSON_THROW_ON_ERROR);
-        if (!is_array($info)) {
-            return Problem::respond($response, 500, 'Invalid reading data.');
-        }
+        $info = $reading->info();
 
         if (($info['origin'] ?? null) === 'custom') {
             return Problem::respond($response, 409, 'Custom readings cannot draw additional cards.');
@@ -511,17 +508,13 @@ class ReadingController extends AbstractController
             return Problem::fromException($response, $e);
         }
 
-        $saved = $this->readings->updateReadingInfo(
-            $reading_id,
-            json_encode($updated, JSON_THROW_ON_ERROR),
-            $userId
-        );
+        $saved = $this->readings->updateReadingInfo($reading, json_encode($updated, JSON_THROW_ON_ERROR), $userId);
 
-        if (!($saved instanceof Reading)) {
-            return Problem::respond($response, 500, 'Failed to save the new cards.');
+        if ($saved === null) {
+            return Problem::respond($response, 409, self::READING_CHANGED);
         }
 
-        return $response->withJson($this->accessiblePayload($saved, true))
+        return $response->withJson($this->accessiblePayload($saved, $userId))
             ->withHeader('Cache-Control', 'private, no-store');
     }
 
@@ -530,7 +523,6 @@ class ReadingController extends AbstractController
      * One-way: there is no endpoint to undo it. Owner-only.
      *
      * @param array<string,string> $args
-     * @throws JsonException
      */
     #[OAS\Operation\Post(
         path: '/readings/{reading_id}/finalize',
@@ -547,6 +539,7 @@ class ReadingController extends AbstractController
             ),
             new OAS\Response(response: 403, description: 'Not the owner'),
             new OAS\Response(response: 404, description: "Reading not found: no such reading, one past its expiry, or someone else's private reading"),
+            new OAS\Response(response: 409, description: 'It changed since this request read it (more cards drawn, or placed from another tab): reload it'),
         ]
     )]
     public function finalizeReading(Request $request, Response $response, array $args): Response|ResponseInterface
@@ -563,31 +556,28 @@ class ReadingController extends AbstractController
             return Problem::respond($response, 403, 'You do not own this reading.');
         }
 
-        $updated = $this->readings->markFinal($reading_id, $userId);
-        if (!($updated instanceof Reading)) {
-            return Problem::respond($response, 500, 'Failed to finalize the reading.');
+        $updated = $this->readings->markFinal($reading, $userId);
+        if ($updated === null) {
+            return Problem::respond($response, 409, self::READING_CHANGED);
         }
 
-        return $response->withJson($this->accessiblePayload($updated, true))
+        return $response->withJson($this->accessiblePayload($updated, $userId))
             ->withHeader('Cache-Control', 'private, no-store');
     }
 
     /**
-     * Build the full reading payload for a viewer allowed to see it, including
-     * the resolved author label (respecting hide_user) and whether the viewer
-     * is the owner. The journal fields (question, querent, tags) are the
-     * owner's alone: anyone else's payload doesn't carry the keys at all.
+     * Build the full reading payload for a viewer allowed to see it ($viewerId;
+     * null for a guest), including the resolved author label (respecting
+     * hide_user) and whether the viewer is the owner. The journal fields
+     * (question, querent, tags) are the owner's alone: anyone else's payload
+     * doesn't carry the keys at all.
      *
      * @return array<string,mixed>
-     * @throws JsonException
      */
-    private function accessiblePayload(Reading $reading, bool $isOwner): array
+    private function accessiblePayload(Reading $reading, ?int $viewerId): array
     {
-        // Decode reading_info so it's sent as a proper JSON object, not a string.
-        $info = json_decode($reading->reading_info, true, 512, JSON_THROW_ON_ERROR);
-        if (!is_array($info)) {
-            $info = [];
-        }
+        $info    = $reading->info();
+        $isOwner = $reading->isOwnedBy($viewerId);
 
         // Only the owner of a randomly-generated (non-custom) reading that hasn't
         // been finalized may draw additional cards into it.
@@ -604,6 +594,7 @@ class ReadingController extends AbstractController
             'is_owner'      => $isOwner,
             'is_final'      => $reading->is_final,
             'can_draw_more' => $canDrawMore,
+            'can_arrange'   => $reading->isArrangeableBy($viewerId),
             'locked'        => false,
             'visibility'    => $reading->visibility,
             'expires_at'    => $reading->expires_at,

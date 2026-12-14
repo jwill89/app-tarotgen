@@ -58,14 +58,17 @@ function toDescriptor(cred: CredentialDescriptorJson): PublicKeyCredentialDescri
 }
 
 export function usePasskeys() {
-  const { currentUser, fetchMe } = useUser()
+  const { fetchMe, setUser } = useUser()
   const passkeys = ref<Passkey[]>([])
   const loading = ref(false)
+  /** Whether the last load failed, so the page doesn't read it as having none. */
+  const loadFailed = ref(false)
 
   async function listPasskeys(): Promise<void> {
     loading.value = true
     try {
       const data = await apiFetch<Passkey[]>(endpoints.passkeys.list)
+      loadFailed.value = data === null
       if (data) {
         passkeys.value = data
       }
@@ -170,7 +173,7 @@ export function usePasskeys() {
         return { ok: false, error: signedIn.error }
       }
 
-      currentUser.value = signedIn.data.user
+      setUser(signedIn.data.user)
       return { ok: true }
     } catch (e: unknown) {
       if (e instanceof DOMException && e.name === 'NotAllowedError') {
@@ -202,7 +205,8 @@ export function usePasskeys() {
       { method: 'DELETE' },
       'Could not delete passkey.',
     )
-    if (!res.ok) {
+    // One that is already gone (removed in another tab) leaves the list too.
+    if (!res.ok && res.status !== 404) {
       return { ok: false, error: res.error }
     }
     passkeys.value = passkeys.value.filter((p) => p.passkey_id !== id)
@@ -219,7 +223,7 @@ export function usePasskeys() {
     if (!res.ok) {
       return { ok: false, error: res.error }
     }
-    currentUser.value = res.data.user
+    setUser(res.data.user)
     return { ok: true }
   }
 
@@ -233,6 +237,7 @@ export function usePasskeys() {
   return {
     passkeys,
     loading,
+    loadFailed,
     isSupported,
     listPasskeys,
     registerPasskey,

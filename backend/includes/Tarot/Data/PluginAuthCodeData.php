@@ -43,9 +43,19 @@ class PluginAuthCodeData extends AbstractData
         );
     }
 
+    /** Use a code up. False when it was used already: of two requests, only one gets true. */
     public function markUsed(int $id): bool
     {
-        $stmt = $this->db->prepare('UPDATE plugin_auth_codes SET used_at = :now WHERE id = :id');
-        return $stmt->execute([':now' => Clock::now(), ':id' => $id]);
+        $stmt = $this->db->prepare('UPDATE plugin_auth_codes SET used_at = :now WHERE id = :id AND used_at IS NULL');
+        $stmt->execute([':now' => Clock::now(), ':id' => $id]);
+
+        return $stmt->rowCount() > 0;
+    }
+
+    /** Make every code a user hasn't exchanged yet useless. */
+    public function voidForUser(int $userId): void
+    {
+        $this->db->prepare('UPDATE plugin_auth_codes SET used_at = :now WHERE user_id = :uid AND used_at IS NULL')
+            ->execute([':now' => Clock::now(), ':uid' => $userId]);
     }
 }

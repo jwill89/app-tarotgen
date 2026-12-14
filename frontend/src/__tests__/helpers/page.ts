@@ -106,9 +106,39 @@ export function dialog(title: string): HTMLElement | null {
   return heading?.closest('[role="dialog"]') ?? null
 }
 
+/** Press Escape in an open dialog, which asks it to close. */
+export async function escape(open: HTMLElement): Promise<void> {
+  open.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  await flushPromises()
+}
+
 /** The text of every toast on screen, oldest first. */
 export function toasts(): string[] {
   return [...document.body.querySelectorAll('.toast-message')].map(text)
+}
+
+/** The text of every alert in the page, in page order: what a form or a list says went wrong. */
+export function alerts(): string[] {
+  return [...document.body.querySelectorAll('[role="alert"]')]
+    .filter((el) => !el.closest('.toast, .toast-viewport'))
+    .map(text)
+}
+
+/** What is said to be wrong with a form control: the message it is described by, while it is invalid. */
+export function errorOf(control: HTMLElement): string | undefined {
+  const id = control.getAttribute('aria-describedby')
+  const message =
+    control.getAttribute('aria-invalid') === 'true' && id !== null
+      ? document.getElementById(id)
+      : null
+  return message === null ? undefined : text(message)
+}
+
+/** A beforeunload as the browser sends one, and whether the page asked to keep it. */
+export function reloadIsHeldBack(): boolean {
+  const event = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(event)
+  return event.defaultPrevented
 }
 
 /** The table row with a cell reading exactly `cell`. */
@@ -212,8 +242,8 @@ export async function typeInto(el: HTMLElement, value: string): Promise<void> {
   await flushPromises()
 }
 
-/** Type a number into a NumberField and leave it, which is when Reka commits it. */
-export async function enterNumber(el: HTMLElement, value: number): Promise<void> {
+/** Type a number into a NumberField, or clear it with '', and leave it, which is when Reka commits it. */
+export async function enterNumber(el: HTMLElement, value: number | ''): Promise<void> {
   await typeInto(el, String(value))
   el.dispatchEvent(new FocusEvent('blur'))
   await flushPromises()

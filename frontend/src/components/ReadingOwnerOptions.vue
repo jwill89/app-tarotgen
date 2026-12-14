@@ -91,7 +91,15 @@ function reset(): void {
   keep.value = 'year'
 }
 
-defineExpose({ collect, reset })
+/** Whether there is writing here that leaving the page would lose. */
+function hasContent(): boolean {
+  return (
+    [readingName, question, querent, readingNotes].some((field) => field.value.trim() !== '') ||
+    tags.value.length > 0
+  )
+}
+
+defineExpose({ collect, reset, hasContent })
 </script>
 
 <template>

@@ -2,6 +2,7 @@ import { ref, type Ref } from 'vue'
 import { apiRequest } from './apiClient'
 import { endpoints } from '@/api/endpoints'
 import { useToasts } from './useToasts'
+import { onAccountChange, useUser } from './useUser'
 import type { FavoriteSpread } from '@/types'
 
 const favorites: Ref<FavoriteSpread[]> = ref([])
@@ -10,13 +11,24 @@ const favorites: Ref<FavoriteSpread[]> = ref([])
 // a burst of identical authenticated calls (each of which the server serializes).
 let inFlight: Promise<void> | null = null
 
+onAccountChange(() => {
+  favorites.value = []
+  inFlight = null
+})
+
 export function useFavoriteSpreads() {
+  const { currentUser } = useUser()
+
   function fetchFavorites(): Promise<void> {
     if (inFlight) {
       return inFlight
     }
-    inFlight = (async () => {
+    const userId = currentUser.value?.user_id
+    const request = (async () => {
       const res = await apiRequest<FavoriteSpread[]>(endpoints.account.favorites)
+      if (currentUser.value?.user_id !== userId) {
+        return
+      }
       if (res.ok) {
         favorites.value = res.data
       } else if (res.status !== 401) {
@@ -24,9 +36,12 @@ export function useFavoriteSpreads() {
         useToasts().error(`Couldn't load your favorite spreads. ${res.error}`, { detail: res })
       }
     })().finally(() => {
-      inFlight = null
+      if (inFlight === request) {
+        inFlight = null
+      }
     })
-    return inFlight
+    inFlight = request
+    return request
   }
 
   function isFavorite(spreadType: 'public' | 'personal', spreadId: number): boolean {

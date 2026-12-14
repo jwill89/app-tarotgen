@@ -174,14 +174,26 @@ final class ReadingDataTest extends TestCase
         $this->assertNull($this->retrieved('notes1')->reading_notes);
     }
 
-    public function testVerifyPassword(): void
+    public function testAnUnlockLastsUntilThePasswordChanges(): void
     {
-        $this->data->store($this->make('r2', 1), password_hash('opensesame', PASSWORD_DEFAULT));
-        $this->assertTrue($this->data->verifyPassword('r2', 'opensesame'));
-        $this->assertFalse($this->data->verifyPassword('r2', 'wrong'));
-        // A reading with no password never verifies.
+        $hash = password_hash('opensesame', PASSWORD_BCRYPT, ['cost' => 4]);
+        $this->data->store($this->make('r2', 1), $hash);
+
+        $this->assertNull($this->data->unlock('r2', 'wrong'));
+        $mark = $this->data->unlock('r2', 'opensesame');
+        $this->assertNotNull($mark);
+        // The session keeps the mark, so it must give nothing away about the password.
+        $this->assertNotSame($hash, $mark);
+        $this->assertTrue($this->data->isUnlockedBy('r2', $mark));
+
+        // The same password set again is a new one to anyone who unlocked it before.
+        $this->data->updateMeta('r2', 1, ['password_hash' => password_hash('opensesame', PASSWORD_BCRYPT, ['cost' => 4])]);
+        $this->assertFalse($this->data->isUnlockedBy('r2', $mark));
+
+        // A reading with no password has nothing to unlock.
         $this->data->store($this->make('r3', 1));
-        $this->assertFalse($this->data->verifyPassword('r3', 'anything'));
+        $this->assertNull($this->data->unlock('r3', 'anything'));
+        $this->assertFalse($this->data->isUnlockedBy('r3', hash('sha256', '')));
     }
 
     public function testListByUserReturnsOnlyThatUsersReadings(): void
@@ -214,15 +226,15 @@ final class ReadingDataTest extends TestCase
         $this->assertFalseOrNullFinal('lockme');
 
         // Wrong owner can't lock it.
-        $this->assertNull($this->data->markFinal('lockme', 99));
+        $this->assertNull($this->data->markFinal($this->retrieved('lockme'), 99));
         $this->assertFalse($this->retrieved('lockme')->is_final);
 
         // The owner can, and a repeat call still reports the (final) state.
-        $locked = $this->data->markFinal('lockme', 5);
+        $locked = $this->data->markFinal($this->retrieved('lockme'), 5);
         $this->assertNotNull($locked);
         $this->assertTrue($locked->is_final);
 
-        $relocked = $this->data->markFinal('lockme', 5);
+        $relocked = $this->data->markFinal($locked, 5);
         $this->assertNotNull($relocked);
         $this->assertTrue($relocked->is_final);
     }
@@ -235,20 +247,20 @@ final class ReadingDataTest extends TestCase
     public function testUpdateReadingInfoAppendsDraw(): void
     {
         $this->data->store($this->make('grow', 8));
+        $seen = $this->retrieved('grow');
 
-        $updated = $this->data->updateReadingInfo(
-            'grow',
-            '{"deck_id":1,"origin":"generated","draw":[{"card_id":4}]}',
-            8
-        );
+        $updated = $this->data->updateReadingInfo($seen, '{"deck_id":1,"origin":"generated","draw":[{"card_id":4}]}', 8);
         $this->assertNotNull($updated);
 
         $info = json_decode($updated->reading_info, true);
         $this->assertCount(1, $info['draw']);
         $this->assertSame(4, $info['draw'][0]['card_id']);
 
-        // Wrong owner can't rewrite it.
-        $this->assertNull($this->data->updateReadingInfo('grow', '{"deck_id":1,"draw":[]}', 99));
+        // Wrong owner can't rewrite it, nor a guest, nor the owner from what it held before.
+        $this->assertNull($this->data->updateReadingInfo($updated, '{"deck_id":1,"draw":[]}', 99));
+        $this->assertNull($this->data->updateReadingInfo($updated, '{"deck_id":1,"draw":[]}', null));
+        $this->assertNull($this->data->updateReadingInfo($seen, '{"deck_id":1,"draw":[]}', 8));
+        $this->assertSame($updated->reading_info, $this->retrieved('grow')->reading_info);
     }
 
     public function testUpdateMetaIsScopedToTheOwner(): void

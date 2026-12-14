@@ -1,30 +1,46 @@
 <script setup lang="ts">
 import { byPrefixAndName } from '@/fontawesome'
 import { ref, computed, onMounted, useTemplateRef } from 'vue'
+import { explainSessionEnd, type ApiResult } from '@/composables/useApi'
+import { useBusyRows } from '@/composables/useBusyRows'
 import { useUserSpreads } from '@/composables/useUserSpreads'
 import { useToasts } from '@/composables/useToasts'
 import { useConfirm } from '@/composables/useConfirm'
 import { formatDateTime } from '@/utils/datetime'
 import type { UserSpread, SpreadDraft, SpreadPosition } from '@/types'
 import BaseModal from '@/components/BaseModal.vue'
+import LoadFailed from '@/components/LoadFailed.vue'
 import SpreadEditor from '@/components/admin/SpreadEditor.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import Tooltip from '@/components/Tooltip.vue'
 
-const { userSpreads, fetchUserSpreads, updateUserSpread, deleteUserSpread, submitAsPublic } =
-  useUserSpreads()
+const {
+  userSpreads,
+  userSpreadsFailed,
+  fetchUserSpreads,
+  updateUserSpread,
+  deleteUserSpread,
+  submitAsPublic,
+} = useUserSpreads()
 const toasts = useToasts()
 const { confirm } = useConfirm()
+const { isBusy, run } = useBusyRows<number>()
 
 const loading = ref(true)
 const showEditor = ref(false)
 const editingSpread = ref<UserSpread | null>(null)
 const editorRef = useTemplateRef<InstanceType<typeof SpreadEditor>>('editorRef')
 
-onMounted(async () => {
-  await fetchUserSpreads()
-  loading.value = false
-})
+async function load(): Promise<void> {
+  loading.value = true
+  try {
+    await fetchUserSpreads()
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(load)
 
 function openEdit(spread: UserSpread) {
   editingSpread.value = spread
@@ -48,22 +64,21 @@ function closeEditor() {
   editingSpread.value = null
 }
 
-async function saveEdit(payload: {
-  name: string
-  description: string
-  card_count: number
-  positions: SpreadPosition[]
-}) {
-  if (!editingSpread.value) {
-    return
-  }
-  const res = await updateUserSpread(editingSpread.value.user_spread_id, payload)
-  if (res.ok) {
-    toasts.success('Spread updated successfully.')
-    closeEditor()
-  } else {
-    editorRef.value?.setError(res.error)
-  }
+async function saveEdit(
+  spread: UserSpread,
+  payload: {
+    name: string
+    description: string
+    card_count: number
+    positions: SpreadPosition[]
+  },
+): Promise<ApiResult<UserSpread>> {
+  return explainSessionEnd(await updateUserSpread(spread.user_spread_id, payload))
+}
+
+function onSaved(): void {
+  toasts.success('Spread updated successfully.')
+  closeEditor()
 }
 
 async function handleDelete(spread: UserSpread) {
@@ -76,12 +91,13 @@ async function handleDelete(spread: UserSpread) {
   if (!ok) {
     return
   }
-  const success = await deleteUserSpread(spread.user_spread_id)
-  if (success) {
-    toasts.success('Spread deleted.')
-  } else {
-    toasts.error('Failed to delete the spread.')
-  }
+  await run(spread.user_spread_id, async () => {
+    if (await deleteUserSpread(spread.user_spread_id)) {
+      toasts.success('Spread deleted.')
+    } else {
+      toasts.error('Failed to delete the spread.')
+    }
+  })
 }
 
 async function handleSubmitPublic(spread: UserSpread) {
@@ -93,12 +109,13 @@ async function handleSubmitPublic(spread: UserSpread) {
   if (!ok) {
     return
   }
-  const success = await submitAsPublic(spread.user_spread_id)
-  if (success) {
-    toasts.success('Spread submitted for review!')
-  } else {
-    toasts.error('Failed to submit the spread. Please try again.')
-  }
+  await run(spread.user_spread_id, async () => {
+    if (await submitAsPublic(spread.user_spread_id)) {
+      toasts.success('Spread submitted for review!')
+    } else {
+      toasts.error('Failed to submit the spread. Please try again.')
+    }
+  })
 }
 </script>
 
@@ -131,6 +148,12 @@ async function handleSubmitPublic(spread: UserSpread) {
               ><FontAwesomeIcon :icon="byPrefixAndName.fas['spinner']" spin size="2x"
             /></span>
           </div>
+
+          <LoadFailed
+            v-else-if="userSpreadsFailed"
+            message="Couldn't load your spreads."
+            @retry="load"
+          />
 
           <div v-else-if="userSpreads.length === 0" class="myst-callout">
             <p>You haven't created any personal spreads yet.</p>
@@ -175,6 +198,7 @@ async function handleSubmitPublic(spread: UserSpread) {
                             type="button"
                             class="button is-info is-outlined"
                             aria-label="Edit"
+                            :disabled="isBusy(spread.user_spread_id)"
                             @click="openEdit(spread)"
                           >
                             <span class="icon"
@@ -187,6 +211,7 @@ async function handleSubmitPublic(spread: UserSpread) {
                             type="button"
                             class="button is-link is-outlined"
                             aria-label="Submit as public spread"
+                            :disabled="isBusy(spread.user_spread_id)"
                             @click="handleSubmitPublic(spread)"
                           >
                             <span class="icon"
@@ -199,6 +224,7 @@ async function handleSubmitPublic(spread: UserSpread) {
                             type="button"
                             class="button is-danger is-outlined"
                             aria-label="Delete"
+                            :disabled="isBusy(spread.user_spread_id)"
                             @click="handleDelete(spread)"
                           >
                             <span class="icon"
@@ -219,13 +245,19 @@ async function handleSubmitPublic(spread: UserSpread) {
   </section>
 
   <!-- Edit spread modal -->
-  <BaseModal :active="showEditor" title="Edit Spread" max-width="60rem" @close="closeEditor">
+  <BaseModal
+    :active="showEditor"
+    title="Edit Spread"
+    max-width="60rem"
+    @close="editorRef?.cancel()"
+  >
     <SpreadEditor
-      v-if="editorSpread"
+      v-if="editingSpread"
       ref="editorRef"
       :spread="editorSpread"
+      :save="(payload) => saveEdit(editingSpread!, payload)"
       save-label="Save Changes"
-      @save="saveEdit"
+      @saved="onSaved"
       @cancel="closeEditor"
     />
   </BaseModal>

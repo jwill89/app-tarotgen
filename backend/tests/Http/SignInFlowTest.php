@@ -37,7 +37,7 @@ final class SignInFlowTest extends HttpTestCase
         $this->assertIsString($registered['activation_link']);
 
         $this->assertSame(
-            'Your account is not activated yet. Please use the activation link sent to your email.',
+            'Your account is not activated yet. Use the activation link we emailed you, or Forgot Password: setting a new password activates it too.',
             $this->assertProblem(403, $this->signIn($this->password))
         );
 
@@ -89,7 +89,7 @@ final class SignInFlowTest extends HttpTestCase
         $again = $this->post('/auth/register', $account);
 
         // Not that the email has an account: anyone could ask that (AuthRegistrationTest).
-        $this->assertSame('That display name is already taken.', $this->assertProblem(409, $again));
+        $this->assertStringStartsWith('That display name is already taken.', $this->assertProblem(409, $again));
         $this->assertSame(1, $this->rowCount('users'));
     }
 

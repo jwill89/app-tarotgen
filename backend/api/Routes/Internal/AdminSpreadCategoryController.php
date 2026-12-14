@@ -8,7 +8,6 @@ use Slim\Http\ServerRequest as Request;
 use Slim\Http\Response;
 use Tarot\Exception\NameTakenException;
 use Tarot\Repository\SpreadCategoryRepository;
-use Tarot\Structure\SpreadCategory;
 use OpenApi\Spec as OAS;
 
 /**
@@ -171,19 +170,12 @@ class AdminSpreadCategoryController extends AbstractController
     )]
     public function reorder(Request $request, Response $response): Response|ResponseInterface
     {
-        $ids = $this->parsedBody($request)['category_ids'] ?? null;
-        $current = array_map(static fn(SpreadCategory $c): int => $c->category_id, $this->categories->all());
-
+        $ids   = $this->parsedBody($request)['category_ids'] ?? null;
         $order = is_array($ids) && array_is_list($ids) ? self::ids($ids) : null;
-        $sorted = $order ?? [];
-        sort($sorted);
-        sort($current);
 
-        if ($order === null || $sorted !== $current) {
+        if ($order === null || !$this->categories->reorder($order)) {
             return Problem::invalid($response, 'body.category_ids', 'Send every category id once, in the new order.');
         }
-
-        $this->categories->reorder($order);
 
         return $response->withJson($this->categories->all());
     }
@@ -207,8 +199,13 @@ class AdminSpreadCategoryController extends AbstractController
     )]
     public function delete(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $category = $this->categories->find((int) ($args['category_id'] ?? 0));
+        $categoryId = (int) ($args['category_id'] ?? 0);
+        if ($this->categories->delete($categoryId)) {
+            return $response->withStatus(204);
+        }
 
+        // Nothing was deleted: say why.
+        $category = $this->categories->find($categoryId);
         if ($category === null) {
             return Problem::respond($response, 404, 'Category not found.');
         }
@@ -224,17 +221,11 @@ class AdminSpreadCategoryController extends AbstractController
             );
         }
 
-        if (count($this->categories->all()) === 1) {
-            return Problem::respond(
-                $response,
-                409,
-                'Keep at least one category: a spread with none chosen goes into the first.'
-            );
-        }
-
-        $this->categories->delete($category->category_id);
-
-        return $response->withStatus(204);
+        return Problem::respond(
+            $response,
+            409,
+            'Keep at least one category: a spread with none chosen goes into the first.'
+        );
     }
 
     /**

@@ -111,6 +111,19 @@ describe('MarkdownEditor', () => {
     expect(editor.updates.at(-1)).toBe('Hello')
   })
 
+  it('leaves the link alone when the prompt is canceled', async () => {
+    vi.stubGlobal('prompt', () => null)
+    const editor = await mountEditor('[Hello](https://tarotgen.io/)')
+    await selectAll(editor)
+
+    await press(editor, 'Link')
+
+    expect(editor.updates).toEqual([])
+    expect(editor.textbox().element.querySelector('a')?.getAttribute('href')).toBe(
+      'https://tarotgen.io/',
+    )
+  })
+
   it('reports an emptied editor as empty markdown', async () => {
     const editor = await mountEditor('Hello')
     await selectAll(editor)

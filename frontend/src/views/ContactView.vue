@@ -1,16 +1,26 @@
 <script setup lang="ts">
+/**
+ * Write to the site's owner. A visitor says who they are; someone signed in
+ * writes as their account. What is missing is said beside its field, and why a
+ * message wasn't sent, beside the button.
+ */
 import { byPrefixAndName } from '@/fontawesome'
-import { ref, onMounted, useTemplateRef } from 'vue'
+import { ref, useTemplateRef, watch } from 'vue'
 import { useUser } from '@/composables/useUser'
 import { useToasts } from '@/composables/useToasts'
 import { useContact } from '@/composables/useContact'
+import { useFormErrors } from '@/composables/useFormErrors'
+import FieldError from '@/components/FieldError.vue'
 import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import TurnstileWidget from '@/components/TurnstileWidget.vue'
 
 const { currentUser, isLoggedIn } = useUser()
-const { success: toastSuccess, error: toastError } = useToasts()
+const toasts = useToasts()
 const { sendMessage } = useContact()
+
+const ids = { name: 'contact-name', email: 'contact-email', message: 'contact-message' }
+const { errors, formError, check, showRefusal, control } = useFormErrors(ids)
 
 const name = ref('')
 const email = ref('')
@@ -22,35 +32,52 @@ const turnstileToken = ref('')
 const turnstileEnabled = ref(false)
 const turnstile = useTemplateRef('turnstile')
 
-onMounted(() => {
-  if (currentUser.value) {
-    name.value = currentUser.value.display_name
-    email.value = currentUser.value.email
-  }
-})
+// The fields are the account's own and can't be typed in, so they follow it: it
+// can be known only after the page has opened, or change while it is open.
+watch(
+  currentUser,
+  (user) => {
+    if (user) {
+      name.value = user.display_name
+      email.value = user.email
+    }
+  },
+  { immediate: true },
+)
 
-async function submit() {
-  if (!name.value.trim() || !email.value.trim() || !message.value.trim()) {
-    toastError('Please fill out all fields.')
+async function submit(): Promise<void> {
+  if (submitting.value) {
+    return
+  }
+  const address = email.value.trim()
+  const complete = check({
+    name: !name.value.trim() && 'Enter your name.',
+    email:
+      (!address && 'Enter your email address.') ||
+      (!/^\S+@\S+$/.test(address) && 'Enter a whole email address, like you@example.com.'),
+    message: !message.value.trim() && 'Write a message.',
+  })
+  if (!complete) {
     return
   }
 
   submitting.value = true
-  const result = await sendMessage(
-    { name: name.value, email: email.value, message: message.value },
-    turnstileToken.value,
-  )
-  submitting.value = false
-
-  if (!result.ok) {
-    toastError(result.error)
-    // The challenge token is single-use; reset so the visitor can retry.
-    turnstile.value?.reset()
-    return
+  try {
+    const result = await sendMessage(
+      { name: name.value, email: address, message: message.value },
+      turnstileToken.value,
+    )
+    if (!result.ok) {
+      showRefusal(result)
+      // The challenge token is single-use; reset so the visitor can retry.
+      turnstile.value?.reset()
+      return
+    }
+    submitted.value = true
+    toasts.success('Your message has been sent!')
+  } finally {
+    submitting.value = false
   }
-
-  submitted.value = true
-  toastSuccess('Your message has been sent!')
 }
 
 function resetForm() {
@@ -87,51 +114,54 @@ function resetForm() {
           </div>
         </div>
 
-        <form v-else @submit.prevent="submit">
+        <form v-else novalidate @submit.prevent="submit">
           <div class="field">
             <label for="contact-name" class="label">Name</label>
             <div class="control has-icons-left">
               <input
+                v-bind="control('name')"
                 id="contact-name"
                 v-model="name"
                 class="input"
                 type="text"
                 placeholder="Your name"
                 :disabled="isLoggedIn"
-                required
               />
               <span class="icon is-small is-left"
                 ><FontAwesomeIcon :icon="byPrefixAndName.fas['user']"
               /></span>
             </div>
+            <FieldError :control="ids.name" :message="errors.name" />
           </div>
 
           <div class="field">
             <label for="contact-email" class="label">Email</label>
             <div class="control has-icons-left">
               <input
+                v-bind="control('email')"
                 id="contact-email"
                 v-model="email"
                 class="input"
                 type="email"
                 placeholder="your@email.com"
                 :disabled="isLoggedIn"
-                required
               />
               <span class="icon is-small is-left"
                 ><FontAwesomeIcon :icon="byPrefixAndName.fas['envelope']"
               /></span>
             </div>
+            <FieldError :control="ids.email" :message="errors.email" />
           </div>
 
           <div class="field">
-            <span id="contact-message" class="label">Message</span>
+            <span id="contact-message-label" class="label">Message</span>
             <MarkdownEditor
+              v-bind="control('message')"
               v-model="message"
-              labelledby="contact-message"
+              labelledby="contact-message-label"
               placeholder="Write your message… Markdown is supported."
-              :rows="6"
             />
+            <FieldError :control="ids.message" :message="errors.message" />
           </div>
 
           <TurnstileWidget
@@ -139,6 +169,10 @@ function resetForm() {
             v-model="turnstileToken"
             v-model:enabled="turnstileEnabled"
           />
+
+          <div v-if="formError" class="notification is-danger is-light" role="alert">
+            {{ formError }}
+          </div>
 
           <div class="field">
             <div class="control">

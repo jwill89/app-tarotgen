@@ -2,9 +2,12 @@
 
 namespace Tarot\Data;
 
+use Closure;
 use PDO;
 use PDOStatement;
 use RuntimeException;
+use Tarot\Database\Transaction;
+use Tarot\Utility\Input;
 
 /**
  * Shared database plumbing for the Data layer: a PDO handle plus a couple of
@@ -40,6 +43,19 @@ abstract class AbstractData
     private const int FETCH_MODE = PDO::FETCH_CLASS | PDO::FETCH_PROPS_LATE;
 
     public function __construct(protected readonly PDO $db) {}
+
+    /**
+     * Run several statements as one change, or as part of the caller's when one
+     * is already open ({@see Transaction}).
+     *
+     * @template T
+     * @param Closure(): T $work
+     * @return T
+     */
+    protected function atomically(Closure $work): mixed
+    {
+        return new Transaction($this->db)->run($work);
+    }
 
     /**
      * Run a parameterless query and return the executed statement.
@@ -106,7 +122,7 @@ abstract class AbstractData
      * @param string[]            $allowed  Columns that may be updated.
      * @param array<string,mixed> $where    Column => value identifying the row(s).
      * @param string[]            $intCols  Columns cast to int.
-     * @param string[]            $boolCols Columns cast to a 0/1 int.
+     * @param string[]            $boolCols Columns cast to a 0/1 int, the text "false" to 0.
      */
     protected function applyUpdate(
         string $table,
@@ -127,7 +143,7 @@ abstract class AbstractData
             $fields[] = "{$key} = :{$key}";
 
             if (in_array($key, $boolCols, true)) {
-                $params[":{$key}"] = (int) (bool) $value;
+                $params[":{$key}"] = (int) Input::bool($value);
             } elseif (in_array($key, $intCols, true)) {
                 $params[":{$key}"] = (int) $value;
             } else {

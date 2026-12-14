@@ -34,6 +34,23 @@ describe('storage', () => {
     expect(local.get('anything', 'safe')).toBe('safe')
   })
 
+  it('treats storage the browser blocks outright as empty', () => {
+    // With site data blocked, naming localStorage at all is what throws.
+    const blocked = () => {
+      throw new DOMException('denied', 'SecurityError')
+    }
+    vi.spyOn(window, 'localStorage', 'get').mockImplementation(blocked)
+    vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(blocked)
+
+    for (const store of [local, session]) {
+      expect(store.get('anything', 'safe')).toBe('safe')
+      expect(() => {
+        store.set('anything', 1)
+        store.remove('anything')
+      }).not.toThrow()
+    }
+  })
+
   it('swallows write errors instead of throwing (e.g. quota exceeded)', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('QuotaExceededError')

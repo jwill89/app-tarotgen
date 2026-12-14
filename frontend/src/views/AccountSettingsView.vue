@@ -8,6 +8,7 @@ import { usePasskeys } from '@/composables/usePasskeys'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToasts } from '@/composables/useToasts'
 import { usePluginLink } from '@/composables/usePluginLink'
+import LoadFailed from '@/components/LoadFailed.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import Tooltip from '@/components/Tooltip.vue'
 import { endpoints } from '@/api/endpoints'
@@ -30,6 +31,7 @@ const toasts = useToasts()
 const {
   passkeys,
   loading: passkeysLoading,
+  loadFailed: passkeysFailed,
   isSupported: passkeySupported,
   listPasskeys,
   registerPasskey,
@@ -116,6 +118,9 @@ const pwSaving = ref(false)
 const pwError = ref('')
 
 async function savePassword() {
+  if (pwSaving.value) {
+    return
+  }
   pwError.value = ''
   if (newPassword.value !== confirmPassword.value) {
     pwError.value = 'New passwords do not match.'
@@ -126,6 +131,8 @@ async function savePassword() {
     const res = await changePassword(currentPassword.value, newPassword.value)
     if (res.ok) {
       toasts.success('Password changed. Your other sessions were signed out.')
+      // The change unlinked every app too.
+      void loadPluginTokens()
       currentPassword.value = ''
       newPassword.value = ''
       confirmPassword.value = ''
@@ -174,6 +181,9 @@ const deleting = ref(false)
 const deleteError = ref('')
 
 async function removeAccount() {
+  if (deleting.value) {
+    return
+  }
   deleteError.value = ''
   if (!deletePassword.value) {
     deleteError.value = 'Enter your password to confirm.'
@@ -249,6 +259,8 @@ async function unlinkGoogle() {
     await fetchMe()
   } else {
     googleError.value = res.error ?? 'Could not unlink Google account.'
+    // What the account can still sign in with may have changed in another tab.
+    await fetchMe()
   }
   unlinking.value = false
 }
@@ -256,6 +268,9 @@ async function unlinkGoogle() {
 // ── Passkey management ──────────────────────────────────────────
 
 async function addPasskey() {
+  if (passkeyRegistering.value) {
+    return
+  }
   passkeyError.value = ''
   const name = passkeyName.value.trim() || 'My Passkey'
   passkeyRegistering.value = true
@@ -293,11 +308,12 @@ async function removePasskey(id: number, name: string) {
 }
 
 async function editPasskeyName(id: number, currentName: string) {
-  const newName = prompt('Rename passkey:', currentName)
-  if (!newName || newName.trim() === currentName) {
+  const newName = prompt('Rename passkey:', currentName)?.trim()
+  if (!newName || newName === currentName) {
     return
   }
-  const res = await renamePasskey(id, newName.trim())
+  passkeyError.value = ''
+  const res = await renamePasskey(id, newName)
   if (res.ok) {
     toasts.success('Passkey renamed.')
   } else {
@@ -329,6 +345,8 @@ async function handleTogglePasswordLogin() {
       toasts.success(newState ? 'Password login disabled.' : 'Password login re-enabled.')
     } else {
       passkeyError.value = res.error ?? 'Could not update setting.'
+      // What the account can still sign in with may have changed in another tab.
+      await fetchMe()
     }
   } finally {
     passkeyTogglingPw.value = false
@@ -339,13 +357,15 @@ async function handleTogglePasswordLogin() {
 const { listTokens, revokeToken } = usePluginLink()
 const pluginTokens = ref<PluginToken[]>([])
 const pluginTokensLoading = ref(false)
+const pluginTokensFailed = ref(false)
 
 async function loadPluginTokens() {
   pluginTokensLoading.value = true
-  try {
-    pluginTokens.value = await listTokens()
-  } finally {
-    pluginTokensLoading.value = false
+  const tokens = await listTokens()
+  pluginTokensLoading.value = false
+  pluginTokensFailed.value = tokens === null
+  if (tokens) {
+    pluginTokens.value = tokens
   }
 }
 
@@ -542,7 +562,13 @@ async function revokePluginToken(token: PluginToken) {
             </div>
 
             <!-- Existing passkeys -->
-            <div v-if="passkeys.length > 0" class="mb-4">
+            <LoadFailed
+              v-if="passkeysFailed"
+              message="Couldn't load your passkeys."
+              :loading="passkeysLoading"
+              @retry="listPasskeys"
+            />
+            <div v-else-if="passkeys.length > 0" class="mb-4">
               <div v-for="pk in passkeys" :key="pk.passkey_id" class="passkey-item">
                 <div class="passkey-info">
                   <span class="icon has-text-info"
@@ -694,7 +720,13 @@ async function revokePluginToken(token: PluginToken) {
               revoked plugin must link again to reconnect. Changing or resetting your password
               revokes every linked app.
             </p>
-            <div v-if="pluginTokens.length > 0" class="mb-2">
+            <LoadFailed
+              v-if="pluginTokensFailed"
+              message="Couldn't load your linked apps."
+              :loading="pluginTokensLoading"
+              @retry="loadPluginTokens"
+            />
+            <div v-else-if="pluginTokens.length > 0" class="mb-2">
               <div v-for="t in pluginTokens" :key="t.id" class="passkey-item">
                 <div class="passkey-info">
                   <span class="passkey-name">{{ t.label }}</span>

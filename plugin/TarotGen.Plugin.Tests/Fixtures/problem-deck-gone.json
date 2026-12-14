@@ -1,0 +1,9 @@
+{
+  "type": "about:blank",
+  "title": "Unprocessable Entity",
+  "status": 422,
+  "detail": "InvalidDeckID",
+  "errors": [
+    { "message": "InvalidDeckID", "location": "body.deck_id" }
+  ]
+}

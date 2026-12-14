@@ -99,6 +99,28 @@ describe('useFavoriteDecks.fetchFavoriteDecks', () => {
     ])
   })
 
+  it("never shows one reader's favorites to the next at the same browser", async () => {
+    const answers: ((r: Response) => void)[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>((resolve) => answers.push(resolve))),
+    )
+    const { favoriteDecks, fetchFavoriteDecks } = useFavoriteDecks()
+    favoriteDecks.value = [3]
+    const first = fetchFavoriteDecks()
+
+    signIn(testUser({ user_id: 8 }))
+    expect(favoriteDecks.value).toEqual([])
+    const second = fetchFavoriteDecks()
+    answers[0]?.(new Response('[3]'))
+    await first
+    expect(favoriteDecks.value).toEqual([])
+
+    answers[1]?.(new Response('[5]'))
+    await second
+    expect(favoriteDecks.value).toEqual([5])
+  })
+
   it('unstars a starred deck through its own URL', async () => {
     const api = stubApi({ 'DELETE /account/favorite-decks/3': { status: 204 } })
     const { favoriteDecks, toggleFavorite } = useFavoriteDecks()

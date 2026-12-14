@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import ActivateView from '@/views/ActivateView.vue'
 import { mountWithApp, cleanup, stubApi, problem } from './helpers/app'
+import { button, click } from './helpers/page'
 
 const text = (el: Element) => el.textContent.replace(/\s+/g, ' ').trim()
 const pageText = () => text(document.body)
@@ -38,7 +39,19 @@ describe('ActivateView', () => {
     expect(pageText()).toContain('Your account is now active.')
   })
 
-  it('explains a refused link and offers to register again', async () => {
+  it('tries again when the server could not be reached, keeping the link', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')))
+    await mountWithApp(ActivateView, { path: '/activate?token=tok123' })
+
+    expect(pageText()).toContain("Couldn't activate your account.")
+    expect(links()).not.toContainEqual(['Register again', '/register'])
+    stubApi({ 'POST /auth/activate': { body: { message: 'Your account is now active.' } } })
+    await click(button('Try again'))
+
+    expect(pageText()).toContain('Your account is now active.')
+  })
+
+  it('explains a refused link and offers to log in or register again', async () => {
     stubApi({
       'POST /auth/activate': {
         status: 422,
@@ -48,6 +61,7 @@ describe('ActivateView', () => {
     await mountWithApp(ActivateView, { path: '/activate?token=old' })
 
     expect(pageText()).toContain('This activation link has expired.')
+    expect(links()).toContainEqual(['Log In', '/login'])
     expect(links()).toContainEqual(['Register again', '/register'])
   })
 

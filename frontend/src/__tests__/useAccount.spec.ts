@@ -108,11 +108,14 @@ describe('useAccount changes', () => {
 
     const res = await useAccount().updateReading('a', { hide_user: true })
 
-    expect(fetchMock).toHaveBeenCalledWith('/api/account/readings/a', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ hide_user: true }),
-    })
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/account/readings/a',
+      expect.objectContaining({
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hide_user: true }),
+      }),
+    )
     expect(res).toEqual({ ok: true, reading: { reading_id: 'a', hide_user: true } })
   })
 
@@ -177,12 +180,18 @@ describe('useAccount readings', () => {
   })
 
   it('says why a reading could not be deleted', async () => {
-    stubApi({ 'DELETE /account/readings/a': { status: 404 } })
+    stubApi({ 'DELETE /account/readings/a': { status: 500 } })
 
     expect(await useAccount().deleteReading('a')).toEqual({
       ok: false,
       error: 'Could not delete reading.',
     })
+  })
+
+  it('counts a reading that is already gone as deleted', async () => {
+    stubApi({ 'DELETE /account/readings/a': { status: 404 } })
+
+    expect(await useAccount().deleteReading('a')).toEqual({ ok: true })
   })
 })
 
@@ -246,7 +255,7 @@ describe('useAccount profile', () => {
     })
 
     expect(await useAccount().endOtherSessions()).toEqual({ ok: true, ended: 2 })
-    expect(api.mock.calls[0]?.[1]).toEqual({ method: 'POST' })
+    expect(api.mock.calls[0]?.[1]).toMatchObject({ method: 'POST' })
   })
 
   it("passes on the server's reason when the other devices can't be signed out", async () => {

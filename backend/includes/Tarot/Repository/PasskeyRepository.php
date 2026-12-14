@@ -27,7 +27,8 @@ readonly class PasskeyRepository
         return $this->data->getCredentialIds($userId);
     }
 
-    public function create(int $userId, string $credentialId, string $publicKeyPem, string $name, int $signCount): int
+    /** The new passkey's id, or null when the credential is registered already. */
+    public function create(int $userId, string $credentialId, string $publicKeyPem, string $name, int $signCount): ?int
     {
         return $this->data->create($userId, $credentialId, $publicKeyPem, $name, $signCount);
     }

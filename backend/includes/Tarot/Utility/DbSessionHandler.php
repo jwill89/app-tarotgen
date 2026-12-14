@@ -32,8 +32,12 @@ use Throwable;
  * lifetime() reads remember_me — rather than by parsing $data, whose format
  * depends on session.serialize_handler. No foreign key: a request still in
  * flight when its account is deleted must be able to finish its session write.
+ *
+ * Ending a session is final. A request that was already under way with it when
+ * it ended saves nothing (write()): putting the row back would sign in again
+ * whoever the password change, the reset or the sign-out just shut out.
  */
-final readonly class DbSessionHandler implements SessionHandlerInterface, SessionUpdateTimestampHandlerInterface
+final class DbSessionHandler implements SessionHandlerInterface, SessionUpdateTimestampHandlerInterface
 {
     /**
      * Slide an idle session's stored expiry at most once every WRITE_THROTTLE
@@ -45,7 +49,10 @@ final readonly class DbSessionHandler implements SessionHandlerInterface, Sessio
      */
     private const int WRITE_THROTTLE = 300;
 
-    public function __construct(private PDO $db) {}
+    /** @var array<string,true> The sessions (by stored key) this request found in the store. */
+    private array $resumed = [];
+
+    public function __construct(private readonly PDO $db) {}
 
     #[\Override]
     public function open(string $path, string $name): bool
@@ -67,10 +74,15 @@ final readonly class DbSessionHandler implements SessionHandlerInterface, Sessio
             $stmt = $this->db->prepare(
                 'SELECT data FROM sessions WHERE id = :id AND expires > :now'
             );
-            $stmt->execute([':id' => $this->key($id), ':now' => time()]);
+            $key = $this->key($id);
+            $stmt->execute([':id' => $key, ':now' => time()]);
             $data = $stmt->fetchColumn();
+            if ($data === false) {
+                return '';
+            }
+            $this->resumed[$key] = true;
 
-            return $data === false ? '' : (string) $data;
+            return (string) $data;
         } catch (Throwable $e) {
             // A storage hiccup should degrade to "not logged in", never 500 the
             // entire site on every request.
@@ -79,18 +91,25 @@ final readonly class DbSessionHandler implements SessionHandlerInterface, Sessio
         }
     }
 
-    /** Insert or update the session payload with a fresh sliding expiry and its owner. */
+    /**
+     * Store the session payload with a fresh sliding expiry and its owner. A
+     * session this request started is added; one it resumed is only updated, so
+     * one ended in the meantime stays ended.
+     */
     #[\Override]
     public function write(string $id, string $data): bool
     {
         try {
+            $key  = $this->key($id);
             $stmt = $this->db->prepare(
-                'INSERT INTO sessions (id, data, expires, user_id) VALUES (:id, :data, :exp, :user)
-                 ON CONFLICT(id) DO UPDATE SET data = excluded.data, expires = excluded.expires, user_id = excluded.user_id'
+                isset($this->resumed[$key])
+                    ? 'UPDATE sessions SET data = :data, expires = :exp, user_id = :user WHERE id = :id'
+                    : 'INSERT INTO sessions (id, data, expires, user_id) VALUES (:id, :data, :exp, :user)
+                       ON CONFLICT(id) DO UPDATE SET data = excluded.data, expires = excluded.expires, user_id = excluded.user_id'
             );
 
             return $stmt->execute([
-                ':id'   => $this->key($id),
+                ':id'   => $key,
                 ':data' => $data,
                 ':exp'  => time() + $this->lifetime(),
                 ':user' => Session::userId(),
@@ -122,15 +141,11 @@ final readonly class DbSessionHandler implements SessionHandlerInterface, Sessio
      */
     public function destroyForUser(int $userId, ?string $exceptId = null): int
     {
-        $params = [':user' => $userId, ':except' => $exceptId === null ? '' : $this->key($exceptId)];
+        $ended = $this->db->prepare('DELETE FROM sessions WHERE user_id = :user AND id <> :except RETURNING expires');
+        $ended->execute([':user' => $userId, ':except' => $exceptId === null ? '' : $this->key($exceptId)]);
+        $now = time();
 
-        $live = $this->db->prepare('SELECT COUNT(*) FROM sessions WHERE user_id = :user AND id <> :except AND expires > :now');
-        $live->execute($params + [':now' => time()]);
-        $ended = (int) $live->fetchColumn();
-
-        $this->db->prepare('DELETE FROM sessions WHERE user_id = :user AND id <> :except')->execute($params);
-
-        return $ended;
+        return count(array_filter($ended->fetchAll(PDO::FETCH_COLUMN), static fn(mixed $expires): bool => (int) $expires > $now));
     }
 
     /** Sweep expired rows. Called by PHP's probabilistic GC (see Session::start). */
@@ -188,6 +203,9 @@ final readonly class DbSessionHandler implements SessionHandlerInterface, Sessio
             $sel = $this->db->prepare('SELECT expires, user_id FROM sessions WHERE id = :id');
             $sel->execute([':id' => $key]);
             $current = $sel->fetch(PDO::FETCH_NUM);
+            // Left open, the read would hold the UPDATE to its snapshot of the
+            // database, and SQLite refuses that one if anyone has written since.
+            $sel->closeCursor();
             if (
                 is_array($current)
                 && ($newExp - (int) $current[0]) < self::WRITE_THROTTLE

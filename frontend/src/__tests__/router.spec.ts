@@ -13,7 +13,9 @@ async function freshApp(user: User | null = null) {
   const { default: router, markAuthChecked } = await import('@/router')
   const { useUser } = await import('@/composables/useUser')
   useUser().currentUser.value = user
-  return { router, markAuthChecked, useUser }
+  const { useConfirm } = await import('@/composables/useConfirm')
+  const { useToasts } = await import('@/composables/useToasts')
+  return { router, markAuthChecked, useUser, useConfirm, useToasts }
 }
 
 const meta = (name: string) =>
@@ -197,6 +199,21 @@ describe('router session revalidation', () => {
     expect(api).toHaveBeenCalledTimes(2)
   })
 
+  it('asks again soon after a check the server could not answer, staying signed in', async () => {
+    const api = stubApi({ [ME]: { status: 503, body: problem('Down.') } })
+    const { router } = await freshApp(testUser())
+
+    await router.push('/account')
+    expect(router.currentRoute.value.name).toBe('dashboard')
+    vi.setSystemTime(Date.now() + 5_000)
+    await router.push('/account/readings')
+    expect(api).toHaveBeenCalledTimes(1)
+
+    vi.setSystemTime(Date.now() + 6_000)
+    await router.push('/account/settings')
+    expect(api).toHaveBeenCalledTimes(2)
+  })
+
   it('skips the check right after the app has just made one', async () => {
     const api = stubApi({})
     const { router, markAuthChecked } = await freshApp(testUser())
@@ -214,6 +231,74 @@ describe('router session revalidation', () => {
     await router.push('/contact')
 
     expect(api).not.toHaveBeenCalled()
+  })
+})
+
+describe('router between pages', () => {
+  beforeEach(() => {
+    sessionStorage.clear()
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  /** On a page, with a link to one whose code the server no longer has. */
+  async function besideAMissingPage() {
+    const fresh = await freshApp()
+    await fresh.router.push('/privacy')
+    fresh.router.addRoute({
+      path: '/gone',
+      component: () => Promise.reject(new TypeError('Failed to fetch the module')),
+    })
+    return fresh
+  }
+
+  it('loads the app afresh for a page whose code a deploy replaced', async () => {
+    const { router } = await besideAMissingPage()
+    const assign = vi.fn()
+    vi.stubGlobal('location', { pathname: '/privacy', assign })
+    stubApi({ 'GET /config': { body: {} } })
+
+    await expect(router.push('/gone')).rejects.toThrow('Failed to fetch the module')
+
+    await soon(() => expect(assign).toHaveBeenCalledExactlyOnceWith('/gone'))
+  })
+
+  it("says the page couldn't load when the server can't be reached", async () => {
+    const { router, useToasts } = await besideAMissingPage()
+    stubApi({ 'GET /config': { status: 503, body: problem('Down.') } })
+
+    await expect(router.push('/gone')).rejects.toThrow('Failed to fetch the module')
+
+    await soon(() =>
+      expect(useToasts().toasts.value.map((t) => t.message)).toEqual([
+        "Couldn't load that page. Check your connection and try again.",
+      ]),
+    )
+    expect(router.currentRoute.value.name).toBe('privacy-policy')
+  })
+
+  it('takes a question the last page asked away with it, answered no', async () => {
+    const { router, useConfirm } = await freshApp()
+    await router.push('/privacy')
+    const answer = useConfirm().confirm({ message: 'Delete this spread?' })
+
+    await router.push('/contact')
+
+    await expect(answer).resolves.toBe(false)
+    expect(useConfirm().state.value.active).toBe(false)
+  })
+
+  it('leaves the question up when only the query changes', async () => {
+    const { router, useConfirm } = await freshApp()
+    await router.push('/privacy')
+    void useConfirm().confirm({ message: 'Delete this spread?' })
+
+    await router.push('/privacy?page=2')
+
+    expect(useConfirm().state.value.active).toBe(true)
+    useConfirm().settle(false)
   })
 })
 

@@ -3,6 +3,7 @@ import { h, ref } from 'vue'
 import { flushPromises } from '@vue/test-utils'
 import TurnstileWidget from '@/components/TurnstileWidget.vue'
 import { mountWithApp, cleanup, stubApi, problem } from './helpers/app'
+import { button, click } from './helpers/page'
 
 const SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
 
@@ -77,12 +78,23 @@ describe('TurnstileWidget', () => {
     expect(scripts).toEqual([])
   })
 
-  it('stays off when the config cannot be loaded', async () => {
+  it('says so when the config cannot be loaded, and tries again when asked', async () => {
     stubApi({ 'GET /config': { status: 500, body: problem('Boom') } })
+    const { enabled, shown } = await mountWidget()
 
-    const { enabled } = await mountWidget()
-
+    // Whether a challenge is needed isn't known, so the form isn't held for one.
     expect(enabled.value).toBe(false)
+    expect(shown()).toBe(true)
+    expect(document.body.textContent).toContain("The security check couldn't load")
+
+    stubApi({ 'GET /config': { body: { turnstile_sitekey: 'site-key-1' } } })
+    const turnstile = fakeTurnstile()
+    window.turnstile = turnstile.api
+    await click(button('Try again'))
+
+    expect(enabled.value).toBe(true)
+    expect(turnstile.api.render).toHaveBeenCalledTimes(1)
+    expect(document.body.textContent).not.toContain("The security check couldn't load")
   })
 
   it('renders the challenge with the site key and reports the solved token', async () => {
@@ -142,19 +154,46 @@ describe('TurnstileWidget', () => {
 
   // The script's load is shared module state for the whole file: this test
   // leaves it failed (so forgotten), and the next one loads it for good.
-  it('shows no challenge when the script fails to load, and tries again next time', async () => {
+  it('explains a script that fails to load, and fetches it again when asked', async () => {
     stubApi({ 'GET /config': { body: { turnstile_sitekey: 'site-key-1' } } })
     const turnstile = fakeTurnstile()
-    const first = await mountWidget()
+    const { token, enabled } = await mountWidget()
 
     await settleScript(0, 'error')
-    expect(first.token.value).toBe('')
+    expect(token.value).toBe('')
+    expect(enabled.value).toBe(true)
     expect(turnstile.api.render).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain("The security check couldn't load")
 
-    await cleanup()
-    await mountWidget()
+    await click(button('Try again'))
     expect(scripts.map((s) => s.src)).toEqual([SCRIPT, SCRIPT])
+    expect(button('Try again').disabled).toBe(true)
     await settleScript(1, 'error')
+    expect(button('Try again').disabled).toBe(false)
+  })
+
+  it('takes a script that loads without the challenge in it for a failure', async () => {
+    stubApi({ 'GET /config': { body: { turnstile_sitekey: 'site-key-1' } } })
+    await mountWidget()
+
+    await settleScript(0, 'load')
+
+    expect(document.body.textContent).toContain("The security check couldn't load")
+  })
+
+  it('stops waiting for a script that never answers', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      stubApi({ 'GET /config': { body: { turnstile_sitekey: 'site-key-1' } } })
+      await mountWidget()
+      expect(document.body.textContent).not.toContain("The security check couldn't load")
+
+      await vi.advanceTimersByTimeAsync(15_000)
+
+      expect(document.body.textContent).toContain("The security check couldn't load")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('loads the script once, async, and renders when it arrives', async () => {

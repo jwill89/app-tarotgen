@@ -15,11 +15,14 @@ public sealed class Catalog
 {
     public static readonly Catalog Empty = new([], []);
 
+    private readonly Dictionary<int, Deck> decksById;
+
     public Catalog(IEnumerable<Deck> decks, IEnumerable<Spread> spreads)
     {
         this.Spreads = spreads.OrderBy(s => s.CardCount).ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ToList();
         this.SpreadGroups = GroupSpreads(this.Spreads);
         this.DeckGroups = GroupDecks(decks);
+        this.decksById = this.Decks.ToDictionary(d => d.DeckId);
     }
 
     /// <summary>Every spread, fewest cards first, then by name.</summary>
@@ -32,7 +35,7 @@ public sealed class Catalog
     /// <summary>Every deck, in the order the picker lists them.</summary>
     public IEnumerable<Deck> Decks => this.DeckGroups.SelectMany(g => g.Decks);
 
-    public Deck? DeckById(int? id) => this.Decks.FirstOrDefault(d => d.DeckId == id);
+    public Deck? DeckById(int? id) => id is { } known ? this.decksById.GetValueOrDefault(known) : null;
 
     public Spread? SpreadById(int? id) => this.Spreads.FirstOrDefault(s => s.SpreadId == id);
 

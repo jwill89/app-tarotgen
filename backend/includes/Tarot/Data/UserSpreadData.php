@@ -5,6 +5,7 @@ namespace Tarot\Data;
 use JsonException;
 use Tarot\Structure\UserSpread;
 use Tarot\Utility\Clock;
+use Tarot\Utility\Input;
 
 class UserSpreadData extends AbstractData
 {
@@ -49,8 +50,8 @@ class UserSpreadData extends AbstractData
         $stmt = $this->db->prepare($sql);
         $stmt->execute([
             ':user_id'     => $userId,
-            ':name'        => mb_substr(trim((string) ($data['name'] ?? '')), 0, 200),
-            ':description' => (string) ($data['description'] ?? ''),
+            ':name'        => mb_substr(trim(Input::string($data['name'] ?? null)), 0, 200),
+            ':description' => Input::string($data['description'] ?? null),
             ':card_count'  => count($positions),
             ':positions'   => json_encode($positions, JSON_THROW_ON_ERROR),
         ]);
@@ -73,12 +74,12 @@ class UserSpreadData extends AbstractData
 
         if (array_key_exists('name', $data)) {
             $fields[] = 'name = :name';
-            $params[':name'] = mb_substr(trim((string) $data['name']), 0, 200);
+            $params[':name'] = mb_substr(trim(Input::string($data['name'])), 0, 200);
         }
 
         if (array_key_exists('description', $data)) {
             $fields[] = 'description = :description';
-            $params[':description'] = (string) $data['description'];
+            $params[':description'] = Input::string($data['description']);
         }
 
         if (array_key_exists('positions', $data)) {
@@ -106,17 +107,20 @@ class UserSpreadData extends AbstractData
     }
 
     /**
-     * Delete one of a user's spreads. True only when a row was removed: the
-     * caller then drops every favorite of it, so a false "deleted" for someone
-     * else's spread would wipe its owner's favorites.
+     * Delete one of a user's spreads, and every favorite of it. True only when a
+     * row was removed: someone else's spread stays, and so do its favorites.
      */
     public function delete(int $userId, int $userSpreadId): bool
     {
-        $stmt = $this->db->prepare(
-            "DELETE FROM user_spreads WHERE user_spread_id = :user_spread_id AND user_id = :user_id"
-        );
-        $stmt->execute([':user_spread_id' => $userSpreadId, ':user_id' => $userId]);
+        return $this->atomically(function () use ($userId, $userSpreadId): bool {
+            $stmt = $this->db->prepare('DELETE FROM user_spreads WHERE user_spread_id = :user_spread_id AND user_id = :user_id');
+            $stmt->execute([':user_spread_id' => $userSpreadId, ':user_id' => $userId]);
+            if ($stmt->rowCount() === 0) {
+                return false;
+            }
 
-        return $stmt->rowCount() > 0;
+            return $this->db->prepare("DELETE FROM user_favorite_spreads WHERE spread_type = 'personal' AND spread_id = :spread_id")
+                ->execute([':spread_id' => $userSpreadId]);
+        });
     }
 }

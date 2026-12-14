@@ -19,7 +19,7 @@ describe('useDailyCards', () => {
 
     const res = await useDailyCards().fetchMonth('2026-10')
 
-    expect(api).toHaveBeenCalledWith('/api/account/daily-cards?month=2026-10', undefined)
+    expect(api.mock.calls[0]?.[0]).toBe('/api/account/daily-cards?month=2026-10')
     expect(res.ok && res.data).toEqual([card])
   })
 

@@ -16,10 +16,18 @@ const props = withDefaults(
     placeholder?: string
     /** id of the visible caption that names the editor (aria-labelledby). */
     labelledby?: string
+    /** Put on the text itself, so a form can send the reader to it. */
+    id?: string
+    /** The text's state and message when it was refused (useFormErrors' `control`). */
+    ariaInvalid?: 'true'
+    ariaDescribedby?: string
   }>(),
   {
     placeholder: 'Write your notes…',
     labelledby: undefined,
+    id: undefined,
+    ariaInvalid: undefined,
+    ariaDescribedby: undefined,
   },
 )
 
@@ -47,19 +55,27 @@ function htmlToMd(html: string): string {
   return turndown.turndown(html)
 }
 
+/** The editable region is a plain contenteditable: say what it is, name it, and say what is wrong with it. */
+function textAttributes(): Record<string, string> {
+  const attributes = {
+    role: 'textbox',
+    'aria-multiline': 'true',
+    id: props.id,
+    'aria-labelledby': props.labelledby,
+    'aria-invalid': props.ariaInvalid,
+    'aria-describedby': props.ariaDescribedby,
+  }
+  return Object.fromEntries(
+    Object.entries(attributes).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  )
+}
+
 const editor = useEditor({
   content: mdToHtml(props.modelValue),
   // TipTap adds its editor styles as a <style> element, which the page's policy
   // admits only with its nonce.
   injectNonce: cspNonce(),
-  // The editable region is a plain contenteditable: say what it is, and name it.
-  editorProps: {
-    attributes: {
-      role: 'textbox',
-      'aria-multiline': 'true',
-      ...(props.labelledby ? { 'aria-labelledby': props.labelledby } : {}),
-    },
-  },
+  editorProps: { attributes: textAttributes() },
   extensions: [
     StarterKit.configure({
       heading: { levels: [2, 3] },
@@ -94,13 +110,23 @@ watch(
   },
 )
 
+// TipTap reads the attributes once, so a message that comes or goes is handed to it.
+watch(
+  () => [props.ariaInvalid, props.ariaDescribedby],
+  () => editor.value?.setOptions({ editorProps: { attributes: textAttributes() } }),
+)
+
 onBeforeUnmount(() => {
   editor.value?.destroy()
 })
 
 function setLink() {
   const url = window.prompt('URL')
-  if (!url) {
+  // Cancel leaves the text as it was; an empty address takes its link off.
+  if (url === null) {
+    return
+  }
+  if (url === '') {
     editor.value?.chain().focus().unsetLink().run()
     return
   }

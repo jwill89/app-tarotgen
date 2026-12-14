@@ -19,8 +19,14 @@ readonly class PluginAuthCodeRepository
         return $this->data->findActive($codeHash);
     }
 
+    /** False when it was used already. */
     public function markUsed(int $id): bool
     {
         return $this->data->markUsed($id);
+    }
+
+    public function voidForUser(int $userId): void
+    {
+        $this->data->voidForUser($userId);
     }
 }

@@ -15,26 +15,41 @@ declare global {
 
 const SCRIPT_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
 
+/** A blocked request can hang rather than fail; this long without the script counts as failed. */
+const SCRIPT_TIMEOUT = 15_000
+
 // Load the Turnstile script once per page, shared across any widget instances.
-let scriptPromise: Promise<void> | null = null
-function loadScript(): Promise<void> {
+let scriptPromise: Promise<TurnstileApi> | null = null
+function loadScript(): Promise<TurnstileApi> {
   if (window.turnstile) {
-    return Promise.resolve()
+    return Promise.resolve(window.turnstile)
   }
   if (scriptPromise) {
     return scriptPromise
   }
 
-  scriptPromise = new Promise<void>((resolve, reject) => {
+  scriptPromise = new Promise<TurnstileApi>((resolve, reject) => {
+    const fail = () => {
+      clearTimeout(timer)
+      // Forgotten, so the next try fetches it again.
+      scriptPromise = null
+      reject(new Error('Failed to load Turnstile.'))
+    }
+    const timer = setTimeout(fail, SCRIPT_TIMEOUT)
     const script = document.createElement('script')
     script.src = SCRIPT_SRC
     script.async = true
     script.defer = true
-    script.onload = () => resolve()
-    script.onerror = () => {
-      scriptPromise = null
-      reject(new Error('Failed to load Turnstile.'))
+    script.onload = () => {
+      // An ad blocker can answer with an empty script that loads and does nothing.
+      if (!window.turnstile) {
+        fail()
+        return
+      }
+      clearTimeout(timer)
+      resolve(window.turnstile)
     }
+    script.onerror = fail
     document.head.appendChild(script)
   })
   return scriptPromise
@@ -42,14 +57,17 @@ function loadScript(): Promise<void> {
 </script>
 
 <script setup lang="ts">
-import { toValue, onMounted, onBeforeUnmount, useTemplateRef } from 'vue'
-import { apiFetch } from '@/composables/apiClient'
+import { toValue, onMounted, onBeforeUnmount, ref, useTemplateRef } from 'vue'
+import LoadFailed from '@/components/LoadFailed.vue'
+import { apiRequest } from '@/composables/apiClient'
 import { endpoints } from '@/api/endpoints'
 
 /**
  * Cloudflare Turnstile widget. Self-configuring: it fetches the public site key
  * from `/api/config` and renders only when Turnstile is enabled server-side, so
- * environments without keys (e.g. local dev) simply show nothing.
+ * environments without keys (e.g. local dev) simply show nothing. When the check
+ * can't load, it says so and offers to try again: the form it guards is refused
+ * without it, and an empty gap wouldn't say why.
  *
  * Two-way bindings:
  *   v-model            → the challenge token (empty until solved/after expiry)
@@ -65,29 +83,42 @@ const enabled = defineModel<boolean>('enabled', { default: false })
 const container = useTemplateRef<HTMLDivElement>('container')
 let widgetId: string | null = null
 
-onMounted(async () => {
-  const config = await apiFetch<{ turnstile_sitekey?: string | null }>(endpoints.config)
-  const siteKey = config?.turnstile_sitekey
-  if (!siteKey || !container.value) {
-    return
+const loading = ref(false)
+const failed = ref(false)
+
+async function load(): Promise<void> {
+  loading.value = true
+  failed.value = !(await renderChallenge())
+  loading.value = false
+}
+
+/** Whether the challenge is on screen, or the site asks for none. */
+async function renderChallenge(): Promise<boolean> {
+  const config = await apiRequest<{ turnstile_sitekey?: string | null } | null>(endpoints.config)
+  if (!config.ok || config.data === null) {
+    return false
+  }
+  const siteKey = config.data.turnstile_sitekey
+  if (!siteKey) {
+    return true
   }
 
   enabled.value = true
 
+  let turnstile: TurnstileApi
   try {
-    await loadScript()
+    turnstile = await loadScript()
   } catch {
-    return
+    return false
   }
 
-  // Read the element again: the component may have unmounted while the script
-  // loaded (TypeScript still assumes the check before the await holds).
+  // Read the element now: the component may have unmounted while the script loaded.
   const el = toValue(container)
-  if (!window.turnstile || !el) {
-    return
+  if (!el) {
+    return true
   }
 
-  widgetId = window.turnstile.render(el, {
+  widgetId = turnstile.render(el, {
     sitekey: siteKey,
     theme: 'auto',
     callback: (t: string) => {
@@ -100,7 +131,10 @@ onMounted(async () => {
       token.value = ''
     },
   })
-})
+  return true
+}
+
+onMounted(load)
 
 onBeforeUnmount(() => {
   if (widgetId && window.turnstile) {
@@ -119,7 +153,13 @@ defineExpose({ reset })
 </script>
 
 <template>
-  <div v-show="enabled" class="field">
+  <div v-show="enabled || failed" class="field">
     <div ref="container"></div>
+    <LoadFailed
+      v-if="failed"
+      message="The security check couldn't load, and this can't be sent without it. An ad blocker or your connection may be stopping it."
+      :loading="loading"
+      @retry="load"
+    />
   </div>
 </template>

@@ -54,7 +54,7 @@ final class AuthLoginTest extends HttpTestCase
 
         $this->assertSame(self::INVALID, $this->assertProblem(401, $this->signIn(self::EMAIL, 'not-' . $this->password)));
         $this->assertSame(
-            'Your account is not activated yet. Please use the activation link sent to your email.',
+            'Your account is not activated yet. Use the activation link we emailed you, or Forgot Password: setting a new password activates it too.',
             $this->assertProblem(403, $this->signIn(self::EMAIL, $this->password))
         );
         $this->assertProblem(401, $this->get('/auth/me'));
@@ -69,6 +69,25 @@ final class AuthLoginTest extends HttpTestCase
         $this->assertDocumented('post', '/auth/login', 200, $signedIn);
         $this->assertIsArray($signedIn['user']);
         $this->assertSame(self::EMAIL, $signedIn['user']['email']);
+    }
+
+    public function testAResetThatLandsWhileTheOldPasswordSignsInIsNotUndone(): void
+    {
+        // A hash made with older settings is made anew at sign-in, from the password
+        // just checked, which a reset may have replaced by then.
+        $user = $this->createUser(self::EMAIL);
+        $users = $this->service(UserRepository::class);
+        $users->updatePasswordHash($user->user_id, password_hash($this->password, PASSWORD_BCRYPT, ['cost' => 4]));
+        $fresh = password_hash('new-' . $this->password, PASSWORD_BCRYPT, ['cost' => 4]);
+        $this->interleave('users', static function () use ($users, $user, $fresh): void {
+            $users->updatePasswordHash($user->user_id, $fresh);
+        });
+
+        $this->assertSame(self::INVALID, $this->assertProblem(401, $this->signIn(self::EMAIL, $this->password)));
+
+        $this->assertInterleaved();
+        $this->assertSame($fresh, $users->getPasswordHash($user->user_id));
+        $this->assertJsonResponse(200, $this->signIn(self::EMAIL, 'new-' . $this->password));
     }
 
     public function testSigningInRecordsTheLoginTime(): void

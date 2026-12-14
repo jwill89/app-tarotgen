@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { byPrefixAndName } from '@/fontawesome'
 import { CollapsibleRoot, CollapsibleTrigger, CollapsibleContent } from 'reka-ui'
-import { ref, reactive, computed, watch, defineAsyncComponent } from 'vue'
+import { ref, reactive, computed, watch, onBeforeUnmount, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDecks } from '@/composables/useDecks'
 import { useUser } from '@/composables/useUser'
@@ -11,6 +11,7 @@ import { useConfirm } from '@/composables/useConfirm'
 import { useRecentReadings } from '@/composables/useRecentReadings'
 import { useReadingExport } from '@/composables/useReadingExport'
 import { useReadings } from '@/composables/useReadings'
+import type { ApiResult } from '@/composables/apiClient'
 import { renderMarkdown } from '@/utils/markdown'
 import { formatDateTime } from '@/utils/datetime'
 import { visibilityLabels } from '@/utils/visibility'
@@ -18,6 +19,7 @@ import { cardAspectStyle } from '@/utils/cardAspect'
 import { cardImageUrls, cardBackImageUrls } from '@/utils/cardImages'
 import { cardLabel } from '@/utils/deck'
 import type { AccountReading, Reading, ReadingInfo, ReadingCard, SpreadPosition } from '@/types'
+import LoadFailed from '@/components/LoadFailed.vue'
 import LoadingOverlay from '@/components/LoadingOverlay.vue'
 import LightboxOverlay from '@/components/LightboxOverlay.vue'
 import BaseModal from '@/components/BaseModal.vue'
@@ -32,7 +34,7 @@ const ReadingEditDialog = defineAsyncComponent(() => import('@/components/Readin
 const route = useRoute()
 const router = useRouter()
 const { deckLookup, fetchDecks } = useDecks()
-const { isLoggedIn, currentUser } = useUser()
+const { isLoggedIn, currentUser, sessionEnded } = useUser()
 const toasts = useToasts()
 const { confirm } = useConfirm()
 const { record: recordReading } = useRecentReadings()
@@ -40,10 +42,16 @@ const { exporting, exportReading } = useReadingExport()
 const { get: getReading, unlock: unlockReading, drawMore, finalize } = useReadings()
 const showExportModal = ref(false)
 
+// Counts the readings opened here. An answer, or a run of turning cards, that
+// began on an earlier one is dropped: the page has moved on.
+let visit = 0
+
 const reading = ref<Reading | null>(null)
 const readingInfo = ref<ReadingInfo | null>(null)
 const isLoading = ref(false)
 const notFound = ref(false)
+/** Why the reading couldn't be loaded, when that says nothing about whether it exists. */
+const loadError = ref('')
 const lightboxIndex = ref<number | null>(null)
 
 // Author label + custom title + password gate.
@@ -194,6 +202,7 @@ async function submitDrawMore() {
     return
   }
   const id = reading.value.reading_id
+  const asked = visit
   drawing.value = true
   const res = await drawMore(
     id,
@@ -203,10 +212,13 @@ async function submitDrawMore() {
       use_additional_cards: String(drawForm.useAdditionalCards),
     }),
   )
+  if (asked !== visit) {
+    return
+  }
   drawing.value = false
 
   if (!res.ok) {
-    toasts.error(res.error, { detail: res })
+    await ownerRefused(res)
     return
   }
   showDrawMore.value = false
@@ -218,6 +230,27 @@ async function submitDrawMore() {
     applyReading(res.data)
     toasts.success('Added new cards to your reading.')
   }
+}
+
+/**
+ * Say why an owner's action was refused, and bring the page up to date with the
+ * reason: a reading changed elsewhere is loaded again, and a session that ended
+ * is named as such, since the server can only answer that the reading isn't theirs.
+ */
+async function ownerRefused(res: Extract<ApiResult<unknown>, { ok: false }>): Promise<void> {
+  if (res.status === 409) {
+    toasts.error(res.error, { detail: res })
+    showDrawMore.value = false
+    retryLoad()
+    return
+  }
+  if ([401, 403, 404].includes(res.status) && (await sessionEnded())) {
+    toasts.error("You've been signed out, so the reading wasn't changed. Log in and try again.", {
+      detail: res,
+    })
+    return
+  }
+  toasts.error(res.error, { detail: res })
 }
 
 async function markFinal() {
@@ -234,9 +267,13 @@ async function markFinal() {
   if (!ok) {
     return
   }
+  const asked = visit
   const res = await finalize(reading.value.reading_id)
+  if (asked !== visit) {
+    return
+  }
   if (!res.ok) {
-    toasts.error(res.error, { detail: res })
+    await ownerRefused(res)
     return
   }
   applyReading(res.data)
@@ -371,20 +408,28 @@ async function flipAll() {
     return
   }
   flippingAll.value = true
+  const began = visit
   for (const item of detailItems.value) {
     if (!flipped.value.has(item.drawIndex)) {
       flipCard(item.drawIndex)
       activeIndex.value = item.drawIndex
       await new Promise((resolve) => setTimeout(resolve, 250))
+      if (began !== visit) {
+        return
+      }
     }
   }
   flippingAll.value = false
   activeIndex.value = null
 }
 
-function copyReadingUrl() {
-  void navigator.clipboard.writeText(readingUrl.value)
-  toasts.success('Reading link copied to clipboard.')
+async function copyReadingUrl() {
+  try {
+    await navigator.clipboard.writeText(readingUrl.value)
+    toasts.success('Reading link copied to clipboard.')
+  } catch (e) {
+    toasts.error("Couldn't copy the link. Select it and copy it yourself.", { detail: e })
+  }
 }
 
 // The print styles (bottom of this file) lay the reading out for paper, every
@@ -429,6 +474,13 @@ function applyReading(data: Reading) {
   readingNotes.value = data.reading_notes
   readerName.value = data.reader
   locked.value = false
+  remember(data)
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
+/** Keep the reading among the visitor's recent ones, under its deck's name once that is known. */
+function remember(data: Reading) {
+  const info = data.reading_info
   recordReading({
     id: data.reading_id,
     deckName: deckLookup.value[info.deck_id]?.name ?? 'Tarot',
@@ -438,12 +490,13 @@ function applyReading(data: Reading) {
       String(info.draw.length) + (info.draw.length === 1 ? ' card' : ' cards'),
     at: data.reading_time,
   })
-  window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
 async function fetchReading(id: string) {
+  const asked = ++visit
   isLoading.value = true
   notFound.value = false
+  loadError.value = ''
   locked.value = false
   unlockError.value = ''
   unlockPassword.value = ''
@@ -452,24 +505,31 @@ async function fetchReading(id: string) {
   readingName.value = null
   readingNotes.value = null
   readerName.value = 'Guest'
-  try {
-    const res = await getReading(id)
-    if (!res.ok) {
+
+  const res = await getReading(id)
+  if (asked !== visit) {
+    return
+  }
+  isLoading.value = false
+  if (!res.ok) {
+    if (res.status === 404) {
       notFound.value = true
-      // Offline or rate-limited is not "no such reading": say what happened.
-      toasts.error(res.status === 404 ? "We couldn't find a reading with that code." : res.error, {
-        detail: res,
-      })
-      return
+      toasts.error("We couldn't find a reading with that code.", { detail: res })
+    } else {
+      loadError.value = res.error
     }
-    if (res.data.locked) {
-      locked.value = true
-      readingName.value = res.data.reading_name
-      return
-    }
+  } else if (res.data.locked) {
+    locked.value = true
+    readingName.value = res.data.reading_name
+  } else {
     applyReading(res.data)
-  } finally {
-    isLoading.value = false
+  }
+}
+
+function retryLoad(): void {
+  const id = route.params.id
+  if (typeof id === 'string') {
+    void fetchReading(id)
   }
 }
 
@@ -478,9 +538,13 @@ async function unlock() {
   if (typeof id !== 'string' || !id) {
     return
   }
+  const asked = visit
   unlocking.value = true
   unlockError.value = ''
   const res = await unlockReading(id, unlockPassword.value)
+  if (asked !== visit) {
+    return
+  }
   unlocking.value = false
 
   // A wrong password is a 401 carrying the server's message; success is the reading.
@@ -504,13 +568,27 @@ watch(
     activeIndex.value = null
     showSpreadDetails.value = false
     lightboxIndex.value = null
+    flippingAll.value = false
+    unlocking.value = false
+    drawing.value = false
+    showDrawMore.value = false
+    showExportModal.value = false
+    editing.value = false
+    void fetchReading(id)
     // deckLookup resolves this reading's deck name/aspect; cached module-wide,
     // so this is a no-op after the first call.
-    void fetchDecks()
-    void fetchReading(id)
+    void fetchDecks().then(() => {
+      if (reading.value) {
+        remember(reading.value)
+      }
+    })
   },
   { immediate: true },
 )
+
+onBeforeUnmount(() => {
+  visit++
+})
 </script>
 
 <template>
@@ -528,7 +606,7 @@ watch(
           </PageHeader>
 
           <!-- Cards drawn into a spread that still need a position on the canvas. -->
-          <div v-if="isOwner && !isFinal && unplacedNewCount > 0" class="myst-callout">
+          <div v-if="reading.can_arrange && unplacedNewCount > 0" class="myst-callout">
             <p>
               You have {{ unplacedNewCount }} newly drawn card{{
                 unplacedNewCount === 1 ? '' : 's'
@@ -1091,6 +1169,17 @@ watch(
     </div>
   </section>
 
+  <section v-else-if="loadError && !isLoading" class="section">
+    <div class="container">
+      <div class="columns is-centered">
+        <div class="column is-5-desktop is-7-tablet">
+          <PageHeader title="Reading" />
+          <LoadFailed :message="`Couldn't load this reading. ${loadError}`" @retry="retryLoad" />
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section v-else-if="notFound && !isLoading" class="section">
     <div class="container has-text-centered">
       <span class="icon is-large has-text-grey-light">
@@ -1099,6 +1188,13 @@ watch(
       <h1 class="title is-4 mt-3">Reading not found</h1>
       <p class="subtitle is-6">
         We couldn't find a reading with that code. It may have been mistyped.
+      </p>
+      <p v-if="!isLoggedIn">
+        If it's one of your private readings,
+        <router-link :to="{ name: 'login', query: { redirect: route.fullPath } }"
+          >log in</router-link
+        >
+        to open it.
       </p>
       <div class="buttons is-centered mt-4">
         <router-link class="button is-primary" :to="{ name: 'new-reading' }">

@@ -23,25 +23,15 @@ final class PasskeyDataTest extends TestCase
     {
         $this->pdo = new PDO('sqlite::memory:');
         $this->pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-        $this->pdo->exec(
-            "CREATE TABLE user_passkeys (
-                passkey_id     INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id        INTEGER NOT NULL,
-                credential_id  TEXT    NOT NULL,
-                public_key_pem TEXT    NOT NULL,
-                name           TEXT    NOT NULL DEFAULT 'My Passkey',
-                sign_count     INTEGER NOT NULL DEFAULT 0,
-                created_at     DATETIME    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-                last_used_at   TEXT    DEFAULT NULL
-            )"
-        );
+        $this->pdo->exec((string) file_get_contents(dirname(__DIR__, 3) . '/db/schema.sql'));
+        // Whose the passkeys are is only a number here.
+        $this->pdo->exec('PRAGMA foreign_keys = OFF');
         $this->data = new PasskeyData($this->pdo);
     }
 
     public function testCreateAndFindByCredentialId(): void
     {
-        $id = $this->data->create(1, 'cred-abc', '-----PEM-----', 'Laptop', 0);
-        $this->assertGreaterThan(0, $id);
+        $this->assertNotNull($this->data->create(1, 'cred-abc', '-----PEM-----', 'Laptop', 0));
 
         $found = $this->data->findByCredentialId('cred-abc');
         $this->assertNotNull($found);
@@ -49,6 +39,17 @@ final class PasskeyDataTest extends TestCase
         $this->assertSame('-----PEM-----', $found->public_key_pem);
 
         $this->assertNull($this->data->findByCredentialId('does-not-exist'));
+    }
+
+    public function testACredentialIsRegisteredOnceWhoeverTriesAgain(): void
+    {
+        $this->assertNotNull($this->data->create(1, 'cred-abc', 'pem', 'Laptop', 0));
+
+        $this->assertNull($this->data->create(1, 'cred-abc', 'pem', 'Laptop again', 0));
+        $this->assertNull($this->data->create(2, 'cred-abc', 'other pem', 'Theirs', 0));
+
+        $this->assertSame(1, $this->data->countByUser(1));
+        $this->assertSame(0, $this->data->countByUser(2));
     }
 
     public function testListAndCountAreScopedToUser(): void
@@ -75,7 +76,7 @@ final class PasskeyDataTest extends TestCase
 
     public function testUpdateSignCountAndStampsLastUsed(): void
     {
-        $id = $this->data->create(1, 'c1', 'pem', 'Phone', 5);
+        $id = $this->stored(1, 'c1', 'pem', 'Phone', 5);
         $this->data->updateSignCount($id, 12);
 
         $row = $this->data->findByCredentialId('c1');
@@ -89,7 +90,7 @@ final class PasskeyDataTest extends TestCase
 
     public function testRenameIsOwnershipScoped(): void
     {
-        $id = $this->data->create(1, 'c1', 'pem', 'Old', 0);
+        $id = $this->stored(1, 'c1', 'pem', 'Old', 0);
 
         $this->assertFalse($this->data->rename($id, 2, 'Hijacked'), 'wrong owner cannot rename');
         $this->assertTrue($this->data->rename($id, 1, 'New Name'));
@@ -99,12 +100,20 @@ final class PasskeyDataTest extends TestCase
 
     public function testDeleteIsOwnershipScoped(): void
     {
-        $id = $this->data->create(1, 'c1', 'pem', 'Phone', 0);
+        $id = $this->stored(1, 'c1', 'pem', 'Phone', 0);
 
         $this->assertFalse($this->data->delete($id, 2), 'wrong owner cannot delete');
         $this->assertSame(1, $this->data->countByUser(1));
 
         $this->assertTrue($this->data->delete($id, 1));
         $this->assertSame(0, $this->data->countByUser(1));
+    }
+
+    private function stored(int $userId, string $credentialId, string $publicKeyPem, string $name, int $signCount): int
+    {
+        $passkeyId = $this->data->create($userId, $credentialId, $publicKeyPem, $name, $signCount);
+        $this->assertNotNull($passkeyId);
+
+        return $passkeyId;
     }
 }

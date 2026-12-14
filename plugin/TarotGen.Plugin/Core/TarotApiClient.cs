@@ -13,7 +13,7 @@ namespace TarotGen.Plugin.Core;
 /// Bearer token (from the <see cref="ICredentialStore"/>) is attached to every request — the
 /// server treats it as optional on public reads and required on account routes.
 /// An unlinked install sends its draw key instead, on draws only: that is all the
-/// key is for. Decks/spreads are cached after first fetch.
+/// key is for.
 /// </summary>
 public sealed class TarotApiClient : IDisposable
 {
@@ -25,24 +25,30 @@ public sealed class TarotApiClient : IDisposable
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
+    /// <summary>How long a call may take, answer and all, before it is given up on.</summary>
+    internal static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
+
     private readonly HttpClient http;
     private readonly ICredentialStore credentials;
     private readonly Action<string> warn;
+    private readonly TimeProvider time;
     private readonly CancellationTokenSource cts = new();
 
-    private IReadOnlyList<Deck>? deckCache;
-    private IReadOnlyList<Spread>? spreadCache;
-    private Dictionary<int, Deck> decksById = new();
-
+    /// <param name="http">A client with no timeout of its own: <see cref="RequestTimeout"/> is the limit.</param>
     /// <param name="siteUrl">The site's origin: REST calls go to <c>{siteUrl}/api</c>.</param>
     /// <param name="warn">Where a failed call is logged.</param>
-    public TarotApiClient(HttpClient http, ICredentialStore credentials, string siteUrl, Action<string> warn)
+    public TarotApiClient(
+        HttpClient http, ICredentialStore credentials, string siteUrl, Action<string> warn, TimeProvider? time = null)
     {
         this.http = http;
         this.credentials = credentials;
         this.SiteUrl = siteUrl.TrimEnd('/');
         this.warn = warn;
+        this.time = time ?? TimeProvider.System;
     }
+
+    /// <summary>Raised, off the framework thread, when the site refuses the account link it was sent.</summary>
+    public event Action? AccountLinkRefused;
 
     /// <summary>The site's origin, with no trailing slash.</summary>
     public string SiteUrl { get; }
@@ -50,8 +56,11 @@ public sealed class TarotApiClient : IDisposable
     /// <summary>The plugin's linked cancellation token (canceled on dispose).</summary>
     public CancellationToken Token => this.cts.Token;
 
-    /// <summary>An account token is present (unlocks finalize / favorites / My Readings).</summary>
+    /// <summary>An account token is present: owner options, locking and My Readings work.</summary>
     public bool IsLinked => !string.IsNullOrEmpty(this.credentials.Token);
+
+    /// <summary>The account link requests are made with; null when there is none.</summary>
+    internal string? AccountToken => this.credentials.Token;
 
     /// <summary>A draw key is present: an unlinked install can draw.</summary>
     public bool HasDrawKey => !string.IsNullOrEmpty(this.credentials.DrawKey);
@@ -66,62 +75,32 @@ public sealed class TarotApiClient : IDisposable
 
     private string ApiBase => this.SiteUrl + "/api";
 
-    // ── Catalog (cached) ─────────────────────────────────────────────────────
+    // ── Catalog ──────────────────────────────────────────────────────────────
 
     public async Task<IReadOnlyList<Deck>> GetDecksAsync(CancellationToken ct = default)
-    {
-        if (this.deckCache is not null)
-            return this.deckCache;
-
-        var decks = await this.GetJsonAsync<List<Deck>>("/decks", ct).ConfigureAwait(false) ?? new();
-        var byId = new Dictionary<int, Deck>();
-        foreach (var d in decks)
-            byId[d.DeckId] = d;
-        this.decksById = byId;
-        this.deckCache = decks;
-        return decks;
-    }
+        => await this.GetJsonAsync<List<Deck>>("/decks", this.credentials.Token, ct).ConfigureAwait(false) ?? [];
 
     public async Task<IReadOnlyList<Spread>> GetSpreadsAsync(CancellationToken ct = default)
-    {
-        if (this.spreadCache is not null)
-            return this.spreadCache;
-
-        var spreads = await this.GetJsonAsync<List<Spread>>("/spreads", ct).ConfigureAwait(false) ?? new();
-        this.spreadCache = spreads;
-        return spreads;
-    }
-
-    /// <summary>A deck from the cache, or null if decks aren't loaded / unknown id.</summary>
-    public Deck? DeckById(int id) => this.decksById.TryGetValue(id, out var d) ? d : null;
+        => await this.GetJsonAsync<List<Spread>>("/spreads", this.credentials.Token, ct).ConfigureAwait(false) ?? [];
 
     // ── Readings (anonymous; token-aware) ────────────────────────────────────
 
     /// <summary>
-    /// Draw a reading, as the linked account or with this install's draw key. A
-    /// 401 means the site no longer takes the one sent (a revoked account link or
-    /// draw key): it is forgotten, so the next draw asks for a new one, and the
-    /// server's message is rethrown for the UI.
+    /// Draw a reading, as the linked account or with this install's draw key,
+    /// whichever the site then still takes (<see cref="WithCredentialAsync"/>).
     /// </summary>
-    public async Task<Reading?> GenerateAsync(GenerateRequest request, CancellationToken ct = default)
+    public Task<Reading?> GenerateAsync(GenerateRequest request, CancellationToken ct = default)
     {
         var credential = this.IsLinked ? this.credentials.Token
             : this.HasDrawKey ? this.credentials.DrawKey
             : null;
-        try
-        {
-            return await this.PostJsonAsync<GenerateRequest, Reading>("/readings/generate", request, credential, ct)
-                .ConfigureAwait(false);
-        }
-        catch (TarotApiException ex) when (ex.StatusCode == (int)HttpStatusCode.Unauthorized && credential is not null)
-        {
-            this.Forget(credential);
-            throw;
-        }
+        return this.WithCredentialAsync(
+            credential,
+            () => this.PostJsonAsync<GenerateRequest, Reading>("/readings/generate", request, credential, ct));
     }
 
     public Task<Reading?> GetReadingAsync(string readingId, CancellationToken ct = default)
-        => this.GetJsonAsync<Reading>($"/readings/{Uri.EscapeDataString(readingId)}", ct);
+        => this.GetJsonAsync<Reading>($"/readings/{Uri.EscapeDataString(readingId)}", this.credentials.Token, ct);
 
     public Task<Reading?> UnlockReadingAsync(string readingId, string password, CancellationToken ct = default)
         => this.PostJsonAsync<object, Reading>(
@@ -150,14 +129,17 @@ public sealed class TarotApiClient : IDisposable
     // ── Account (require a linked token) ─────────────────────────────────────
 
     public Task<List<Reading>?> GetMyReadingsAsync(CancellationToken ct = default)
-        => this.GetJsonAsync<List<Reading>>("/account/readings", ct);
+    {
+        var token = this.credentials.Token;
+        return this.WithCredentialAsync(token, () => this.GetJsonAsync<List<Reading>>("/account/readings", token, ct));
+    }
 
     public Task<Reading?> FinalizeReadingAsync(string readingId, CancellationToken ct = default)
-        => this.PostJsonAsync<object, Reading>(
-            $"/readings/{Uri.EscapeDataString(readingId)}/finalize",
-            new { },
-            this.credentials.Token,
-            ct);
+    {
+        var token = this.credentials.Token;
+        return this.WithCredentialAsync(token, () => this.PostJsonAsync<object, Reading>(
+            $"/readings/{Uri.EscapeDataString(readingId)}/finalize", new { }, token, ct));
+    }
 
     // ── The browser flows' code exchanges (no credential sent) ──────────────
 
@@ -202,36 +184,62 @@ public sealed class TarotApiClient : IDisposable
     // ── HTTP plumbing ────────────────────────────────────────────────────────
 
     /// <summary>
-    /// The site refused <paramref name="credential"/> as no longer valid: forget it,
-    /// if it is still the one held (a new one may have arrived meanwhile).
+    /// Makes a call that needs <paramref name="credential"/>. A 401 means the site no
+    /// longer takes it (a revoked account link or draw key), so it is forgotten, unless a
+    /// new one has arrived meanwhile, and the server's message is rethrown for the UI.
     /// </summary>
-    private void Forget(string credential)
+    private async Task<T?> WithCredentialAsync<T>(string? credential, Func<Task<T?>> call)
     {
-        if (credential == this.credentials.Token)
-            this.credentials.Clear();
-        else if (credential == this.credentials.DrawKey)
-            this.credentials.ClearDrawKey();
+        try
+        {
+            return await call().ConfigureAwait(false);
+        }
+        catch (TarotApiException ex) when (ex.StatusCode == (int)HttpStatusCode.Unauthorized && credential is not null)
+        {
+            if (credential == this.credentials.Token)
+            {
+                this.credentials.Clear();
+                this.AccountLinkRefused?.Invoke();
+            }
+            else if (credential == this.credentials.DrawKey)
+            {
+                this.credentials.ClearDrawKey();
+            }
+
+            throw;
+        }
     }
 
-    private async Task<T?> GetJsonAsync<T>(string path, CancellationToken ct)
+    private async Task<T?> GetJsonAsync<T>(string path, string? bearer, CancellationToken ct)
     {
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, this.cts.Token);
         using var request = new HttpRequestMessage(HttpMethod.Get, this.ApiBase + path);
-        AddAuth(request, this.credentials.Token);
-        using var resp = await this.http.SendAsync(request, linked.Token).ConfigureAwait(false);
-        return await this.ReadOrThrow<T>(resp, linked.Token).ConfigureAwait(false);
+        AddAuth(request, bearer);
+        return await this.SendAsync<T>(request, ct).ConfigureAwait(false);
     }
 
     private async Task<TOut?> PostJsonAsync<TIn, TOut>(string path, TIn body, string? bearer, CancellationToken ct)
     {
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, this.cts.Token);
         using var request = new HttpRequestMessage(HttpMethod.Post, this.ApiBase + path)
         {
             Content = JsonContent.Create(body, options: Json),
         };
         AddAuth(request, bearer);
-        using var resp = await this.http.SendAsync(request, linked.Token).ConfigureAwait(false);
-        return await this.ReadOrThrow<TOut>(resp, linked.Token).ConfigureAwait(false);
+        return await this.SendAsync<TOut>(request, ct).ConfigureAwait(false);
+    }
+
+    private async Task<T?> SendAsync<T>(HttpRequestMessage request, CancellationToken ct)
+    {
+        using var timeout = new CancellationTokenSource(RequestTimeout, this.time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, this.cts.Token, timeout.Token);
+        try
+        {
+            using var resp = await this.http.SendAsync(request, linked.Token).ConfigureAwait(false);
+            return await this.ReadOrThrow<T>(resp, linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex) when (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            throw new TimeoutException($"no answer in {RequestTimeout.TotalSeconds:0} seconds", ex);
+        }
     }
 
     private static void AddAuth(HttpRequestMessage request, string? bearer)

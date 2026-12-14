@@ -5,6 +5,7 @@ import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import { useAdminApi } from '@/composables/useApi'
 import { endpoints } from '@/api/endpoints'
 import { APP_VERSION } from '@/constants'
+import LoadFailed from '@/components/LoadFailed.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import Tooltip from '@/components/Tooltip.vue'
 import type { UsageStats } from '@/types'
@@ -15,26 +16,31 @@ const ChangelogDialog = defineAsyncComponent(() => import('@/components/admin/Ch
 const api = useAdminApi()
 const changelogOpen = ref(false)
 
-const counts = ref({
-  deckSystems: 0,
-  decks: 0,
-  specialCards: 0,
-  spreads: 0,
-  readings: 0,
-  users: 0,
-  unreadContacts: 0,
-  openCardReports: 0,
-  pendingSpreads: 0,
-  pendingDeckSystems: 0,
-})
+interface Counts {
+  deckSystems: number
+  decks: number
+  specialCards: number
+  spreads: number
+  readings: number
+  users: number
+  unreadContacts: number
+  openCardReports: number
+  pendingSpreads: number
+  pendingDeckSystems: number
+}
+
+/** How many of each there are, or null until that has loaded. */
+const counts = ref<Counts | null>(null)
 const stats = ref<UsageStats | null>(null)
-const loading = ref(true)
+const loading = ref(false)
+const loadError = ref('')
 
 interface NavItem {
   to: string
   label: string
   icon: IconDefinition
-  count: number
+  /** Not known until the figures have loaded. */
+  count: number | undefined
   /** Render the count as the highlighted pop badge (e.g. unread contacts). */
   badge?: boolean
 }
@@ -55,40 +61,40 @@ const navGroups = computed<NavGroup[]>(() => [
         to: 'admin-decks',
         label: 'Decks',
         icon: byPrefixAndName.fad['cards-blank'],
-        count: counts.value.decks,
+        count: counts.value?.decks,
       },
       {
         to: 'admin-deck-systems',
         label: 'Deck Systems',
         icon: byPrefixAndName.fad['layer-group'],
-        count: counts.value.deckSystems,
+        count: counts.value?.deckSystems,
       },
       {
         to: 'admin-deck-system-submissions',
         label: 'Deck System Submissions',
         icon: byPrefixAndName.fad.inbox,
         // Waiting for review, so a badge like unread contacts.
-        count: counts.value.pendingDeckSystems,
+        count: counts.value?.pendingDeckSystems,
         badge: true,
       },
       {
         to: 'admin-special-cards',
         label: 'Special Cards',
         icon: byPrefixAndName.fad.sparkles,
-        count: counts.value.specialCards,
+        count: counts.value?.specialCards,
       },
       {
         to: 'admin-spreads',
         label: 'Spreads',
         icon: byPrefixAndName.fad['table-cells'],
-        count: counts.value.spreads,
+        count: counts.value?.spreads,
       },
       {
         to: 'admin-spread-submissions',
         label: 'Spread Submissions',
         icon: byPrefixAndName.fad.inbox,
         // Waiting for review, so a badge like unread contacts.
-        count: counts.value.pendingSpreads,
+        count: counts.value?.pendingSpreads,
         badge: true,
       },
     ],
@@ -101,19 +107,19 @@ const navGroups = computed<NavGroup[]>(() => [
         to: 'admin-readings',
         label: 'Readings',
         icon: byPrefixAndName.fad.scroll,
-        count: counts.value.readings,
+        count: counts.value?.readings,
       },
       {
         to: 'admin-users',
         label: 'Users',
         icon: byPrefixAndName.fad.users,
-        count: counts.value.users,
+        count: counts.value?.users,
       },
       {
         to: 'admin-contacts',
         label: 'Contacts',
         icon: byPrefixAndName.fad.envelope,
-        count: counts.value.unreadContacts,
+        count: counts.value?.unreadContacts,
         badge: true,
       },
       {
@@ -121,7 +127,7 @@ const navGroups = computed<NavGroup[]>(() => [
         label: 'Errored Cards',
         icon: byPrefixAndName.fad['circle-exclamation'],
         // Open reports only: the ones still waiting for a new scan.
-        count: counts.value.openCardReports,
+        count: counts.value?.openCardReports,
       },
     ],
   },
@@ -139,16 +145,26 @@ function dayLabel(date: string): string {
   return date.slice(8, 10)
 }
 
-onMounted(async () => {
-  const data = await api.get<{ counts: typeof counts.value; stats: UsageStats }>(
-    endpoints.admin.dashboard.summary,
-  )
-  if (data) {
-    counts.value = data.counts
-    stats.value = data.stats
+async function load(): Promise<void> {
+  loading.value = true
+  try {
+    const result = await api.getResult<{ counts: Counts; stats: UsageStats }>(
+      endpoints.admin.dashboard.summary,
+    )
+    if (result.ok) {
+      counts.value = result.data.counts
+      stats.value = result.data.stats
+      loadError.value = ''
+    } else if (result.status !== 401) {
+      // A 401 has already gone to the login page.
+      loadError.value = result.error
+    }
+  } finally {
+    loading.value = false
   }
-  loading.value = false
-})
+}
+
+onMounted(load)
 </script>
 
 <template>
@@ -180,16 +196,20 @@ onMounted(async () => {
                   <span class="nav-icon"><FontAwesomeIcon :icon="item.icon" /></span>
                   <span class="nav-label">{{ item.label }}</span>
                   <span v-if="item.badge && item.count" class="nav-badge">{{ item.count }}</span>
-                  <span v-else class="nav-count">{{
-                    loading ? '·' : item.count.toLocaleString()
-                  }}</span>
+                  <span v-else class="nav-count">{{ item.count?.toLocaleString() ?? '·' }}</span>
                 </router-link>
               </template>
             </nav>
 
             <!-- Insights -->
             <div class="admin-insights">
-              <p v-if="loading" class="has-text-grey">
+              <LoadFailed
+                v-if="loadError"
+                :message="`Couldn't load the dashboard's figures. ${loadError}`"
+                :loading="loading"
+                @retry="load"
+              />
+              <p v-else-if="loading" class="has-text-grey">
                 <span class="icon"
                   ><FontAwesomeIcon :icon="byPrefixAndName.fas['spinner']" spin
                 /></span>
@@ -303,8 +323,6 @@ onMounted(async () => {
                   </div>
                 </div>
               </template>
-
-              <p v-else-if="!loading" class="has-text-grey">No insights available yet.</p>
             </div>
           </div>
         </div>

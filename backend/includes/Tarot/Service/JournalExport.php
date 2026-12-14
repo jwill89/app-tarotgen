@@ -62,7 +62,7 @@ final readonly class JournalExport
 
         $first = true;
         foreach ($this->entries($userId) as $entry) {
-            $json = json_encode($entry, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+            $json = json_encode($entry, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
             // Nested two levels deep. A JSON string never holds a raw line break,
             // so every line start is structure, safe to indent.
             yield ($first ? "\n" : ",\n") . (preg_replace('/^/m', '        ', $json) ?? $json);

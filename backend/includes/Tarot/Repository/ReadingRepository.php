@@ -55,9 +55,15 @@ readonly class ReadingRepository
         return $this->data->store($reading, $passwordHash);
     }
 
-    public function verifyPassword(string $reading_id, string $password): bool
+    /** The mark to remember an unlock by, or null for a wrong password. */
+    public function unlock(string $reading_id, #[\SensitiveParameter] string $password): ?string
     {
-        return $this->data->verifyPassword($reading_id, $password);
+        return $this->data->unlock($reading_id, $password);
+    }
+
+    public function isUnlockedBy(string $reading_id, string $mark): bool
+    {
+        return $this->data->isUnlockedBy($reading_id, $mark);
     }
 
     /**
@@ -68,15 +74,16 @@ readonly class ReadingRepository
         return $this->data->updateMeta($reading_id, $userId, $fields);
     }
 
-    public function updateReadingInfo(string $reading_id, string $readingInfo, ?int $userId = null): ?Reading
+    /** Replace what a reading holds; null when it changed since $seen was read. */
+    public function updateReadingInfo(Reading $seen, string $readingInfo, ?int $userId): ?Reading
     {
-        return $this->data->updateReadingInfo($reading_id, $readingInfo, $userId);
+        return $this->data->updateReadingInfo($seen, $readingInfo, $userId);
     }
 
-    /** Mark a reading as final (one-way lock), scoped to its owner. */
-    public function markFinal(string $reading_id, int $userId): ?Reading
+    /** Mark a reading as final (one-way lock); null when it changed since $seen was read. */
+    public function markFinal(Reading $seen, int $userId): ?Reading
     {
-        return $this->data->markFinal($reading_id, $userId);
+        return $this->data->markFinal($seen, $userId);
     }
 
     public function deleteOwned(string $reading_id, int $userId): bool

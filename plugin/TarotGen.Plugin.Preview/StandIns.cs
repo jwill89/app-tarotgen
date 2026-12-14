@@ -39,6 +39,7 @@ internal sealed class FixtureSite : HttpMessageHandler
 {
     private readonly string fixtures;
     private readonly ConcurrentDictionary<string, (HttpStatusCode Status, string Fixture)> answers = new();
+    private readonly ConcurrentDictionary<string, bool> held = new();
 
     public FixtureSite(string fixtures)
     {
@@ -50,22 +51,37 @@ internal sealed class FixtureSite : HttpMessageHandler
         this.Answer("GET /readings/b7e01d93c4", "reading-celtic-cross.json");
         this.Answer("GET /readings/0c55e8a2d6", "reading-free.json");
         this.Answer("GET /readings/5e3a0d7c92", "reading-locked.json");
+        this.Answer("GET /readings/71d3c09e5a", "reading-private.json");
+        this.Answer("GET /readings/c81f4e6d20", "reading-unplaced.json");
         this.Answer("POST /readings/generate", "reading-spread.json", HttpStatusCode.Created);
         this.Answer("POST /card-reports", "card-report.json", HttpStatusCode.Created);
     }
 
+    /// <summary>Whether a request is being kept waiting.</summary>
+    public bool Holding { get; private set; }
+
     public void Answer(string route, string fixture, HttpStatusCode status = HttpStatusCode.OK) => this.answers[route] = (status, fixture);
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    /// <summary>Never answers <paramref name="route"/>, for a picture of the wait.</summary>
+    public void Hold(string route) => this.held[route] = true;
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var path = request.RequestUri!.AbsolutePath;
         path = path.StartsWith("/api/", StringComparison.Ordinal) ? path["/api".Length..] : path;
-        var (status, fixture) = this.answers.TryGetValue($"{request.Method.Method} {path}", out var found)
+        var route = $"{request.Method.Method} {path}";
+        if (this.held.ContainsKey(route))
+        {
+            this.Holding = true;
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+
+        var (status, fixture) = this.answers.TryGetValue(route, out var found)
             ? found
             : (HttpStatusCode.NotFound, "problem-not-found.json");
         var type = (int)status < 400 ? "application/json" : "application/problem+json";
-        var body = File.ReadAllText(Path.Combine(this.fixtures, fixture));
-        return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, type) });
+        var body = await File.ReadAllTextAsync(Path.Combine(this.fixtures, fixture), cancellationToken);
+        return new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, type) };
     }
 }
 
@@ -91,11 +107,24 @@ internal sealed unsafe class CardFaces : ICardTextures, IDisposable
         this.names = names;
     }
 
-    public IDalamudTextureWrap? GetCard(int deckId, int cardId)
+    /// <summary>The sizes a scene has the site unable to send.</summary>
+    public ISet<CardSize> Failing { get; } = new HashSet<CardSize>();
+
+    /// <summary>The sizes a scene has still on their way.</summary>
+    public ISet<CardSize> Coming { get; } = new HashSet<CardSize>();
+
+    public CardImage<IDalamudTextureWrap> GetCard(int deckId, int cardId, CardSize size)
     {
+        if (this.Failing.Contains(size) || this.Coming.Contains(size))
+            return new CardImage<IDalamudTextureWrap>(null, this.Failing.Contains(size));
+
         if (!this.painted.TryGetValue((deckId, cardId), out var face))
             this.painted[(deckId, cardId)] = face = this.Paint(deckId, cardId);
-        return face;
+        return new CardImage<IDalamudTextureWrap>(face, Failed: false);
+    }
+
+    public void Retry(int deckId, int cardId)
+    {
     }
 
     public void Dispose()

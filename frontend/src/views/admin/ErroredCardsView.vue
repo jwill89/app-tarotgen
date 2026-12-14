@@ -4,6 +4,8 @@ import AdminSearchField from '@/components/admin/AdminSearchField.vue'
 import { byPrefixAndName } from '@/fontawesome'
 import { ref, computed, onMounted } from 'vue'
 import { useAdminApi } from '@/composables/useApi'
+import { useAdminList } from '@/composables/useAdminList'
+import { useBusyRows } from '@/composables/useBusyRows'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToasts } from '@/composables/useToasts'
 import { endpoints } from '@/api/endpoints'
@@ -27,10 +29,14 @@ const api = useAdminApi()
 const { confirm } = useConfirm()
 const { success: toastSuccess, error: toastError } = useToasts()
 
-const reports = ref<CardReport[]>([])
-const showResolved = ref(false)
-const busyId = ref<number | null>(null)
-const regeneratingId = ref<number | null>(null)
+/** The reported cards, with the resolved ones or without them. */
+const reports = useAdminList<CardReport, boolean>(
+  'the reported cards',
+  (resolved) => endpoints.admin.cardReports.list(resolved),
+  false,
+)
+const switching = ref(false)
+const { isBusy, run } = useBusyRows<number>()
 const viewing = ref<CardReport | null>(null)
 /** The card just regenerated, whose old images Cloudflare may still serve. */
 const purging = ref<CardReport | null>(null)
@@ -41,7 +47,7 @@ const {
   sortDir,
   rows: visibleReports,
   toggleSort,
-} = useDataTable(reports, {
+} = useDataTable(() => reports.rows, {
   searchText: (r) =>
     [
       r.deck_name,
@@ -94,22 +100,15 @@ function cardLabel(r: CardReport): string {
   return r.card_name || `Card #${r.card_id}`
 }
 
-async function fetchReports() {
-  const data = await api.get<CardReport[]>(endpoints.admin.cardReports.list(showResolved.value))
-  if (data) {
-    reports.value = data
-  }
-}
-
-async function toggleResolved(report: CardReport) {
-  busyId.value = report.report_id
-  const result = await api.patch(endpoints.admin.cardReports.byId(report.report_id), {
-    resolved: report.resolved_at === null,
+function toggleResolved(report: CardReport): Promise<void> {
+  return run(report.report_id, async () => {
+    const changed = await api.patch(endpoints.admin.cardReports.byId(report.report_id), {
+      resolved: report.resolved_at === null,
+    })
+    if (changed) {
+      await reports.load()
+    }
   })
-  busyId.value = null
-  if (result) {
-    await fetchReports()
-  }
 }
 
 /**
@@ -130,25 +129,23 @@ async function regenerate(report: CardReport) {
     return
   }
 
-  regeneratingId.value = report.report_id
-  const updated = await api.post<CardReport>(
-    endpoints.admin.cardReports.regenerate(report.report_id),
-    {},
-  )
-  regeneratingId.value = null
-  // On failure useAdminApi has shown the server's reason; the report is still open.
-  if (!updated) {
-    return
-  }
-
-  reports.value = reports.value.map((r) => (r.report_id === updated.report_id ? updated : r))
-  purging.value = updated
+  await run(report.report_id, async () => {
+    const updated = await api.post<CardReport>(
+      endpoints.admin.cardReports.regenerate(report.report_id),
+      {},
+    )
+    // On failure useAdminApi has shown the server's reason; the report is still open.
+    if (updated) {
+      reports.rows = reports.rows.map((r) => (r.report_id === updated.report_id ? updated : r))
+      purging.value = updated
+    }
+  })
 }
 
 /**
  * What Cloudflare may hold old copies of (it caches /assets for 30 days): the
- * replaced scan, which the plugin loads, and both images made from it. Absolute,
- * as its Custom Purge asks for.
+ * replaced scan and both images made from it. Absolute, as its Custom Purge
+ * asks for.
  */
 const purgeUrls = computed(() => {
   if (!purging.value) {
@@ -167,31 +164,42 @@ async function copyPurgeUrls() {
   }
 }
 
-function toggleShowResolved() {
-  showResolved.value = !showResolved.value
-  void fetchReports()
+async function toggleShowResolved(): Promise<void> {
+  if (switching.value) {
+    return
+  }
+  switching.value = true
+  try {
+    await reports.load(!reports.shown)
+  } finally {
+    switching.value = false
+  }
 }
 
-onMounted(fetchReports)
+onMounted(() => {
+  void reports.load()
+})
 </script>
 
 <template>
   <AdminListPage
     title="Errored Cards"
     subtitle="Cards users have reported, and what they say is wrong with each image."
+    :list="reports"
   >
     <template #actions>
       <button
         type="button"
         class="button"
-        :class="showResolved ? 'is-link' : ''"
+        :class="{ 'is-link': reports.shown, 'is-loading': switching }"
+        :disabled="switching"
         @click="toggleShowResolved"
       >
         <span class="icon"
           ><FontAwesomeIcon
-            :icon="showResolved ? byPrefixAndName.fas['eye'] : byPrefixAndName.fas['eye-slash']"
+            :icon="reports.shown ? byPrefixAndName.fas['eye'] : byPrefixAndName.fas['eye-slash']"
         /></span>
-        <span>{{ showResolved ? 'Showing Resolved' : 'Show Resolved' }}</span>
+        <span>{{ reports.shown ? 'Showing Resolved' : 'Show Resolved' }}</span>
       </button>
     </template>
 
@@ -295,7 +303,7 @@ onMounted(fetchReports)
                     :icon="byPrefixAndName.fas['images']"
                     label="Regenerate images & resolve"
                     intent="gold"
-                    :loading="regeneratingId === row.report.report_id"
+                    :loading="isBusy(row.report.report_id)"
                     @click="regenerate(row.report)"
                   />
                   <IconButton
@@ -306,7 +314,7 @@ onMounted(fetchReports)
                     "
                     :label="row.report.resolved_at ? 'Reopen' : 'Resolve'"
                     :intent="row.report.resolved_at ? 'warning' : 'success'"
-                    :loading="busyId === row.report.report_id"
+                    :loading="isBusy(row.report.report_id)"
                     @click="toggleResolved(row.report)"
                   />
                 </div>
@@ -316,8 +324,8 @@ onMounted(fetchReports)
         </table>
       </div>
     </div>
-    <p v-if="reports.length === 0" class="has-text-grey">
-      No reported cards{{ showResolved ? '' : ' (open)' }}.
+    <p v-if="reports.rows.length === 0" class="has-text-grey">
+      No reported cards{{ reports.shown ? '' : ' (open)' }}.
     </p>
   </AdminListPage>
 

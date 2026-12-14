@@ -40,6 +40,7 @@ final class UserSpreadDataTest extends TestCase
                 updated_at DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
             )"
         );
+        $this->pdo->exec('CREATE TABLE user_favorite_spreads (user_id INTEGER, spread_type TEXT, spread_id INTEGER)');
         $this->data = new UserSpreadData($this->pdo);
     }
 
@@ -131,13 +132,26 @@ final class UserSpreadDataTest extends TestCase
     {
         $created = $this->storeSpread(1, ['name' => 'Mine', 'positions' => $this->samplePositions()]);
         $id = $created->user_spread_id;
+        $this->pdo->exec("INSERT INTO user_favorite_spreads VALUES (1, 'personal', {$id}), (2, 'public', {$id})");
 
-        // Wrong owner can't delete it.
+        // Wrong owner can't delete it, nor its favorites.
         $this->assertFalse($this->data->delete(2, $id));
+        $this->assertSame([['personal'], ['public']], $this->favoriteTypes());
         $this->assertSame([$id], array_map(static fn(UserSpread $s): int => $s->user_spread_id, $this->data->retrieve(1, $id)));
 
         // Correct owner can.
         $this->assertTrue($this->data->delete(1, $id));
         $this->assertSame([], $this->data->retrieve(1, $id));
+        // The public spread with the same number is another spread.
+        $this->assertSame([['public']], $this->favoriteTypes());
+    }
+
+    /** @return array<array-key,mixed> */
+    private function favoriteTypes(): array
+    {
+        $types = $this->pdo->prepare('SELECT spread_type FROM user_favorite_spreads ORDER BY spread_type');
+        $types->execute();
+
+        return $types->fetchAll(PDO::FETCH_NUM);
     }
 }

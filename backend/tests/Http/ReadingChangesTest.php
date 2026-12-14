@@ -105,7 +105,10 @@ final class ReadingChangesTest extends HttpTestCase
 
         $response = $this->post("/readings/{$id}/draw");
 
-        $this->assertSame('InvalidDeckID', $this->assertDocumentedProblem('post', '/readings/{reading_id}/draw', 409, $response));
+        $this->assertSame(
+            'The deck this reading was drawn from has been deleted, so no more cards can be drawn.',
+            $this->assertDocumentedProblem('post', '/readings/{reading_id}/draw', 409, $response)
+        );
         $this->assertCount(1, $this->storedDraw($id));
     }
 
@@ -226,6 +229,44 @@ final class ReadingChangesTest extends HttpTestCase
         ], $this->storedInfo($id)['spread']);
     }
 
+    public function testAGuestReadingStopsBeingArrangeableADayAfterItIsDrawn(): void
+    {
+        $id = $this->generate(1);
+        $this->assertTrue($this->viewed($id)['can_arrange']);
+
+        $this->db->exec("UPDATE readings SET reading_time = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-23 hours', '-59 minutes')");
+        $this->assertTrue($this->viewed($id)['can_arrange']);
+        $this->assertJsonResponse(200, $this->place($id, [['title' => 'In time']]));
+
+        $this->db->exec("UPDATE readings SET reading_time = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-24 hours', '-1 second')");
+        $this->assertFalse($this->viewed($id)['can_arrange']);
+        // Signed in or not: nobody owns it.
+        $this->signInAs($this->createUser('stranger@example.test')->user_id);
+        $this->assertFalse($this->viewed($id)['can_arrange']);
+        $this->assertSame(
+            'This reading can no longer be rearranged. One made without an account can be for 24 hours after it is drawn.',
+            $this->assertDocumentedProblem('put', '/readings/{reading_id}/placement', 403, $this->place($id, [['title' => 'Too late']]))
+        );
+        $this->assertSame(['In time'], array_column($this->storedPositions($id), 'title'));
+    }
+
+    public function testAnOwnedReadingIsArrangeableByItsOwnerUntilItIsFinal(): void
+    {
+        $this->signInAs($this->createUser('owner@example.test')->user_id);
+        $id = $this->generate(1);
+        $owner = $this->sessionCookie();
+        $this->db->exec("UPDATE readings SET reading_time = '2020-01-01T00:00:00Z'");
+        $this->assertTrue($this->viewed($id)['can_arrange']);
+        $this->assertJsonResponse(200, $this->place($id, [['title' => 'Years later']]));
+
+        $this->useSessionCookie(null);
+        $this->assertFalse($this->viewed($id)['can_arrange']);
+
+        $this->useSessionCookie($owner);
+        $this->assertFalse($this->assertJsonResponse(200, $this->post("/readings/{$id}/finalize"))['can_arrange']);
+        $this->assertFalse($this->viewed($id)['can_arrange']);
+    }
+
     public function testAPlacementPastALimitIsRefusedNotMovedOrCut(): void
     {
         $id = $this->generate(2);
@@ -253,7 +294,6 @@ final class ReadingChangesTest extends HttpTestCase
             'name' => 'Pair', 'description' => 'Two cards',
             'positions' => [['order' => 1, 'title' => 'One'], ['order' => 2, 'title' => 'Two']],
         ]);
-        $this->assertNotNull($spread);
         $id = $this->generate(1, ['spread_id' => $spread->spread_id]);
 
         $this->assertJsonResponse(200, $this->place($id, [['title' => 'Uno'], ['title' => 'Dos']]));
@@ -340,6 +380,23 @@ final class ReadingChangesTest extends HttpTestCase
         $info = json_decode((string) $stmt->fetchColumn(), true, 512, JSON_THROW_ON_ERROR);
         $this->assertIsArray($info);
         return $info;
+    }
+
+    /** @return array<mixed> The reading as this browser sees it, checked against the spec. */
+    private function viewed(string $id): array
+    {
+        $viewed = $this->assertJsonResponse(200, $this->get("/readings/{$id}"));
+        $this->assertDocumented('get', '/readings/{reading_id}', 200, $viewed);
+        return $viewed;
+    }
+
+    /** @return array<mixed> */
+    private function storedPositions(string $id): array
+    {
+        $spread = $this->storedInfo($id)['spread'];
+        $this->assertIsArray($spread);
+        $this->assertIsArray($spread['positions']);
+        return $spread['positions'];
     }
 
     /** @return list<mixed> */

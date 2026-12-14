@@ -170,15 +170,19 @@ internal static unsafe class Program
 /// </summary>
 internal sealed class Stage : IDisposable
 {
-    public Stage(string fixtures, ICardTextures faces)
+    public Stage(string fixtures, CardFaces faces)
     {
+        this.Faces = faces;
         this.Site = new FixtureSite(fixtures);
         this.Api = new TarotApiClient(new HttpClient(this.Site), this.Credentials, Configuration.SiteUrl, _ => { });
         this.Link = new LinkService(this.Api, this.Credentials, _ => { }, _ => { });
         this.Keys = new DrawKeyService(this.Api, this.Credentials, _ => { }, _ => { });
-        this.Panel = new ReadingPanel(this.Api, faces);
-        this.Main = new MainWindow(this.Api, this.Panel, this.Link, this.Keys, this.Config, () => { });
+        var catalog = new CatalogSession(this.Api);
+        this.Panel = new ReadingPanel(this.Api, catalog, faces);
+        this.Main = new MainWindow(this.Api, catalog, this.Panel, this.Link, this.Keys, this.Config, () => { });
     }
+
+    public CardFaces Faces { get; }
 
     public FixtureSite Site { get; }
 
@@ -197,11 +201,11 @@ internal sealed class Stage : IDisposable
 
     public MainWindow Main { get; }
 
-    /// <summary>Waits for what the window asked of the site to come back.</summary>
+    /// <summary>Waits for what the window asked of the site to come back, unless the site is keeping it.</summary>
     public void Settle()
     {
         var deadline = DateTime.UtcNow.AddSeconds(5);
-        while (this.Main.Busy)
+        while (this.Main.Busy && !this.Site.Holding)
         {
             if (DateTime.UtcNow > deadline)
                 throw new TimeoutException("The window is still waiting on the site.");

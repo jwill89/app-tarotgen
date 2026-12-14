@@ -9,6 +9,7 @@ import { onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAdminApi } from '@/composables/useApi'
 import { useAdminDeckSystems } from '@/composables/useAdminDeckSystems'
+import { useBusyRows } from '@/composables/useBusyRows'
 import { endpoints } from '@/api/endpoints'
 import { useConfirm } from '@/composables/useConfirm'
 import { useDataTable } from '@/composables/useDataTable'
@@ -23,7 +24,8 @@ const api = useAdminApi()
 const router = useRouter()
 const { confirm } = useConfirm()
 // The queue only for its count, on the Submissions link.
-const { systems, pending, loadSystems, loadPending } = useAdminDeckSystems()
+const { systems, pending } = useAdminDeckSystems()
+const { isBusy, run } = useBusyRows<number>()
 
 const {
   search,
@@ -31,7 +33,7 @@ const {
   sortDir,
   rows: visibleSystems,
   toggleSort,
-} = useDataTable(systems, {
+} = useDataTable(() => systems.rows, {
   searchText: (s) => `${s.name} ${s.short_name} ${s.deck_system_id}`,
   sortAccessors: {
     deck_system_id: (s) => s.deck_system_id,
@@ -49,25 +51,27 @@ function openEdit(system: DeckSystem): void {
 async function deleteSystem(system: DeckSystem): Promise<void> {
   const ok = await confirm({
     title: 'Delete Deck System',
-    message: `Delete "${system.name}"? This will also delete all card data for this system. Decks using this system will need to be reassigned.`,
+    message: `Delete "${system.name}" and its card names? A system that decks still use can't be deleted: give those decks another one first.`,
     confirmLabel: 'Delete',
     danger: true,
   })
   if (!ok) {
     return
   }
-  const result = await api.del(
-    endpoints.admin.deckSystems.byId(system.deck_system_id),
-    'Deck system deleted.',
-  )
-  if (result) {
-    await loadSystems()
-  }
+  await run(system.deck_system_id, async () => {
+    const deleted = await api.del(
+      endpoints.admin.deckSystems.byId(system.deck_system_id),
+      'Deck system deleted.',
+    )
+    if (deleted) {
+      await systems.load()
+    }
+  })
 }
 
 onMounted(() => {
-  void loadSystems()
-  void loadPending()
+  void systems.load()
+  void pending.load()
 })
 </script>
 
@@ -75,17 +79,21 @@ onMounted(() => {
   <AdminListPage
     title="Manage Deck Systems"
     subtitle="Manage card naming systems (e.g. Rider-Waite-Smith, Thoth)."
+    :list="systems"
+    :alongside="[pending]"
   >
     <template #actions>
       <router-link
         :to="{ name: 'admin-deck-system-submissions' }"
         class="button"
-        :aria-label="pending.length ? `Submissions, ${pending.length} waiting` : undefined"
+        :aria-label="
+          pending.rows.length ? `Submissions, ${pending.rows.length} waiting` : undefined
+        "
       >
         <span class="icon"><FontAwesomeIcon :icon="byPrefixAndName.fas['inbox']" /></span>
         <span>Submissions</span>
-        <span v-if="pending.length" class="tag is-warning is-rounded ml-2">{{
-          pending.length
+        <span v-if="pending.rows.length" class="tag is-warning is-rounded ml-2">{{
+          pending.rows.length
         }}</span>
       </router-link>
       <router-link :to="{ name: 'admin-deck-system-new' }" class="button is-primary">
@@ -153,6 +161,7 @@ onMounted(() => {
                     :icon="byPrefixAndName.fas['trash']"
                     label="Delete"
                     intent="danger"
+                    :loading="isBusy(sys.deck_system_id)"
                     @click="deleteSystem(sys)"
                   />
                 </div>
@@ -162,7 +171,10 @@ onMounted(() => {
         </table>
       </div>
     </div>
-    <p v-if="visibleSystems.length === 0" class="has-text-grey">
+    <p v-if="systems.rows.length === 0" class="has-text-grey">
+      No deck systems yet. Click "Add Deck System" to create one.
+    </p>
+    <p v-else-if="visibleSystems.length === 0" class="has-text-grey">
       No deck systems match your search.
     </p>
   </AdminListPage>

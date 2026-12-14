@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tarot\Tests\Http;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Routes\Internal\PasskeyController;
 use Tarot\Repository\PasskeyRepository;
 use Tarot\Repository\UserRepository;
@@ -256,6 +257,43 @@ final class PasskeyManagementTest extends HttpTestCase
         $this->assertSame(0, $this->rowCount('user_passkeys'));
     }
 
+    /** @return iterable<string,array{string,string,string}> What is given up, and the other way in that goes at the same moment. */
+    public static function lastTwoWaysIn(): iterable
+    {
+        yield 'the passkey, as password login is switched off' => ['passkey', 'password', 'turn password login back on or link your Google account'];
+        yield 'password login, as the passkey is deleted' => ['password', 'passkey', 'add a passkey or link your Google account'];
+        yield 'Google, as the passkey is deleted' => ['google', 'passkey', 'set a password or add a passkey'];
+    }
+
+    #[DataProvider('lastTwoWaysIn')]
+    public function testTwoWaysInGivenUpAtTheSameMomentLeaveOne(string $here, string $elsewhere, string $fixes): void
+    {
+        $reader = $this->createUser('reader@example.test');
+        $phone = $this->addPasskey($reader, 'Phone');
+        if ($here === 'google') {
+            $this->db->exec("UPDATE users SET google_id = 'google-sub-1', password_hash = ''");
+        }
+        $this->signInAs($reader->user_id);
+        $methods = $this->service(SignInMethods::class);
+        $this->interleave($here === 'passkey' ? 'user_passkeys' : 'users', function () use ($methods, $reader, $phone, $elsewhere): void {
+            $this->assertNull($elsewhere === 'passkey'
+                ? $methods->deletePasskey($reader->user_id, $phone)
+                : $methods->disablePasswordLogin($reader->user_id));
+        });
+
+        $refused = match ($here) {
+            'passkey' => $this->request('DELETE', "/auth/passkeys/{$phone}"),
+            'password' => $this->request('PATCH', '/auth/passkeys/password-login', ['disable' => true]),
+            default => $this->post('/auth/google/unlink'),
+        };
+
+        $this->assertInterleaved();
+        $this->assertSame("That would leave you no way to sign in. First {$fixes}.", $this->assertProblem(409, $refused));
+        $left = $this->service(UserRepository::class)->findById($reader->user_id);
+        $this->assertNotNull($left);
+        $this->assertTrue($left->has_passkeys || $left->google_linked || ($left->has_password && !$left->password_login_disabled));
+    }
+
     public function testAnAccountWithNoPasswordKeepsItsLastPasskey(): void
     {
         $reader = $this->createUser('reader@example.test');
@@ -399,7 +437,9 @@ final class PasskeyManagementTest extends HttpTestCase
     /** Store a passkey for $user directly (a placeholder key: no ceremony uses it). */
     private function addPasskey(User $user, string $name): int
     {
-        return $this->passkeys->create($user->user_id, self::credentialId($name), "-----BEGIN PUBLIC KEY-----\n-----END PUBLIC KEY-----\n", $name, 0);
+        $passkeyId = $this->passkeys->create($user->user_id, self::credentialId($name), "-----BEGIN PUBLIC KEY-----\n-----END PUBLIC KEY-----\n", $name, 0);
+        $this->assertNotNull($passkeyId);
+        return $passkeyId;
     }
 
     /** The credential id addPasskey() gives $name: base64url, as the browser sends it. */

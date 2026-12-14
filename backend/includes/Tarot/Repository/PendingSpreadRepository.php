@@ -2,9 +2,9 @@
 
 namespace Tarot\Repository;
 
-use PDO;
-use Throwable;
 use Tarot\Data\PendingSpreadData;
+use Tarot\Database\Transaction;
+use Tarot\Exception\UnknownReferenceException;
 use Tarot\Structure\PendingSpread;
 use Tarot\Structure\Spread;
 
@@ -13,7 +13,7 @@ readonly class PendingSpreadRepository
     public function __construct(
         private PendingSpreadData $data,
         private SpreadRepository $spreads,
-        private PDO $db,
+        private Transaction $transaction,
     ) {}
 
     /**
@@ -38,7 +38,7 @@ readonly class PendingSpreadRepository
         return $this->data->store($data, $userId);
     }
 
-    /** Reject a submission: delete it from the queue. */
+    /** Reject a submission: delete it from the queue. False when it is no longer waiting. */
     public function reject(int $pending_id): bool
     {
         return $this->data->delete($pending_id);
@@ -46,46 +46,30 @@ readonly class PendingSpreadRepository
 
     /**
      * Approve a submission: copy it into the official `spreads` table (which
-     * assigns a real spread_id) and remove it from the queue. The copy + delete
-     * run in a single transaction so a failure never leaves a half-applied state.
+     * assigns a real spread_id) and remove it from the queue, both in one
+     * transaction, so it is published once however many admins approve it. Null
+     * when it is no longer waiting.
      *
-     * @param ?int $categoryId The library category to list it under; null for the
-     *                         first category (the caller has checked it exists).
+     * @param ?int $categoryId The library category to list it under; null for the first.
+     * @throws UnknownReferenceException When there is no such category.
      */
     public function approve(int $pending_id, ?int $categoryId = null): ?Spread
     {
-        $results = $this->data->retrieve($pending_id);
-        $pending = $results[0] ?? null;
-
-        if ($pending === null) {
-            return null;
-        }
-
-        try {
-            $this->db->beginTransaction();
+        return $this->transaction->run(function () use ($pending_id, $categoryId): ?Spread {
+            $pending = $this->data->retrieve($pending_id)[0] ?? null;
+            if ($pending === null) {
+                return null;
+            }
 
             $spread = $this->spreads->create([
                 'name'        => $pending->name,
                 'description' => $pending->description,
-                'card_count'  => $pending->card_count,
                 'positions'   => $pending->positions,
                 'category_id' => $categoryId,
             ]);
-
-            if ($spread === null) {
-                $this->db->rollBack();
-                return null;
-            }
-
             $this->data->delete($pending_id);
-            $this->db->commit();
 
             return $spread;
-        } catch (Throwable) {
-            if ($this->db->inTransaction()) {
-                $this->db->rollBack();
-            }
-            return null;
-        }
+        });
     }
 }

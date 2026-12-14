@@ -187,6 +187,26 @@ final class DbSessionHandlerTest extends TestCase
         $this->assertSame([8, null], array_map($this->ownerOf(...), ['someone-else', 'signed-out']));
     }
 
+    public function testASessionEndedWhileARequestHoldsItStaysEnded(): void
+    {
+        $_SESSION = ['user_id' => 7];
+        $this->handler->write('laptop', 'user_id|i:7;');
+
+        // Another request resumes it, and is still running when the user signs out everywhere.
+        $underWay = new DbSessionHandler($this->pdo);
+        $this->assertSame('user_id|i:7;', $underWay->read('laptop'));
+        $this->assertSame(1, $this->handler->destroyForUser(7));
+
+        $this->assertTrue($underWay->write('laptop', 'user_id|i:7;cart|i:1;'));
+        $this->assertTrue($underWay->updateTimestamp('laptop', 'user_id|i:7;'));
+        $this->assertSame(0, $this->rowCount());
+
+        // One it started itself is stored as ever.
+        $this->assertSame('', $underWay->read('fresh'));
+        $this->assertTrue($underWay->write('fresh', 'user_id|i:7;'));
+        $this->assertSame(1, $this->rowCount());
+    }
+
     public function testDestroyForUserCountsOnlyTheSessionsThatWereStillLive(): void
     {
         $_SESSION = ['user_id' => 7];

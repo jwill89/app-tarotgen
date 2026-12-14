@@ -8,6 +8,7 @@ import { byPrefixAndName } from '@/fontawesome'
 import { ref, computed, onMounted, useId } from 'vue'
 import { useAdminApi } from '@/composables/useApi'
 import { useAdminSpreads } from '@/composables/useAdminSpreads'
+import { useBusyRows } from '@/composables/useBusyRows'
 import { endpoints } from '@/api/endpoints'
 import { useConfirm } from '@/composables/useConfirm'
 import AdminListPage from '@/components/admin/AdminListPage.vue'
@@ -22,19 +23,19 @@ const BACK = { to: { name: 'admin-spreads' }, label: 'Back to Spreads' }
 
 const api = useAdminApi()
 const { confirm } = useConfirm()
-const { categories, pending, loadCategories, loadPending } = useAdminSpreads()
+const { categories, pending } = useAdminSpreads()
+const { isBusy, run } = useBusyRows<number>()
 
 const uid = useId()
 /** The category the submission being previewed is published in. */
 const approveCategoryId = ref<number | null>(null)
 const previewing = ref<PendingSpread | null>(null)
-const busyPendingId = ref<number | null>(null)
 
 const categoryOptions = computed(() =>
-  categories.value.map((c) => ({ value: c.category_id, label: c.name })),
+  categories.rows.map((c) => ({ value: c.category_id, label: c.name })),
 )
 const waiting = computed(() =>
-  pending.value.length === 1 ? '1 submission' : `${pending.value.length} submissions`,
+  pending.rows.length === 1 ? '1 submission' : `${pending.rows.length} submissions`,
 )
 
 function sortedPositions(p: PendingSpread): SpreadPosition[] {
@@ -42,24 +43,29 @@ function sortedPositions(p: PendingSpread): SpreadPosition[] {
 }
 
 /** Publish a submission: in the category chosen, or (none given) the first. */
-async function approvePending(p: PendingSpread, categoryId: number | null = null) {
-  busyPendingId.value = p.pending_id
-  const result = await api.post<Spread>(
-    endpoints.admin.pendingSpreads.approve(p.pending_id),
-    categoryId === null ? {} : { category_id: categoryId },
-    'Spread approved and published.',
-  )
-  busyPendingId.value = null
-  if (result) {
-    if (previewing.value?.pending_id === p.pending_id) {
-      previewing.value = null
+function approvePending(p: PendingSpread, categoryId: number | null = null): Promise<void> {
+  return run(p.pending_id, async () => {
+    const approved = await api.post<Spread>(
+      endpoints.admin.pendingSpreads.approve(p.pending_id),
+      categoryId === null ? {} : { category_id: categoryId },
+      'Spread approved and published.',
+    )
+    if (approved) {
+      await removeFromQueue(p)
     }
-    await loadPending()
+  })
+}
+
+/** Close the preview of a submission that has been dealt with, and reload the queue. */
+async function removeFromQueue(p: PendingSpread): Promise<void> {
+  if (previewing.value?.pending_id === p.pending_id) {
+    previewing.value = null
   }
+  await pending.load()
 }
 
 function openPreview(p: PendingSpread) {
-  approveCategoryId.value = categories.value[0]?.category_id ?? null
+  approveCategoryId.value = categories.rows[0]?.category_id ?? null
   previewing.value = p
 }
 
@@ -73,24 +79,20 @@ async function rejectPending(p: PendingSpread) {
   if (!ok) {
     return
   }
-  busyPendingId.value = p.pending_id
-  const result = await api.del(
-    endpoints.admin.pendingSpreads.byId(p.pending_id),
-    'Submission rejected.',
-  )
-  busyPendingId.value = null
-  if (!result) {
-    return
-  }
-  if (previewing.value?.pending_id === p.pending_id) {
-    previewing.value = null
-  }
-  await loadPending()
+  await run(p.pending_id, async () => {
+    const rejected = await api.del(
+      endpoints.admin.pendingSpreads.byId(p.pending_id),
+      'Submission rejected.',
+    )
+    if (rejected) {
+      await removeFromQueue(p)
+    }
+  })
 }
 
 onMounted(() => {
-  void loadPending()
-  void loadCategories()
+  void pending.load()
+  void categories.load()
 })
 </script>
 
@@ -99,8 +101,10 @@ onMounted(() => {
     title="Spread Submissions"
     subtitle="Review the spreads visitors submit. Approving one publishes it in the spread library."
     :back="BACK"
+    :list="pending"
+    :alongside="[categories]"
   >
-    <p v-if="pending.length === 0" class="has-text-grey">No pending submissions right now.</p>
+    <p v-if="pending.rows.length === 0" class="has-text-grey">No pending submissions right now.</p>
     <template v-else>
       <p class="has-text-grey mb-3">{{ waiting }} waiting for review.</p>
       <div class="settings-panel">
@@ -116,7 +120,7 @@ onMounted(() => {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="p in pending" :key="p.pending_id">
+              <tr v-for="p in pending.rows" :key="p.pending_id">
                 <td>{{ formatDateTime(p.submitted_at) }}</td>
                 <td>{{ p.name }}</td>
                 <td>{{ p.submitter || '—' }}</td>
@@ -130,15 +134,18 @@ onMounted(() => {
                     />
                     <IconButton
                       :icon="byPrefixAndName.fas['check']"
-                      :label="categories[0] ? `Approve into ${categories[0].name}` : 'Approve'"
+                      :label="
+                        categories.rows[0] ? `Approve into ${categories.rows[0].name}` : 'Approve'
+                      "
                       intent="success"
-                      :loading="busyPendingId === p.pending_id"
+                      :loading="isBusy(p.pending_id)"
                       @click="approvePending(p)"
                     />
                     <IconButton
                       :icon="byPrefixAndName.fas['xmark']"
                       label="Reject"
                       intent="danger"
+                      :disabled="isBusy(p.pending_id)"
                       @click="rejectPending(p)"
                     />
                   </div>
@@ -191,13 +198,19 @@ onMounted(() => {
       <button
         type="button"
         class="button is-success"
-        :class="{ 'is-loading': busyPendingId === previewing.pending_id }"
+        :class="{ 'is-loading': isBusy(previewing.pending_id) }"
+        :disabled="isBusy(previewing.pending_id)"
         @click="approvePending(previewing, approveCategoryId)"
       >
         <span class="icon"><FontAwesomeIcon :icon="byPrefixAndName.fas['check']" /></span>
         <span>Approve</span>
       </button>
-      <button type="button" class="button is-danger" @click="rejectPending(previewing)">
+      <button
+        type="button"
+        class="button is-danger"
+        :disabled="isBusy(previewing.pending_id)"
+        @click="rejectPending(previewing)"
+      >
         <span class="icon"><FontAwesomeIcon :icon="byPrefixAndName.fas['xmark']" /></span>
         <span>Reject</span>
       </button>

@@ -7,10 +7,16 @@ use Routes\Problem;
 use Routes\Middleware\AdminAuth;
 use Slim\Http\ServerRequest as Request;
 use Slim\Http\Response;
+use Tarot\Exception\ApiException;
+use Tarot\Exception\UnknownReferenceException;
 use Tarot\Repository\DeckRepository;
+use Tarot\Repository\DeckSystemRepository;
 use Tarot\Repository\UserRepository;
 use Tarot\Service\CardNameResolver;
+use Tarot\Service\DeckInput;
 use Tarot\Structure\Deck;
+use Tarot\Structure\DeckSystem;
+use Tarot\Utility\Input;
 use Tarot\Utility\Session;
 use OpenApi\Spec as OAS;
 
@@ -18,6 +24,7 @@ class DeckController extends AbstractController
 {
     public function __construct(
         private readonly DeckRepository $decks,
+        private readonly DeckSystemRepository $systems,
         private readonly CardNameResolver $cardNames,
         private readonly UserRepository $users,
         private readonly AdminAuth $admin,
@@ -142,8 +149,8 @@ class DeckController extends AbstractController
                     new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string')),
                     new OAS\Property(property: 'artist', schema: new OAS\Schema(type: 'string')),
                     new OAS\Property(property: 'purchase_url', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'deck_system_id', schema: new OAS\Schema(type: 'integer')),
-                    new OAS\Property(property: 'additional_cards', schema: new OAS\Schema(type: 'integer')),
+                    new OAS\Property(property: 'deck_system_id', schema: new OAS\Schema(description: 'One of GET /deck-systems; the first system (1) when left out.', type: 'integer')),
+                    new OAS\Property(property: 'additional_cards', schema: new OAS\Schema(type: 'integer', maximum: Deck::MAX_ADDITIONAL_CARDS, minimum: 0)),
                 ]
             )
         ),
@@ -155,7 +162,7 @@ class DeckController extends AbstractController
             ),
             new OAS\Response(response: 401, description: 'Not authenticated'),
             new OAS\Response(response: 409, description: 'A deck with that name already exists'),
-            new OAS\Response(response: 422, description: 'Name and artist are required'),
+            new OAS\Response(response: 422, description: 'Name and artist are required, additional cards are outside 0 to 200, or there is no such deck system'),
         ]
     )]
     /**
@@ -176,8 +183,8 @@ class DeckController extends AbstractController
 
         $params = $this->parsedBody($request);
 
-        $name   = trim((string) ($params['name'] ?? ''));
-        $artist = trim((string) ($params['artist'] ?? ''));
+        $name   = trim(Input::string($params['name'] ?? null));
+        $artist = trim(Input::string($params['artist'] ?? null));
 
         if ($name === '' || $artist === '') {
             return Problem::respond(
@@ -191,16 +198,29 @@ class DeckController extends AbstractController
             );
         }
 
-        $deck = $this->decks->create([
-            'name'             => $name,
-            'artist'           => $artist,
-            'purchase_url'     => trim((string) ($params['purchase_url'] ?? '')),
-            'deck_system_id'   => (int) ($params['deck_system_id'] ?? 1),
-            'additional_cards' => (int) ($params['additional_cards'] ?? 0),
-            'approved'         => false,
-            'usable'           => false,
-            'submitted_by'     => $user->user_id,
-        ]);
+        try {
+            $fields = DeckInput::deck([
+                'name'             => $name,
+                'artist'           => $artist,
+                'purchase_url'     => trim(Input::string($params['purchase_url'] ?? null)),
+                'deck_system_id'   => $params['deck_system_id'] ?? 1,
+                'additional_cards' => $params['additional_cards'] ?? 0,
+                'approved'         => false,
+                'usable'           => false,
+            ]);
+
+            // One still awaiting approval is as unknown to a visitor as none at all.
+            $system = $this->systems->get($fields['deck_system_id']);
+            if (!$system instanceof DeckSystem || (!$system->approved && !$user->is_admin)) {
+                throw new UnknownReferenceException('There is no such deck system.');
+            }
+
+            $deck = $this->decks->create($fields + ['submitted_by' => $user->user_id]);
+        } catch (ApiException $e) {
+            return Problem::fromException($response, $e);
+        } catch (UnknownReferenceException $e) {
+            return Problem::invalid($response, 'body.deck_system_id', $e->getMessage());
+        }
 
         // Null only when the name is taken (decks.name is UNIQUE).
         if ($deck === null) {

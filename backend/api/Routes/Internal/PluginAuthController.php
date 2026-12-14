@@ -9,6 +9,7 @@ use Slim\Http\Response;
 use Tarot\Repository\UserRepository;
 use Tarot\Service\PluginTokenService;
 use Tarot\Utility\LoopbackUri;
+use Tarot\Utility\Input;
 use Tarot\Utility\Pkce;
 use Tarot\Utility\RateLimiter;
 use Tarot\Utility\Session;
@@ -70,10 +71,10 @@ class PluginAuthController extends AbstractController
         }
 
         $body        = $this->parsedBody($request);
-        $challenge   = trim((string) ($body['code_challenge'] ?? ''));
-        $method      = strtoupper(trim((string) ($body['code_challenge_method'] ?? 'S256')));
-        $redirectUri = trim((string) ($body['redirect_uri'] ?? ''));
-        $state       = (string) ($body['state'] ?? '');
+        $challenge   = trim(Input::string($body['code_challenge'] ?? null));
+        $method      = strtoupper(trim(Input::string($body['code_challenge_method'] ?? 'S256')));
+        $redirectUri = trim(Input::string($body['redirect_uri'] ?? null));
+        $state       = Input::string($body['state'] ?? null);
 
         if ($challenge === '' || $method !== Pkce::METHOD) {
             return Problem::invalid($response, 'body.code_challenge', 'A valid S256 code_challenge is required.');
@@ -134,8 +135,8 @@ class PluginAuthController extends AbstractController
         $limiter->hit($ip);
 
         $body     = $this->parsedBody($request);
-        $code     = (string) ($body['code'] ?? '');
-        $verifier = (string) ($body['code_verifier'] ?? '');
+        $code     = Input::string($body['code'] ?? null);
+        $verifier = Input::string($body['code_verifier'] ?? null);
 
         $token = $this->pluginTokens->exchangeCode($code, $verifier);
         if ($token === null) {

@@ -19,6 +19,12 @@ readonly class UserTokenRepository
         return $this->data->findValid($tokenHash, $type);
     }
 
+    public function findUsed(string $tokenHash, string $type): ?UserToken
+    {
+        return $this->data->findUsed($tokenHash, $type);
+    }
+
+    /** False when it was used already. */
     public function markUsed(int $tokenId): bool
     {
         return $this->data->markUsed($tokenId);
@@ -27,5 +33,10 @@ readonly class UserTokenRepository
     public function deleteForUserType(int $userId, string $type): bool
     {
         return $this->data->deleteForUserType($userId, $type);
+    }
+
+    public function deleteAllForUser(int $userId): void
+    {
+        $this->data->deleteAllForUser($userId);
     }
 }

@@ -41,23 +41,18 @@ export function emptyCard(cardId: number): DeckSystemCard {
   }
 }
 
-/**
- * Grow/shrink to `total` rows, keeping the rows the user already typed (and
- * their object identity, so their inputs aren't remounted mid-edit).
- */
-export function resizeCards(cards: DeckSystemCard[], total: number): DeckSystemCard[] {
-  const count = Math.max(1, total)
-  const next = cards.slice(0, count)
-  for (let i = next.length; i < count; i++) {
-    next.push(emptyCard(i + 1))
-  }
-  return next
-}
+/** The most cards a deck system can have, and the most a deck can add to its system's; the API refuses more. */
+export const MAX_CARDS = 200
 
 export function missingNameCount(cards: DeckSystemCard[]): number {
   return cards.filter((c) => c.name.trim() === '').length
 }
 
-export function allCardsNamed(cards: DeckSystemCard[]): boolean {
-  return cards.length > 0 && missingNameCount(cards) === 0
+/** What to tell someone saving a system with cards still unnamed; undefined when every card has its name. */
+export function missingNamesMessage(cards: DeckSystemCard[]): string | undefined {
+  const missing = missingNameCount(cards)
+  if (missing === 0) {
+    return undefined
+  }
+  return `Every card needs a title. ${missing} of ${cards.length} ${missing === 1 ? 'has' : 'have'} none yet.`
 }

@@ -86,7 +86,7 @@ class SpreadController extends AbstractController
                 properties: [
                     new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string')),
                     new OAS\Property(property: 'description', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'positions', schema: new OAS\Schema(type: 'array', items: new OAS\Schema\Items(ref: '#/components/schemas/SpreadPosition'))),
+                    new OAS\Property(property: 'positions', schema: new OAS\Schema(description: 'The spread draws one card for each.', type: 'array', items: new OAS\Schema\Items(ref: '#/components/schemas/SpreadPosition'), maxItems: SpreadInput::POSITIONS_MAX, minItems: 1)),
                 ]
             )
         ),
@@ -96,7 +96,7 @@ class SpreadController extends AbstractController
                 description: 'Accepted into the pending queue',
                 content: new OAS\MediaType\Json(required: ['success'], properties: [new OAS\Property(property: 'success', schema: new OAS\Schema(type: 'boolean'))])
             ),
-            new OAS\Response(response: 422, description: 'Validation failure: a name (of at most 200 characters) and at least one position are required, and each position must be within the limits'),
+            new OAS\Response(response: 422, description: 'Validation failure: a name (of at most 200 characters) and 1 to 200 positions are required, and each position must be within the limits'),
             new OAS\Response(response: 429, description: 'Rate limit exceeded: 5 submissions/IP/hour'),
         ]
     )]
@@ -118,18 +118,14 @@ class SpreadController extends AbstractController
             );
         }
 
-        $params    = $this->parsedBody($request);
-        $positions = $params['positions'] ?? [];
+        $params   = $this->parsedBody($request);
+        $required = 'A spread name and at least one card position are required.';
 
         try {
-            $name = SpreadInput::name($params['name'] ?? null);
-            if ($name === '') {
-                return Problem::invalid($response, 'body.name', 'A spread name and at least one card position are required.');
+            if (SpreadInput::name($params['name'] ?? null) === '') {
+                return Problem::invalid($response, 'body.name', $required);
             }
-            if (!is_array($positions) || count($positions) === 0) {
-                return Problem::invalid($response, 'body.positions', 'A spread name and at least one card position are required.');
-            }
-            SpreadInput::positions($positions);
+            SpreadInput::layout($params['positions'] ?? null, $required);
         } catch (ApiException $e) {
             return Problem::fromException($response, $e);
         }

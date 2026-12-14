@@ -16,11 +16,14 @@ describe('useReadings', () => {
       new URLSearchParams({ deck_id: '1', number_of_cards: '3' }),
     )
 
-    expect(fetchMock).toHaveBeenCalledWith('/api/readings/generate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: 'deck_id=1&number_of_cards=3',
-    })
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/readings/generate',
+      expect.objectContaining({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'deck_id=1&number_of_cards=3',
+      }),
+    )
     expect(res.ok && res.data.reading_id).toBe('abc')
   })
 
@@ -51,11 +54,14 @@ describe('useReadings', () => {
 
     await useReadings().savePlacement('abc', positions, 'My Layout')
 
-    expect(fetchMock).toHaveBeenCalledWith('/api/readings/abc/placement', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ positions, spread_name: 'My Layout' }),
-    })
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/readings/abc/placement',
+      expect.objectContaining({
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ positions, spread_name: 'My Layout' }),
+      }),
+    )
   })
 
   it("names what failed when the server doesn't", async () => {

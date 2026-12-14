@@ -2,15 +2,18 @@
 
 namespace Tarot\Service;
 
+use Closure;
+use Tarot\Database\Transaction;
 use Tarot\Repository\PasskeyRepository;
 use Tarot\Repository\UserRepository;
 
 /**
  * An account always keeps at least one way to sign in: a password (one is set
  * and password login is on), a passkey, or a linked Google account. Turning
- * password login off, deleting a passkey and unlinking Google each ask here
- * first; the answer is null when the change may go ahead, or what to do before
- * it can.
+ * password login off, deleting a passkey and unlinking Google each go through
+ * here; the answer is null when the change was made, or what to do before it can
+ * be. The check and the change are one transaction, so two ways given up at the
+ * same moment can't both count on the other.
  */
 final readonly class SignInMethods
 {
@@ -21,22 +24,36 @@ final readonly class SignInMethods
     public function __construct(
         private UserRepository $users,
         private PasskeyRepository $passkeys,
+        private Transaction $transaction,
     ) {}
 
-    public function refuseDisablingPasswordLogin(int $userId): ?string
+    public function disablePasswordLogin(int $userId): ?string
     {
-        return $this->refusal($userId, self::PASSWORD);
+        return $this->giveUp($userId, self::PASSWORD, fn(): bool => $this->users->setPasswordLoginDisabled($userId, true));
     }
 
-    /** Asked before deleting one of the account's own passkeys. */
-    public function refuseDeletingPasskey(int $userId): ?string
+    /** $passkeyId is one of the account's own: the caller has checked. */
+    public function deletePasskey(int $userId, int $passkeyId): ?string
     {
-        return $this->refusal($userId, self::PASSKEY);
+        return $this->giveUp($userId, self::PASSKEY, fn(): bool => $this->passkeys->delete($passkeyId, $userId));
     }
 
-    public function refuseUnlinkingGoogle(int $userId): ?string
+    public function unlinkGoogle(int $userId): ?string
     {
-        return $this->refusal($userId, self::GOOGLE);
+        return $this->giveUp($userId, self::GOOGLE, fn(): bool => $this->users->setGoogleId($userId, null));
+    }
+
+    /** @param Closure(): bool $change */
+    private function giveUp(int $userId, string $method, Closure $change): ?string
+    {
+        return $this->transaction->run(function () use ($userId, $method, $change): ?string {
+            $refusal = $this->refusal($userId, $method);
+            if ($refusal === null) {
+                $change();
+            }
+
+            return $refusal;
+        });
     }
 
     /** The one rule, for losing one $method (one passkey of possibly several). */

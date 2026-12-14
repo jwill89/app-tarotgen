@@ -3,7 +3,7 @@
 namespace Tarot\Service;
 
 use Tarot\Config\Env;
-use Tarot\Repository\PluginTokenRepository;
+use Tarot\Database\Transaction;
 use Tarot\Repository\UserRepository;
 use Tarot\Repository\UserTokenRepository;
 use Tarot\Structure\User;
@@ -30,6 +30,16 @@ class AuthService
     private const int DISPLAY_NAME_MIN = 3;
     private const int DISPLAY_NAME_MAX = 30;
 
+    private const string NAME_TAKEN = 'That display name is already taken.';
+
+    /**
+     * What sign-up says of a taken name, whoever has it. Someone signing up again
+     * with the same details has their own name refused: the hint says to look for
+     * the email they were sent, without telling anyone else whose name it is.
+     */
+    private const string NAME_TAKEN_AT_SIGN_UP = self::NAME_TAKEN
+        . ' If you chose it in an earlier sign-up with this email, check your inbox for a link.';
+
     /**
      * What a sign-in with no password to check is checked against instead (an
      * unknown email, or an account made through Google), by hashing algorithm:
@@ -45,11 +55,12 @@ class AuthService
     public function __construct(
         private readonly UserRepository $users,
         private readonly UserTokenRepository $tokens,
-        private readonly PluginTokenRepository $pluginTokens,
+        private readonly PluginTokenService $pluginTokens,
         private readonly Mailer $mailer,
         private readonly DbSessionHandler $sessions,
         private readonly AccountProtection $protection,
         private readonly AfterResponse $afterResponse,
+        private readonly Transaction $transaction,
     ) {}
 
     /**
@@ -76,15 +87,22 @@ class AuthService
      * activation email is sent.
      *
      * An email that already has an account succeeds too, as far as the caller
-     * can tell: nothing is created, and the address's owner is emailed that
-     * someone tried (so sign-up can't be used to find out who has an account).
-     * Only a new account comes back with `user` and `activation_link`. A taken
-     * display name is still an error (`reason` taken): names are public anyway.
+     * can tell, so sign-up can't be used to find out who has one: nothing is
+     * created or changed, and the address's owner is emailed. An account never
+     * activated is sent a new activation link, so a lost or expired one is no dead
+     * end; its password and name stay the first sign-up's, since whoever is asking
+     * hasn't shown that the address is theirs. An active one is told that someone
+     * tried. Only a new account comes back with `user`.
+     *
+     * A taken display name is still an error (`reason` taken): names are public
+     * anyway. It is one for the account's own name as well, and the email goes out
+     * all the same: accepting it would tell anyone whose name it is.
+     *
      * `errors` holds each refused field's message, keyed by the field's name.
      *
      * @return array{
      *   ok: bool,
-     *   reason?: 'invalid'|'taken'|'failed',
+     *   reason?: 'invalid'|'taken',
      *   errors?: array<string,string>,
      *   user?: User,
      *   emailed?: bool,
@@ -101,65 +119,70 @@ class AuthService
             return ['ok' => false, 'reason' => 'invalid', 'errors' => $errors];
         }
 
-        // Uniqueness (the columns are COLLATE NOCASE, so case-insensitive).
-        if ($this->users->displayNameExists($displayName)) {
-            return ['ok' => false, 'reason' => 'taken', 'errors' => ['display_name' => 'That display name is already taken.']];
-        }
-
         // Hashed whether or not the account gets made, so a taken email takes as
-        // long to answer as a new one.
+        // long to answer as a new one; and before the write lock is taken, which a
+        // hash would hold for a tenth of a second.
         $hash = password_hash($password, self::passwordAlgo());
 
-        $existing = $this->users->findByEmail($email);
-        if ($existing !== null) {
-            $base    = rtrim(Env::get('APP_URL', 'https://tarotgen.io'), '/');
-            $emailed = $this->sendAfterResponse(fn(): bool => $this->mailer->sendRegistrationAttempt(
-                $existing->email,
-                $existing->display_name,
-                $base . '/login',
-                $base . '/forgot-password'
+        // The checks and the account are one change, so of two sign-ups at once
+        // with the same email or name the second finds the first's account.
+        [$account, $isNew, $nameTaken, $link] = $this->transaction->run(function () use ($email, $displayName, $hash): array {
+            $account   = $this->users->findByEmail($email);
+            $nameTaken = $this->users->displayNameExists($displayName);
+            if ($nameTaken && strcasecmp($account->display_name ?? '', $displayName) !== 0) {
+                return [null, false, true, null];
+            }
+
+            $isNew = $account === null;
+            $account ??= $this->users->create($email, $displayName, $hash);
+
+            return [$account, $isNew, $nameTaken, $account->is_active ? null : $this->issueActivationLink($account->user_id)];
+        });
+
+        $emailed = $account !== null && $this->sendAfterResponse($link !== null
+            ? fn(): bool => $this->mailer->sendActivation($account->email, $account->display_name, $link)
+            : fn(): bool => $this->mailer->sendRegistrationAttempt(
+                $account->email,
+                $account->display_name,
+                self::siteUrl('/login'),
+                self::siteUrl('/forgot-password')
             ));
 
-            return ['ok' => true, 'emailed' => $emailed];
+        if ($account === null || $nameTaken) {
+            return ['ok' => false, 'reason' => 'taken', 'errors' => ['display_name' => self::NAME_TAKEN_AT_SIGN_UP]];
         }
 
-        $user = $this->users->create($email, $displayName, $hash);
-
-        if ($user === null) {
-            return ['ok' => false, 'reason' => 'failed', 'errors' => ['email' => 'Could not create the account. Please try again.']];
-        }
-
-        $link    = $this->issueActivationLink($user->user_id);
-        $emailed = $this->sendAfterResponse(fn(): bool => $this->mailer->sendActivation($user->email, $user->display_name, $link));
-
-        return [
-            'ok'              => true,
-            'user'            => $user,
-            'emailed'         => $emailed,
-            'activation_link' => $link,
-        ];
+        return ['ok' => true, 'emailed' => $emailed]
+            + ($isNew ? ['user' => $account] : [])
+            + ($link !== null ? ['activation_link' => $link] : []);
     }
 
     /**
-     * Activate an account from a raw token. Returns true when a matching,
-     * unused, unexpired activation token was found and consumed.
+     * Activate an account from a raw token: `activated` when a matching, unused,
+     * unexpired activation token was found and consumed; `already_active` when the
+     * link has done that before (opened twice, or first by a mail scanner).
+     *
+     * @return 'activated'|'already_active'|'invalid'
      */
-    public function activate(#[\SensitiveParameter] string $rawToken): bool
+    public function activate(#[\SensitiveParameter] string $rawToken): string
     {
-        $rawToken = trim($rawToken);
-        if ($rawToken === '') {
-            return false;
-        }
+        $hash = self::hashToken(trim($rawToken));
 
-        $token = $this->tokens->findValid(self::hashToken($rawToken), self::TOKEN_ACTIVATION);
-        if ($token === null) {
-            return false;
-        }
+        return $this->transaction->run(function () use ($hash): string {
+            $token = $this->tokens->findValid($hash, self::TOKEN_ACTIVATION);
+            if ($token === null) {
+                $owner = $this->tokens->findUsed($hash, self::TOKEN_ACTIVATION);
 
-        $this->users->activate($token->user_id);
-        $this->tokens->markUsed($token->token_id);
+                return $owner !== null && $this->users->findById($owner->user_id)?->is_active === true
+                    ? 'already_active'
+                    : 'invalid';
+            }
 
-        return true;
+            $this->tokens->markUsed($token->token_id);
+            $this->users->activate($token->user_id);
+
+            return 'activated';
+        });
     }
 
     /**
@@ -218,8 +241,12 @@ class AuthService
             return ['status' => 'password_disabled'];
         }
 
-        if ($auth->needsRehash(self::passwordAlgo())) {
-            $this->users->updatePasswordHash($userId, password_hash($password, self::passwordAlgo()));
+        if (
+            $auth->needsRehash(self::passwordAlgo())
+            && !$this->replacePassword($userId, $auth->isHash(...), password_hash($password, self::passwordAlgo()))
+        ) {
+            // Changed or reset since it was checked: no longer the password.
+            return ['status' => 'invalid'];
         }
 
         $this->users->touchLogin($userId);
@@ -263,9 +290,10 @@ class AuthService
      * user can retry with the same link. On success the password is updated, the
      * token consumed, every session of the account ended and every linked
      * plugin's token revoked (whoever knew the old password is signed out, and
-     * a plugin is linked again from the new sign-in), and — since
-     * clicking the emailed link proves control of the inbox — the account is
-     * also marked active.
+     * a plugin is linked again from the new sign-in). Password login is turned
+     * back on, or the new password would open nothing for someone who turned it
+     * off and then lost their passkey. And since opening the emailed link proves
+     * control of the inbox, the account is also marked active.
      *
      * @return array{status:'ok'|'invalid'|'weak', error?:string}
      */
@@ -291,13 +319,22 @@ class AuthService
         }
 
         $userId = $token->user_id;
-        $this->users->updatePasswordHash($userId, password_hash($newPassword, self::passwordAlgo()));
-        $this->tokens->markUsed($token->token_id);
-        $this->users->activate($userId);
-        $this->pluginTokens->revokeAllForUser($userId);
-        $this->sessions->destroyForUser($userId);
+        $hash   = password_hash($newPassword, self::passwordAlgo());
 
-        return ['status' => 'ok'];
+        $done = $this->transaction->run(function () use ($token, $userId, $hash): bool {
+            if (!$this->tokens->markUsed($token->token_id)) {
+                return false;
+            }
+            $this->users->updatePasswordHash($userId, $hash);
+            $this->users->setPasswordLoginDisabled($userId, false);
+            $this->users->activate($userId);
+            $this->pluginTokens->revokeAllForUser($userId);
+            $this->sessions->destroyForUser($userId);
+
+            return true;
+        });
+
+        return ['status' => $done ? 'ok' : 'invalid'];
     }
 
     /**
@@ -316,22 +353,19 @@ class AuthService
             return ['ok' => false, 'reason' => 'invalid', 'error' => $error];
         }
 
-        $current = $this->users->findById($userId);
-        if ($current === null) {
-            return ['ok' => false, 'reason' => 'missing', 'error' => 'Account not found.'];
-        }
+        return $this->transaction->run(function () use ($userId, $displayName): array {
+            if ($this->users->findById($userId) === null) {
+                return ['ok' => false, 'reason' => 'missing', 'error' => 'Account not found.'];
+            }
 
-        // Allow keeping the same name (e.g. a capitalization change); otherwise
-        // the name must be free.
-        if (
-            mb_strtolower($displayName) !== mb_strtolower($current->display_name)
-            && $this->users->displayNameExists($displayName)
-        ) {
-            return ['ok' => false, 'reason' => 'taken', 'error' => 'That display name is already taken.'];
-        }
+            // Their own name is free to them, whatever its capitals.
+            if ($this->users->displayNameExists($displayName, exceptUserId: $userId)) {
+                return ['ok' => false, 'reason' => 'taken', 'error' => self::NAME_TAKEN];
+            }
 
-        $this->users->updateDisplayName($userId, $displayName);
-        return ['ok' => true];
+            $this->users->updateDisplayName($userId, $displayName);
+            return ['ok' => true];
+        });
     }
 
     /**
@@ -352,9 +386,11 @@ class AuthService
         string $newPassword,
         ?string $keepSessionId = null,
     ): array {
+        $wrongPassword = ['ok' => false, 'reason' => 'wrong_password', 'error' => 'Your current password is incorrect.'];
+
         $hash = $this->users->getPasswordHash($userId);
         if ($hash === null || !password_verify($currentPassword, $hash)) {
-            return ['ok' => false, 'reason' => 'wrong_password', 'error' => 'Your current password is incorrect.'];
+            return $wrongPassword;
         }
 
         $pwError = PasswordPolicy::validate($newPassword);
@@ -362,10 +398,18 @@ class AuthService
             return ['ok' => false, 'reason' => 'weak', 'error' => $pwError];
         }
 
-        $this->users->updatePasswordHash($userId, password_hash($newPassword, self::passwordAlgo()));
-        $this->pluginTokens->revokeAllForUser($userId);
-        $this->sessions->destroyForUser($userId, $keepSessionId);
-        return ['ok' => true];
+        $newHash = password_hash($newPassword, self::passwordAlgo());
+        $changed = $this->transaction->run(function () use ($userId, $hash, $newHash, $keepSessionId): bool {
+            if (!$this->replacePassword($userId, static fn(string $stored): bool => $stored === $hash, $newHash)) {
+                return false;
+            }
+            $this->pluginTokens->revokeAllForUser($userId);
+            $this->sessions->destroyForUser($userId, $keepSessionId);
+
+            return true;
+        });
+
+        return $changed ? ['ok' => true] : $wrongPassword;
     }
 
     /**
@@ -409,40 +453,55 @@ class AuthService
      */
     public function removeAccount(int $userId): void
     {
-        $this->users->delete($userId);
-        $this->sessions->destroyForUser($userId);
+        $this->transaction->run(function () use ($userId): void {
+            $this->users->delete($userId);
+            $this->sessions->destroyForUser($userId);
+        });
     }
 
     /**
-     * Create (and email) a fresh activation token for a user, replacing any
-     * outstanding ones. Returns the activation link.
+     * Store a new hash, as long as the one the caller checked a password against
+     * is still there: a reset that landed since must not be undone by whoever
+     * knew the old password.
+     *
+     * @param callable(string): bool $isChecked Whether a stored hash is the one checked.
      */
+    private function replacePassword(int $userId, callable $isChecked, string $newHash): bool
+    {
+        return $this->transaction->run(function () use ($userId, $isChecked, $newHash): bool {
+            $stored = $this->users->getPasswordHash($userId);
+
+            return $stored !== null && $isChecked($stored) && $this->users->updatePasswordHash($userId, $newHash);
+        });
+    }
+
+    /** A fresh activation link for a user; any sent before stops working. */
     private function issueActivationLink(int $userId): string
     {
-        $this->tokens->deleteForUserType($userId, self::TOKEN_ACTIVATION);
-
-        $raw     = bin2hex(random_bytes(32));
-        $expires = Clock::in(self::ACTIVATION_TTL);
-        $this->tokens->store($userId, self::TOKEN_ACTIVATION, self::hashToken($raw), $expires);
-
-        $base = rtrim(Env::get('APP_URL', 'https://tarotgen.io'), '/');
-        return $base . '/activate?token=' . $raw;
+        return self::siteUrl('/activate?token=' . $this->issueToken($userId, self::TOKEN_ACTIVATION, self::ACTIVATION_TTL));
     }
 
-    /**
-     * Create a fresh password-reset token for a user, replacing any outstanding
-     * ones. Returns the reset link.
-     */
+    /** A fresh password-reset link for a user; any sent before stops working. */
     private function issueResetLink(int $userId): string
     {
-        $this->tokens->deleteForUserType($userId, self::TOKEN_PASSWORD_RESET);
+        return self::siteUrl('/reset-password?token=' . $this->issueToken($userId, self::TOKEN_PASSWORD_RESET, self::RESET_TTL));
+    }
 
-        $raw     = bin2hex(random_bytes(32));
-        $expires = Clock::in(self::RESET_TTL);
-        $this->tokens->store($userId, self::TOKEN_PASSWORD_RESET, self::hashToken($raw), $expires);
+    /** Create a token in place of the user's outstanding ones of that type; returns the raw token. */
+    private function issueToken(int $userId, string $type, int $ttl): string
+    {
+        $raw = bin2hex(random_bytes(32));
+        $this->transaction->run(function () use ($userId, $type, $ttl, $raw): void {
+            $this->tokens->deleteForUserType($userId, $type);
+            $this->tokens->store($userId, $type, self::hashToken($raw), Clock::in($ttl));
+        });
 
-        $base = rtrim(Env::get('APP_URL', 'https://tarotgen.io'), '/');
-        return $base . '/reset-password?token=' . $raw;
+        return $raw;
+    }
+
+    private static function siteUrl(string $path): string
+    {
+        return rtrim(Env::get('APP_URL', 'https://tarotgen.io'), '/') . $path;
     }
 
     /**

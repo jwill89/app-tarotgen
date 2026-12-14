@@ -116,10 +116,12 @@ class SpecialCardData extends AbstractData
         return $this->retrieve($deck_id, $card_id);
     }
 
+    /** False when the deck has no such card. */
     public function delete(int $deck_id, int $card_id): bool
     {
         $stmt = $this->db->prepare("DELETE FROM special_cards WHERE deck_id = :deck_id AND card_id = :card_id");
+        $stmt->execute([':deck_id' => $deck_id, ':card_id' => $card_id]);
 
-        return $stmt->execute([':deck_id' => $deck_id, ':card_id' => $card_id]);
+        return $stmt->rowCount() > 0;
     }
 }

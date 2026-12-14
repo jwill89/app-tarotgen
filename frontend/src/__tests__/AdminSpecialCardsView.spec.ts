@@ -1,7 +1,17 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
+import { RouterView } from 'vue-router'
 import SpecialCardsView from '@/views/admin/SpecialCardsView.vue'
 import { useUser } from '@/composables/useUser'
-import { cleanup, stubApi, signIn, testUser, lazyLoad, problem } from './helpers/app'
+import {
+  cleanup,
+  holdAnswer,
+  stubApi,
+  signIn,
+  testRouter,
+  testUser,
+  lazyLoad,
+  problem,
+} from './helpers/app'
 import {
   mountPage,
   resetPageState,
@@ -10,6 +20,10 @@ import {
   confirmDialog,
   answerConfirm,
   dialog,
+  alerts,
+  errorOf,
+  escape,
+  hasButton,
   toasts,
   row,
   tableRows,
@@ -23,6 +37,7 @@ import {
   optionsOf,
   apiCalls,
 } from './helpers/page'
+import { soon } from '../../../shared/test/web/wait.js'
 import type { Deck, SpecialCard } from '@/types'
 
 const deck = (deck_id: number, name: string, system_short_name = 'RWS'): Deck => ({
@@ -72,6 +87,9 @@ describe('admin SpecialCardsView', () => {
     signIn(testUser({ is_admin: true }))
     // A failed call is mirrored to the console by useToasts; keep the run quiet.
     vi.spyOn(console, 'error').mockImplementation(() => {})
+    // Most tests mount the page outside a RouterView, where its leave guard has
+    // no route to watch; vue-router warns about that.
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
   afterEach(cleanup)
 
@@ -97,18 +115,64 @@ describe('admin SpecialCardsView', () => {
       await mountPage(SpecialCardsView, { path: '/admin/special-cards' })
 
       expect(tableRows()).toEqual([])
+      expect(document.body.textContent).toContain(
+        'No special cards yet. Click "Add Special Card" to create one.',
+      )
+    })
+
+    it('says so when nothing matches a search', async () => {
+      stubApi(loads())
+      await mountPage(SpecialCardsView, { path: '/admin/special-cards' })
+
+      await typeInto(labeled('Search'), 'zzz')
+
       expect(document.body.textContent).toContain('No special cards found.')
     })
 
-    it("still lists the other decks' cards when one deck's cards fail to load", async () => {
+    it('lists what it can when some decks fail, names them once, and tries again', async () => {
+      let up = false
+      const busy = { status: 500, body: problem('The database is busy.') }
       stubApi({
-        ...loads(),
-        'GET /admin/decks/2/special-cards': { status: 500, body: problem('Database error') },
+        ...loads([]),
+        'GET /admin/decks/2/special-cards': () => (up ? { body: celestialCards } : busy),
       })
       await mountPage(SpecialCardsView, { path: '/admin/special-cards' })
 
-      expect(cardNames()).toEqual(['The Seeker', 'Wildcard'])
-      expect(toasts()).toEqual(['Database error'])
+      expect(alerts()).toEqual([
+        "Couldn't load the special cards. Those of Celestial Tarot may be missing or out of date. " +
+          'The database is busy. Try again',
+      ])
+      expect(toasts()).toEqual([])
+      // Not knowing about a deck isn't knowing there are none.
+      expect(document.body.textContent).not.toContain('No special cards')
+
+      up = true
+      await click(button('Try again'))
+      expect(alerts()).toEqual([])
+      expect(cardNames()).toEqual(['The Comet'])
+    })
+
+    it('keeps every row when the reload after a change fails', async () => {
+      let up = true
+      const busy = { status: 500, body: problem('Busy.') }
+      stubApi({
+        'GET /admin/decks': { body: decks },
+        'GET /admin/decks/1/special-cards': () => (up ? { body: wildCards } : busy),
+        'GET /admin/decks/2/special-cards': () => (up ? { body: celestialCards } : busy),
+        'PUT /admin/decks/1/special-cards/80': (body) => {
+          up = false
+          return { body }
+        },
+      })
+      await mountPage(SpecialCardsView, { path: '/admin/special-cards' })
+      await click(button('Edit', row('Wildcard')))
+      await typeInto(labeled('Advice'), 'Trust the unexpected.')
+
+      await click(button('Save'))
+
+      expect(toasts()).toEqual(['Special card updated.'])
+      expect(alerts()[0]).toContain('Those of Wild Unknown and Celestial Tarot may be missing')
+      expect(cardNames()).toEqual(['The Comet', 'The Seeker', 'Wildcard'])
     })
 
     it('narrows the list to one deck, and back to all', async () => {
@@ -210,7 +274,11 @@ describe('admin SpecialCardsView', () => {
             card_id: 80,
             name: 'The Eclipse',
             keywords: 'shadow, hidden',
+            meaning: null,
+            advice: null,
+            keywords_reversed: null,
             meaning_reversed: 'Clarity returns.',
+            advice_reversed: null,
           },
         ],
         ['GET', '/api/admin/decks'],
@@ -229,9 +297,64 @@ describe('admin SpecialCardsView', () => {
 
       await click(button('Create'))
 
-      expect(toasts()).toEqual(['Choose the deck this card belongs to.'])
+      expect(dialog('Add Special Card')?.textContent).toContain(
+        'Choose the deck this card belongs to.',
+      )
       expect(api).not.toHaveBeenCalled()
-      expect(dialog('Add Special Card')).not.toBeNull()
+    })
+
+    it('sends nothing without a card ID and a name, and says so beside each', async () => {
+      const api = stubApi(loads())
+      await mountPage(SpecialCardsView, { path: '/admin/special-cards' })
+      await click(button('Add Special Card'))
+      api.mockClear()
+
+      await click(button('Create'))
+
+      expect(api).not.toHaveBeenCalled()
+      expect(errorOf(labeled('Card ID'))).toBe('Enter a card ID.')
+      expect(errorOf(labeled('Name'))).toBe('Enter a name for the card.')
+      expect(document.activeElement).toBe(labeled('Card ID'))
+    })
+
+    it('puts a refused value beside its field', async () => {
+      stubApi({
+        ...loads(),
+        'POST /admin/decks/1/special-cards': {
+          status: 422,
+          body: problem('That card ID belongs to the deck system.', {
+            errors: [
+              { location: 'body.card_id', message: 'That card ID belongs to the deck system.' },
+            ],
+          }),
+        },
+      })
+      await mountPage(SpecialCardsView, { path: '/admin/special-cards' })
+      await click(button('Add Special Card'))
+      await enterNumber(labeled('Card ID'), 5)
+      await typeInto(labeled('Name'), 'Duplicate')
+
+      await click(button('Create'))
+
+      expect(errorOf(labeled('Card ID'))).toBe('That card ID belongs to the deck system.')
+      expect(toasts()).toEqual([])
+    })
+
+    it('creates one card however quickly Create is pressed twice', async () => {
+      const api = stubApi({
+        ...loads(),
+        'POST /admin/decks/1/special-cards': (body) => ({ status: 201, body }),
+      })
+      await mountPage(SpecialCardsView, { path: '/admin/special-cards' })
+      await click(button('Add Special Card'))
+      await enterNumber(labeled('Card ID'), 81)
+      await typeInto(labeled('Name'), 'The Eclipse')
+      api.mockClear()
+
+      button('Create').click()
+      await click(button('Create'))
+
+      expect(apiCalls(api).filter(([method]) => method === 'POST')).toHaveLength(1)
     })
 
     it("keeps the form open and shows the server's reason when creating fails", async () => {
@@ -249,7 +372,8 @@ describe('admin SpecialCardsView', () => {
 
       await click(button('Create'))
 
-      expect(toasts()).toEqual(['Card ID 79 is taken.'])
+      expect(alerts()).toEqual(['Card ID 79 is taken.'])
+      expect(toasts()).toEqual([])
       expect(valueOf(labeled('Name'))).toBe('Duplicate')
     })
 
@@ -318,6 +442,67 @@ describe('admin SpecialCardsView', () => {
 
       expect(dialog('Edit Special Card')).toBeNull()
       expect(api).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('closing the dialog', () => {
+    const editing = () => dialog('Edit Special Card')
+
+    it.each([
+      ['Escape', () => escape(editing()!)],
+      ['Cancel', () => click(button('Cancel', editing()!))],
+    ])('asks before %s drops an edit', async (_how, close) => {
+      stubApi(loads())
+      await mountPage(SpecialCardsView, { path: '/admin/special-cards' })
+      await click(button('Edit', row('Wildcard')))
+      await typeInto(labeled('Meaning'), 'Anything goes.')
+
+      await close()
+      expect(confirmDialog()?.textContent).toContain(
+        "Your changes to this card haven't been saved and will be lost.",
+      )
+      await answerConfirm('cancel')
+      expect(valueOf(labeled('Meaning'))).toBe('Anything goes.')
+
+      await close()
+      await answerConfirm('confirm')
+      expect(editing()).toBeNull()
+    })
+
+    it('asks before the page is left with an edit open', async () => {
+      stubApi(loads())
+      const router = testRouter()
+      await mountPage(RouterView, { router, path: '/admin/special-cards' })
+      await soon(() => expect(hasButton('Add Special Card')).toBe(true))
+      await click(button('Edit', row('Wildcard')))
+      await typeInto(labeled('Meaning'), 'Anything goes.')
+
+      const leaving = router.push('/admin/users')
+      await soon(() => expect(confirmDialog()).not.toBeNull())
+      await answerConfirm('cancel')
+      await leaving
+
+      expect(router.currentRoute.value.name).toBe('admin-special-cards')
+    })
+
+    it('stays open until its save is answered, so the answer closes no other', async () => {
+      const api = stubApi({
+        ...loads(),
+        'PUT /admin/decks/1/special-cards/80': (body) => ({ body }),
+      })
+      await mountPage(SpecialCardsView, { path: '/admin/special-cards' })
+      await click(button('Edit', row('Wildcard')))
+      await typeInto(labeled('Meaning'), 'Anything goes.')
+      const release = holdAnswer(api, 'PUT /admin/decks/1/special-cards/80')
+
+      await click(button('Save'))
+      expect(button('Cancel').disabled).toBe(true)
+      await escape(editing()!)
+      expect(editing()).not.toBeNull()
+      expect(confirmDialog()).toBeNull()
+
+      release()
+      await soon(() => expect(editing()).toBeNull())
     })
   })
 

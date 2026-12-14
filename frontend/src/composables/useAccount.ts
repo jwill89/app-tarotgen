@@ -108,13 +108,14 @@ export function useAccount() {
     return res.ok ? { ok: true, reading: res.data } : { ok: false, error: res.error }
   }
 
+  /** Deleting one that is already gone (deleted in another tab) counts as done. */
   async function deleteReading(id: string): Promise<{ ok: boolean; error?: string }> {
     const res = await apiRequest(
       endpoints.account.readingById(encodeURIComponent(id)),
       { method: 'DELETE' },
       'Could not delete reading.',
     )
-    return res.ok ? { ok: true } : { ok: false, error: res.error }
+    return res.ok || res.status === 404 ? { ok: true } : { ok: false, error: res.error }
   }
 
   async function changeDisplayName(displayName: string): Promise<{ ok: boolean; error?: string }> {

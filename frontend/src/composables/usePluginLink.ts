@@ -49,14 +49,16 @@ export function usePluginLink() {
     )
   }
 
-  async function listTokens(): Promise<PluginToken[]> {
+  /** The account's linked apps; null when they can't be loaded, which says nothing about whether there are any. */
+  async function listTokens(): Promise<PluginToken[] | null> {
     const res = await apiRequest<PluginToken[]>(endpoints.account.tokens)
-    return res.ok && Array.isArray(res.data) ? res.data : []
+    return res.ok && Array.isArray(res.data) ? res.data : null
   }
 
+  /** Whether the link is gone: revoking one that already was counts. */
   async function revokeToken(id: number): Promise<boolean> {
     const res = await apiRequest(endpoints.account.tokenById(id), { method: 'DELETE' })
-    return res.ok
+    return res.ok || res.status === 404
   }
 
   return { authorize, authorizeDrawKey, listTokens, revokeToken }

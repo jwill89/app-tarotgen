@@ -9,7 +9,7 @@
         { "card_id": 11, "reversed": false, "card_name": "Wheel of Fortune" }
       ]
     },
-    "reading_time": "2026-11-12 08:41:02",
+    "reading_time": "2026-11-12T08:41:02Z",
     "user_id": 12,
     "hide_user": false,
     "reading_name": "Before the move",
@@ -34,7 +34,7 @@
         { "card_id": 38, "reversed": true, "card_name": "Two of Cups" }
       ]
     },
-    "reading_time": "2026-11-10 22:15:48",
+    "reading_time": "2026-11-10T22:15:48Z",
     "user_id": 12,
     "hide_user": true,
     "reading_name": null,
@@ -58,7 +58,7 @@
         { "card_id": 3, "reversed": false, "card_name": "Ship" }
       ]
     },
-    "reading_time": "2026-11-03 07:02:19",
+    "reading_time": "2026-11-03T07:02:19Z",
     "user_id": 12,
     "hide_user": false,
     "reading_name": null,
@@ -81,7 +81,7 @@
         { "card_id": 44, "reversed": false, "card_name": "Ten of Cups" }
       ]
     },
-    "reading_time": "2026-10-29 17:48:30",
+    "reading_time": "2026-10-29T17:48:30Z",
     "user_id": 12,
     "hide_user": false,
     "reading_name": null,

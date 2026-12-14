@@ -2,12 +2,17 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { h } from 'vue'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { TooltipProvider } from 'reka-ui'
+import { RouterView } from 'vue-router'
 import FreeDrawPlacementView from '@/views/FreeDrawPlacementView.vue'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
+import { useConfirm } from '@/composables/useConfirm'
 import { useDecks } from '@/composables/useDecks'
 import { useUserSpreads } from '@/composables/useUserSpreads'
 import { useToasts } from '@/composables/useToasts'
 import { cardImageUrls } from '@/utils/cardImages'
 import { mountWithApp, cleanup, signIn, stubApi, testUser, lazyLoad, problem } from './helpers/app'
+import { alerts, answerConfirm, confirmDialog, reloadIsHeldBack } from './helpers/page'
+import { soon } from '../../../shared/test/web/wait.js'
 import type { Deck, Reading, ReadingInfo, UserSpread } from '@/types'
 
 const rws: Deck = {
@@ -59,6 +64,7 @@ function reading(info: ReadingInfo, overrides: Partial<Reading> = {}): Reading {
     is_owner: true,
     is_final: false,
     can_draw_more: true,
+    can_arrange: true,
     locked: false,
     visibility: 'link',
     expires_at: null,
@@ -91,6 +97,16 @@ async function openPage() {
     { render: () => h(TooltipProvider, null, () => h(FreeDrawPlacementView)) },
     { path: '/reading/abc123/placement' },
   )
+  return { wrapper, router }
+}
+
+/** The page as its route, which is what asks before it is left; resolves once it has loaded. */
+async function openRoute() {
+  const { wrapper, router } = await mountWithApp(
+    { render: () => h(TooltipProvider, null, () => [h(RouterView), h(ConfirmDialog)]) },
+    { path: '/reading/abc123/placement' },
+  )
+  await soon(() => wrapper.get('.spread-token'))
   return { wrapper, router }
 }
 
@@ -152,6 +168,7 @@ describe('FreeDrawPlacementView', () => {
     useDecks().deckLookup.value = {}
     useUserSpreads().userSpreads.value = []
     useToasts().toasts.value = []
+    useConfirm().settle(false)
     signIn(null)
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -209,22 +226,62 @@ describe('FreeDrawPlacementView', () => {
     expect(document.body.querySelector('[role="dialog"]')).toBeNull()
   })
 
-  it('sends the visitor home when the reading cannot be loaded', async () => {
+  it('sends the visitor home when there is no such reading', async () => {
     loads(reading(freeDraw), { 'GET /readings/abc123': { status: 404, body: problem('Nope') } })
     const { router } = await openPage()
 
-    expect(toastMessages()).toEqual([['error', 'Could not load the reading.']])
+    expect(toastMessages()).toEqual([['error', "We couldn't find a reading with that code."]])
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('home'), lazyLoad)
   })
 
-  it('sends the visitor home from a password-locked reading', async () => {
+  it('stays when the reading cannot be loaded just now, and tries again', async () => {
+    let down = true
     loads(reading(freeDraw), {
-      'GET /readings/abc123': { body: { locked: true, reading_name: null } },
+      'GET /readings/abc123': () =>
+        down ? { status: 503, body: problem('Back soon.') } : { body: reading(freeDraw) },
+    })
+    const { wrapper, router } = await openPage()
+
+    expect(wrapper.text()).toContain("Couldn't load this reading. Back soon.")
+    expect(router.currentRoute.value.name).toBe('free-draw-placement')
+
+    down = false
+    await click('Try again')
+
+    expect(wrapper.text()).not.toContain("Couldn't load")
+    expect(tray(wrapper)).toHaveLength(2)
+  })
+
+  it('arranges the cards even when the decks cannot be loaded', async () => {
+    loads(reading(freeDraw), { 'GET /decks': { status: 503, body: problem('Down.') } })
+    const { wrapper } = await openPage()
+    await placeAll(wrapper)
+
+    expect(wrapper.findAll('.fdp-card-img').map((i) => i.attributes('src'))).toEqual([
+      cardImageUrls(1, 0).thumb,
+      cardImageUrls(1, 9).thumb,
+    ])
+  })
+
+  it('opens the reading itself when it is password-locked', async () => {
+    loads(reading(freeDraw), {
+      'GET /readings/abc123': { body: { locked: true, reading_id: 'abc123', reading_name: null } },
     })
     const { router } = await openPage()
 
-    expect(toastMessages()).toEqual([['error', 'Could not load the reading.']])
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('home'), lazyLoad)
+    expect(toastMessages()).toEqual([['warning', 'Enter the password to open this reading.']])
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('reading'), lazyLoad)
+  })
+
+  it('opens the reading itself for someone who may not arrange it', async () => {
+    loads(reading(freeDraw, { is_owner: false, can_arrange: false }))
+    const { wrapper, router } = await openPage()
+
+    expect(toastMessages()).toEqual([
+      ['warning', "This reading's cards can't be arranged here. Only the reader who drew it can."],
+    ])
+    expect(tray(wrapper)).toEqual([])
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('reading'), lazyLoad)
   })
 
   it('sends the owner back to a final reading, which can no longer change', async () => {
@@ -247,13 +304,51 @@ describe('FreeDrawPlacementView', () => {
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('reading'), lazyLoad)
   })
 
-  it('cannot be finalized until every card is placed', async () => {
-    loads(reading(freeDraw))
-    const { wrapper } = await openPage()
+  it('says what is missing when a card is still to be placed, and saves nothing', async () => {
+    const api = loads(reading(freeDraw))
+    await openPage()
 
-    expect(buttonNamed('Finalize Placement').disabled).toBe(true)
-    await placeAll(wrapper)
-    expect(buttonNamed('Finalize Placement').disabled).toBe(false)
+    await click('Finalize Placement')
+
+    expect(toastMessages()).toEqual([['warning', 'Please place all cards on the canvas first.']])
+    expect(sent(api, 'PUT', '/api/readings/abc123/placement')).toBeUndefined()
+  })
+
+  describe('leaving a layout that is not saved', () => {
+    it('asks first, and stays with the layout when told to', async () => {
+      loads(reading(freeDraw))
+      const { wrapper, router } = await openRoute()
+      await placeAll(wrapper)
+
+      await click('Skip Placement')
+      expect(confirmDialog()?.textContent).toContain("hasn't been saved and will be lost")
+      await answerConfirm('cancel')
+
+      expect(router.currentRoute.value.name).toBe('free-draw-placement')
+      expect(wrapper.findAll('.fdp-card-img')).toHaveLength(2)
+      expect(reloadIsHeldBack()).toBe(true)
+    })
+
+    it('asks nothing when no card was moved', async () => {
+      loads(reading(freeDraw))
+      const { router } = await openRoute()
+      expect(reloadIsHeldBack()).toBe(false)
+
+      await click('Skip Placement')
+
+      await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('reading'), lazyLoad)
+    })
+
+    it('asks nothing once it is saved', async () => {
+      loads(reading(grownSpread), { 'PUT /readings/abc123/placement': { body: {} } })
+      const { wrapper, router } = await openRoute()
+      await placeAll(wrapper)
+
+      await click('Finalize Placement')
+
+      await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('reading'), lazyLoad)
+      expect(confirmDialog()).toBeNull()
+    })
   })
 
   it('saves where each card sits, then offers to keep the layout as a spread', async () => {
@@ -290,16 +385,82 @@ describe('FreeDrawPlacementView', () => {
 
   it("shows the server's error when the placement can't be saved", async () => {
     loads(reading(freeDraw), {
-      'PUT /readings/abc123/placement': { status: 403, body: problem('Not your reading.') },
+      'PUT /readings/abc123/placement': { status: 429, body: problem('Too many requests.') },
     })
     const { wrapper } = await openPage()
     await placeAll(wrapper)
 
     await click('Finalize Placement')
 
-    expect(toastMessages()).toEqual([['error', 'Not your reading.']])
+    expect(toastMessages()).toEqual([['error', 'Too many requests.']])
     expect(saveDialog()).toBeUndefined()
     expect(buttonNamed('Finalize Placement').disabled).toBe(false)
+  })
+
+  it('keeps the layout and takes in the new card when more were drawn in another tab', async () => {
+    let info = freeDraw
+    let changed = true
+    const api = loads(reading(freeDraw), {
+      'GET /readings/abc123': () => ({ body: reading(info) }),
+      'PUT /readings/abc123/placement': () =>
+        changed ? { status: 409, body: problem('Reload it.') } : { body: {} },
+    })
+    const { wrapper } = await openPage()
+    await placeAll(wrapper)
+
+    info = { deck_id: 1, draw: grownSpread.draw }
+    await click('Finalize Placement')
+
+    expect(toastMessages()).toEqual([
+      ['warning', 'This reading was changed somewhere else. Check the cards, then save again.'],
+    ])
+    expect(wrapper.findAll('.fdp-card-img')).toHaveLength(2)
+    expect(tray(wrapper)).toEqual(['3 The Star'])
+
+    changed = false
+    await placeAll(wrapper)
+    await click('Finalize Placement')
+
+    const puts = api.mock.calls.filter(([, init]) => init?.method === 'PUT')
+    expect(JSON.parse(String(puts.at(-1)?.[1]?.body)).positions).toHaveLength(3)
+  })
+
+  it('opens the reading when it was made final in another tab meanwhile', async () => {
+    let final = false
+    loads(reading(freeDraw), {
+      'GET /readings/abc123': () => ({
+        body: reading(freeDraw, { is_final: final, can_arrange: !final }),
+      }),
+      'PUT /readings/abc123/placement': { status: 409, body: problem('Final.') },
+    })
+    const { wrapper, router } = await openRoute()
+    await placeAll(wrapper)
+
+    final = true
+    await click('Finalize Placement')
+
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('reading'), lazyLoad)
+    expect(confirmDialog()).toBeNull()
+  })
+
+  it('says the session ended, and keeps the layout for another try', async () => {
+    signIn(testUser())
+    loads(reading(freeDraw), {
+      'PUT /readings/abc123/placement': { status: 403, body: problem('Not yours.') },
+      'GET /auth/me': { body: { user: null } },
+    })
+    const { wrapper } = await openPage()
+    await placeAll(wrapper)
+
+    await click('Finalize Placement')
+
+    expect(toastMessages()).toEqual([
+      [
+        'error',
+        "You've been signed out, so the layout wasn't saved. Log in again in another tab, then save it here.",
+      ],
+    ])
+    expect(wrapper.findAll('.fdp-card-img')).toHaveLength(2)
   })
 
   describe('keeping the layout as a spread', () => {
@@ -315,12 +476,15 @@ describe('FreeDrawPlacementView', () => {
       return { api, ...page }
     }
 
-    it('needs a name', async () => {
-      await finalized()
+    it('needs a name, and says so', async () => {
+      const { api } = await finalized()
 
-      expect(buttonNamed('Save Spread').disabled).toBe(true)
       await typeInto('#freedraw-spread-name', '   ')
-      expect(buttonNamed('Save Spread').disabled).toBe(true)
+      await click('Save Spread')
+
+      expect(alerts()).toEqual(['Enter a name for the spread.'])
+      expect(document.activeElement?.id).toBe('freedraw-spread-name')
+      expect(sent(api, 'POST', '/api/spreads')).toBeUndefined()
     })
 
     it("submits a guest's layout for review as a public spread", async () => {
@@ -370,28 +534,50 @@ describe('FreeDrawPlacementView', () => {
       expect(sent(api, 'POST', '/api/spreads')).toMatchObject({ name: 'Two Card Pull' })
     })
 
-    it('says when the spread could not be saved, and still moves on to the reading', async () => {
+    it('says when the spread could not be saved, and keeps what was typed to try again', async () => {
+      let refuse = true
       const { router } = await finalized({
-        'POST /spreads': { status: 422, body: problem('A spread needs at least one card.') },
+        'POST /spreads': () =>
+          refuse ? { status: 429, body: problem('Too many requests.') } : { status: 201, body: {} },
       })
 
       await typeInto('#freedraw-spread-name', 'Two Card Pull')
+      await typeInto('#freedraw-description', 'Left and right.')
       await click('Save Spread')
 
-      expect(toastMessages()).toEqual([['error', 'A spread needs at least one card.']])
+      expect(alerts()).toEqual(['Too many requests.'])
+      expect(router.currentRoute.value.name).toBe('free-draw-placement')
+      const typed = [...(saveDialog()?.querySelectorAll('input, textarea') ?? [])]
+      expect(typed.map((el) => (el as HTMLInputElement | HTMLTextAreaElement).value)).toEqual([
+        'Two Card Pull',
+        'Left and right.',
+      ])
+
+      refuse = false
+      await click('Save Spread')
+
+      expect(toastMessages()).toEqual([['success', 'Spread submitted for review!']])
       await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('reading'), lazyLoad)
     })
 
     it("says why a signed-in user's spread could not be saved", async () => {
       signIn(testUser())
       await finalized({
-        'POST /account/spreads': { status: 422, body: problem('Invalid position data.') },
+        'POST /account/spreads': {
+          status: 422,
+          body: problem('You already have a spread with that name.', {
+            errors: [
+              { location: 'body.name', message: 'You already have a spread with that name.' },
+            ],
+          }),
+        },
       })
 
       await typeInto('#freedraw-spread-name', 'Two Card Pull')
       await click('Save Spread')
 
-      expect(toastMessages()).toEqual([['error', 'Invalid position data.']])
+      expect(alerts()).toEqual(['You already have a spread with that name.'])
+      expect(document.activeElement?.id).toBe('freedraw-spread-name')
     })
 
     it('can be skipped, going on to the reading', async () => {

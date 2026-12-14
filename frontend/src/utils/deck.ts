@@ -21,3 +21,8 @@ export function defaultDeckId(decks: Deck[], rememberedId: number | null = null)
     decks.find((d) => d.deck_id === 1) ?? decks.find((d) => /rider[-\s]?waite/i.test(d.name))
   return (riderWaite ?? decks[0])?.deck_id ?? null
 }
+
+/** A number of cards in words: "1 card", "3 cards". */
+export function countCards(count: number): string {
+  return count === 1 ? '1 card' : `${String(count)} cards`
+}

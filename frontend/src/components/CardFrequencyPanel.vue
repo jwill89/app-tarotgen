@@ -7,6 +7,7 @@
 import { byPrefixAndName } from '@/fontawesome'
 import { computed, onMounted, ref, useId, watch } from 'vue'
 import BaseSelect from '@/components/BaseSelect.vue'
+import LoadFailed from '@/components/LoadFailed.vue'
 import SegmentedControl from '@/components/SegmentedControl.vue'
 import { useCardFrequency } from '@/composables/useCardFrequency'
 import { useDecks } from '@/composables/useDecks'
@@ -131,17 +132,12 @@ function times(n: number): string {
       <span>Counting your cards…</span>
     </p>
 
-    <div v-else-if="error" class="notification is-danger is-light">
-      <p class="mb-3">Couldn't count your cards. {{ error }}</p>
-      <button
-        type="button"
-        class="button is-small"
-        :class="{ 'is-loading': loading }"
-        @click="load"
-      >
-        Try again
-      </button>
-    </div>
+    <LoadFailed
+      v-else-if="error"
+      :message="`Couldn't count your cards. ${error}`"
+      :loading="loading"
+      @retry="load"
+    />
 
     <p v-else-if="cards.length === 0" class="frequency__empty">
       <template v-if="filtered">

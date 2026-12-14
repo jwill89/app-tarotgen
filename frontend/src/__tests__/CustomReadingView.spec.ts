@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { h } from 'vue'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
+import { RouterView } from 'vue-router'
 import { TooltipProvider } from 'reka-ui'
 import CustomReadingView from '@/views/CustomReadingView.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
@@ -12,6 +13,8 @@ import { useToasts } from '@/composables/useToasts'
 import { STORAGE_KEYS } from '@/constants'
 import { cardImageUrls } from '@/utils/cardImages'
 import { mountWithApp, cleanup, signIn, stubApi, testUser, lazyLoad, problem } from './helpers/app'
+import { answerConfirm, confirmDialog, mountPage } from './helpers/page'
+import { soon } from '../../../shared/test/web/wait.js'
 import type { AccountReading, Deck, DeckCard, Spread } from '@/types'
 
 function deck(deck_id: number, name: string): Deck {
@@ -72,6 +75,9 @@ const saved: AccountReading = {
   visibility: 'link',
   expires_at: null,
 }
+
+/** The same reading saved to the signed-in reader's account. */
+const savedMine: AccountReading = { ...saved, user_id: 7 }
 
 /** What the page loads, plus `extra`. */
 function loads(extra: Parameters<typeof stubApi>[0] = {}) {
@@ -297,7 +303,7 @@ describe('CustomReadingView', () => {
 
   it("sends a signed-in user's title, journal, tags and who can open it", async () => {
     signIn(testUser())
-    const api = loads({ 'POST /readings': { status: 201, body: saved } })
+    const api = loads({ 'POST /readings': { status: 201, body: savedMine } })
     const { wrapper } = await openPage()
     await placeWithCard(1, 'The Fool')
     await wrapper.get('#ro-name').setValue('Recreated')
@@ -351,13 +357,211 @@ describe('CustomReadingView', () => {
     expect(wrapper.get('.cr-card-img').attributes('src')).toBe(cardImageUrls(2, 0).thumb)
   })
 
-  it("says so when the deck's cards can't be loaded", async () => {
+  it("says so when the deck's cards can't be loaded, and loads them when asked", async () => {
     loads({ 'GET /decks/1/cards': { status: 500, body: problem('Boom') } })
-    await openPage()
+    const { wrapper } = await openPage()
 
-    expect(toastMessages()).toEqual([
-      ['error', "Couldn't load this deck's cards. Please try again."],
+    expect(wrapper.get('[role="alert"]').text()).toContain("Couldn't load this deck's cards.")
+    loads()
+    await click('Try again')
+
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    await placeWithCard(1, 'The Fool')
+    expect(wrapper.find('.cr-card-img').exists()).toBe(true)
+  })
+
+  it('says so when the decks or the template spreads fail to load', async () => {
+    loads({
+      'GET /decks': { status: 503, body: problem('Down.') },
+      'GET /spreads': { status: 503, body: problem('Down.') },
+    })
+    const { wrapper } = await openPage()
+    expect(wrapper.findAll('[role="alert"]').map((a) => a.get('p').text())).toEqual([
+      "Couldn't load the decks.",
+      "Couldn't load the spreads to base a layout on.",
     ])
+
+    loads()
+    for (const alert of wrapper.findAll('[role="alert"]')) {
+      await alert.get('button').trigger('click')
+    }
+    await flushPromises()
+
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get<HTMLInputElement>('#cr-deck').element.value).toBe('Rider-Waite Tarot')
+  })
+
+  /** Choose a deck by typing its name. */
+  async function chooseDeck(wrapper: VueWrapper, name: string): Promise<void> {
+    const box = wrapper.get('#cr-deck')
+    await box.setValue(name)
+    await flushPromises()
+    await box.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+  }
+
+  it('offers the cards of the deck chosen last, however late the others answer', async () => {
+    const slow: ((r: Response) => void)[] = []
+    const api = loads()
+    const { wrapper } = await openPage()
+    const answer = api.getMockImplementation()
+    api.mockImplementation((url: string, init?: RequestInit) =>
+      url === '/api/decks/2/cards'
+        ? new Promise<Response>((resolve) => slow.push(resolve))
+        : answer?.(url, init),
+    )
+
+    await chooseDeck(wrapper, 'thoth')
+    await chooseDeck(wrapper, 'rider')
+    slow[0]?.(new Response(JSON.stringify([{ card_id: 0, name: 'The Fool (Thoth)' }])))
+    await flushPromises()
+
+    await placeWithCard(1, 'The Magician')
+    expect(wrapper.get('.cr-card-img').attributes('src')).toBe(cardImageUrls(1, 1).thumb)
+  })
+
+  it("can't undo back to the last deck's cards", async () => {
+    loads()
+    const { wrapper } = await openPage()
+    await placeWithCard(1, 'The Magician')
+    expect(buttonIn(body(), 'Undo').disabled).toBe(false)
+
+    await chooseDeck(wrapper, 'thoth')
+
+    expect(buttonIn(body(), 'Undo').disabled).toBe(true)
+    expect(wrapper.find('.cr-card-img').exists()).toBe(false)
+  })
+
+  it('never asks for more cards than the deck has', async () => {
+    const api = loads()
+    const { wrapper } = await openPage()
+    await choose('custom-base-on-a-spread', 'Past, Present, Future (3 cards)')
+
+    await chooseDeck(wrapper, 'thoth')
+    expect(wrapper.text()).toContain('This deck has only 1 card.')
+    await click('Recreate Draw')
+
+    expect(toastMessages().at(-1)).toEqual([
+      'warning',
+      'This deck has only 1 card. Lower the number of cards, or choose another deck.',
+    ])
+    expect(api.mock.calls.map(([url]) => url)).not.toContain('/api/readings')
+  })
+
+  it("won't apply a template with more positions than the deck has cards", async () => {
+    loads()
+    const { wrapper } = await openPage()
+    await chooseDeck(wrapper, 'thoth')
+
+    await choose('custom-base-on-a-spread', 'Past, Present, Future (3 cards)')
+
+    expect(count(wrapper)).toBe('1')
+    expect(wrapper.get('#custom-base-on-a-spread').text()).toBe('Start from scratch')
+    expect(toastMessages().at(-1)).toEqual([
+      'warning',
+      '"Past, Present, Future" has 3 positions, but this deck has only 1 card.',
+    ])
+  })
+
+  it('clears the layout for "Start from scratch", once the user agrees', async () => {
+    loads()
+    const { wrapper } = await openPage()
+    await choose('custom-base-on-a-spread', 'Past, Present, Future (3 cards)')
+
+    await choose('custom-base-on-a-spread', 'Start from scratch')
+    await click('Cancel', body().querySelector('[role="alertdialog"]') ?? body())
+    expect(count(wrapper)).toBe('3')
+    expect(wrapper.get('#custom-base-on-a-spread').text()).toBe('Past, Present, Future (3 cards)')
+
+    await choose('custom-base-on-a-spread', 'Start from scratch')
+    await click('Clear layout')
+    expect(count(wrapper)).toBe('1')
+    expect(tray(wrapper)).toEqual(['1'])
+    expect(wrapper.get('#custom-base-on-a-spread').text()).toBe('Start from scratch')
+  })
+
+  it('keeps the placed cards when the count is lowered and raised again', async () => {
+    loads()
+    const { wrapper } = await openPage()
+    await choose('custom-base-on-a-spread', 'Past, Present, Future (3 cards)')
+    const setCount = async (value: string) => {
+      await wrapper.get('#custom-number-of-cards').setValue(value)
+      await wrapper.get('#custom-number-of-cards').trigger('blur')
+      await flushPromises()
+    }
+
+    await setCount('1')
+    expect(wrapper.findAll('.spread-card')).toHaveLength(1)
+    await setCount('3')
+
+    expect(wrapper.findAll('.spread-card')).toHaveLength(3)
+    expect(tray(wrapper)).toEqual([])
+  })
+
+  it('gives a card back to no second slot when the count is raised again', async () => {
+    const api = loads({ 'POST /readings': { status: 201, body: saved } })
+    const { wrapper } = await openPage()
+    const setCount = async (value: string) => {
+      await wrapper.get('#custom-number-of-cards').setValue(value)
+      await wrapper.get('#custom-number-of-cards').trigger('blur')
+      await flushPromises()
+    }
+    await setCount('2')
+    await click('Place card 2')
+    await click('Choose card / title…')
+    await choose('custom-card', 'The Fool')
+    await click('Done', body().querySelector('[role="dialog"]') ?? body())
+
+    await setCount('1')
+    await placeWithCard(1, 'The Fool')
+    await setCount('2')
+    expect(wrapper.findAll('.cr-card-img')).toHaveLength(1)
+
+    await click('Recreate Draw')
+    expect(api.mock.calls.map(([url]) => url)).not.toContain('/api/readings')
+  })
+
+  it('asks before leaving with a draw that has not been saved, not after saving it', async () => {
+    loads({
+      'POST /readings': { status: 201, body: saved },
+      'GET /readings/cus123': { status: 404, body: problem('Reading not found.') },
+    })
+    // In the route it belongs to, as the app shows it: that is where leaving is asked about.
+    const { wrapper, router } = await mountPage(RouterView, { path: '/custom' })
+    await soon(() => buttonIn(body(), 'Place card 1'))
+    await placeWithCard(1, 'The Fool')
+
+    const leaving = router.push('/privacy')
+    await soon(() =>
+      expect(confirmDialog()?.textContent).toContain(
+        "The draw you're recreating hasn't been saved and will be lost.",
+      ),
+    )
+    await answerConfirm('cancel')
+    await leaving
+    expect(router.currentRoute.value.name).toBe('custom-reading')
+    expect(wrapper.find('.cr-card-img').exists()).toBe(true)
+
+    await click('Recreate Draw')
+    await soon(() => expect(router.currentRoute.value.name).toBe('reading'))
+  })
+
+  it('saves one reading however often Enter is pressed while it is saved', async () => {
+    let answer: (r: Response) => void = () => {}
+    const api = loads()
+    await openPage()
+    await placeWithCard(1, 'The Fool')
+    api.mockImplementation(() => new Promise<Response>((resolve) => (answer = resolve)))
+
+    const save = buttonIn(body(), 'Recreate Draw')
+    const before = api.mock.calls.length
+    save.click()
+    save.click()
+    await flushPromises()
+
+    expect(api.mock.calls.length - before).toBe(1)
+    answer(new Response(JSON.stringify(saved)))
+    await flushPromises()
   })
 
   it('resets the layout, the name and the owner options', async () => {
@@ -442,7 +646,7 @@ describe('CustomReadingView', () => {
 
     it('never asks a signed-in reader', async () => {
       signIn(testUser())
-      const api = loads({ ...siteKey, 'POST /readings': { status: 201, body: saved } })
+      const api = loads({ ...siteKey, 'POST /readings': { status: 201, body: savedMine } })
       await openPage()
       await placeWithCard(1, 'The Fool')
 

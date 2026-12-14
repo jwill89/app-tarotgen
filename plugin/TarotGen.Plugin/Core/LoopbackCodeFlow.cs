@@ -15,6 +15,12 @@ namespace TarotGen.Plugin.Core;
 /// </summary>
 internal static class LoopbackCodeFlow
 {
+    /// <summary>
+    /// How long the browser may take. The player may have to sign in, or sign up and
+    /// confirm an address, before the page gives a code; a Cancel button ends the wait.
+    /// </summary>
+    internal static readonly TimeSpan BrowserTimeout = TimeSpan.FromMinutes(15);
+
     /// <summary>The one-time code the browser brought back, and the verifier it needs.</summary>
     internal sealed record Returned(string Code, string Verifier);
 
@@ -25,14 +31,17 @@ internal static class LoopbackCodeFlow
     /// </summary>
     /// <param name="pageUrl">The site page, e.g. <c>https://tarotgen.io/authorize</c>.</param>
     /// <param name="extraQuery">Query parameters the page wants besides PKCE's, each ending in <c>&amp;</c>.</param>
-    /// <param name="doneMessage">What the browser tab says once the code is in.</param>
+    /// <param name="doneMessage">
+    /// What the browser tab says once the code is in. The code is still to be exchanged
+    /// then, and that can fail, so it sends the player back to the game for the outcome.
+    /// </param>
     /// <param name="openBrowser">Opens a URL in the player's browser.</param>
     public static async Task<Returned?> RunAsync(
         string pageUrl,
         string extraQuery,
         string doneMessage,
-        TimeSpan timeout,
         Action<string> openBrowser,
+        TimeProvider time,
         CancellationToken ct)
     {
         var verifier = RandomUrlToken(32);
@@ -53,6 +62,8 @@ internal static class LoopbackCodeFlow
             catch { /* already stopped */ }
         });
 
+        using var timeout = new CancellationTokenSource(BrowserTimeout, time);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
         openBrowser(
             $"{pageUrl}?{extraQuery}"
             + $"redirect_uri={Uri.EscapeDataString(redirectUri)}"
@@ -60,9 +71,6 @@ internal static class LoopbackCodeFlow
             + $"&state={Uri.EscapeDataString(state)}");
 
         // Wait for the browser to redirect back — or a cancel / timeout.
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(timeout);
-
         var contextTask = listener.GetContextAsync();
         var finished = await Task.WhenAny(contextTask, Task.Delay(Timeout.Infinite, deadline.Token))
             .ConfigureAwait(false);

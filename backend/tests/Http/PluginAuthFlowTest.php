@@ -178,6 +178,21 @@ final class PluginAuthFlowTest extends HttpTestCase
         $this->assertSame(1, $this->rowCount('plugin_tokens'));
     }
 
+    public function testACodeExchangedTwiceAtOnceLinksOnePlugin(): void
+    {
+        $code = $this->approve();
+        $plugins = $this->service(PluginTokenService::class);
+        $this->interleave('plugin_auth_codes', function () use ($plugins, $code): void {
+            $this->assertNotNull($plugins->exchangeCode($code, $this->verifier));
+        });
+
+        $late = $this->post('/plugin/token', ['code' => $code, 'code_verifier' => $this->verifier]);
+
+        $this->assertInterleaved();
+        $this->assertSame('Invalid or expired authorization code.', $this->assertProblem(400, $late, 'InvalidGrant'));
+        $this->assertSame(1, $this->rowCount('plugin_tokens'));
+    }
+
     public function testAnExpiredCodeIsRefused(): void
     {
         $code = $this->approve();

@@ -10,6 +10,7 @@ use Psr\Container\ContainerInterface;
 use Slim\App;
 use Slim\Factory\AppFactory;
 use Slim\Routing\RouteCollectorProxy;
+use Routes\ApiResponseFactory;
 use Routes\ProblemErrorHandler;
 use Routes\Internal\{AccountController,
     AdminCardReportController,
@@ -41,6 +42,7 @@ use Routes\Middleware\AdminAuth;
 use Routes\Middleware\JsonBodyParsing;
 use Routes\Middleware\OriginGuard;
 use Routes\Middleware\UserAuth;
+use Routes\Middleware\Utf8Input;
 use Tarot\Config\Env;
 use Tarot\Utility\Session;
 
@@ -55,12 +57,14 @@ return function (ContainerInterface $container, bool $is_production): App {
     AppFactory::setContainer($container);
 
     // Setup the app/log
-    $app = AppFactory::create();
+    $app = AppFactory::create(new ApiResponseFactory());
 
     // Set base path
     $app->setBasePath('/api');
 
-    // Setup Middleware. A JSON body that isn't a JSON object is refused with a 400.
+    // Setup Middleware. A JSON body that isn't a JSON object is refused with a 400,
+    // and so is a form or a query string that isn't UTF-8.
+    $app->add(new Utf8Input());
     $app->add(new JsonBodyParsing());
     $app->addRoutingMiddleware();
 
@@ -248,7 +252,6 @@ return function (ContainerInterface $container, bool $is_production): App {
         $group->get('/decks[/]', AdminDeckController::class . ':getDecks');
         $group->get('/decks/pending[/]', AdminDeckController::class . ':getPendingDecks');
         $group->post('/decks[/]', AdminDeckController::class . ':createDeck');
-        $group->post('/decks/images[/]', AdminDeckController::class . ':generateAllImages');
         // Special cards, nested under their deck.
         $group->get('/decks/{deck_id}/special-cards[/]', AdminDeckController::class . ':getSpecialCards');
         $group->post('/decks/{deck_id}/special-cards[/]', AdminDeckController::class . ':createSpecialCard');

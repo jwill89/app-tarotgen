@@ -2,10 +2,22 @@ import { describe, it, expect, afterEach, beforeEach } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 import { flushPromises } from '@vue/test-utils'
 import { TooltipProvider } from 'reka-ui'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import ReadingEditDialog from '@/components/ReadingEditDialog.vue'
 import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import { mountWithApp, cleanup, signIn, stubApi, testUser, problem } from './helpers/app'
-import { apiCalls, button, click, labeled, typeInto, valueOf } from './helpers/page'
+import {
+  answerConfirm,
+  apiCalls,
+  button,
+  click,
+  confirmDialog,
+  labeled,
+  reloadIsHeldBack,
+  typeInto,
+  valueOf,
+} from './helpers/page'
+import { useConfirm } from '@/composables/useConfirm'
 import type { AccountReading } from '@/types'
 
 const stored: AccountReading = {
@@ -32,7 +44,7 @@ async function openDialog(reading: AccountReading | null = stored) {
   const saved: AccountReading[] = []
   const Host = defineComponent({
     render: () =>
-      h(TooltipProvider, null, () =>
+      h(TooltipProvider, null, () => [
         h(ReadingEditDialog, {
           reading: current.value,
           onClose: () => {
@@ -43,7 +55,8 @@ async function openDialog(reading: AccountReading | null = stored) {
             current.value = null
           },
         }),
-      ),
+        h(ConfirmDialog),
+      ]),
   })
   const { wrapper } = await mountWithApp(Host)
   return { wrapper, current, saved }
@@ -54,6 +67,7 @@ const dialog = () => document.body.querySelector<HTMLElement>('[role="dialog"]')
 describe('ReadingEditDialog', () => {
   beforeEach(() => {
     signIn(testUser())
+    useConfirm().settle(false)
   })
   afterEach(cleanup)
 
@@ -140,13 +154,37 @@ describe('ReadingEditDialog', () => {
     expect(saved).toEqual([])
   })
 
-  it('closes without saving on Cancel', async () => {
+  it('closes without saving on Cancel, asking nothing when nothing was changed', async () => {
     const api = stubApi({})
     const { current } = await openDialog()
+    expect(reloadIsHeldBack()).toBe(false)
 
     await click(button('Cancel'))
 
+    expect(confirmDialog()).toBeNull()
     expect(current.value).toBeNull()
     expect(api).not.toHaveBeenCalled()
+  })
+
+  it.each(['Cancel', 'Close'])('asks before %s drops what was typed', async (way) => {
+    stubApi({})
+    const { wrapper, current } = await openDialog()
+    wrapper.findComponent(MarkdownEditor).vm.$emit('update:modelValue', 'A long evening of notes')
+    await flushPromises()
+
+    await click(button(way))
+    expect(confirmDialog()?.textContent).toContain("What you've changed")
+    await answerConfirm('cancel')
+
+    expect(current.value).not.toBeNull()
+    expect(wrapper.findComponent(MarkdownEditor).props('modelValue')).toBe(
+      'A long evening of notes',
+    )
+    expect(reloadIsHeldBack()).toBe(true)
+
+    await click(button(way))
+    await answerConfirm('confirm')
+
+    expect(current.value).toBeNull()
   })
 })

@@ -3,11 +3,12 @@
 namespace Tarot\Service;
 
 use Tarot\Exception\ApiException;
+use Tarot\Structure\DeckSystem;
 use Tarot\Utility\Input;
 
 /**
  * Card positions as a client sends them (a spread's layout, a placed reading, a
- * custom reading's cards), and a spread's name, checked against the shape they
+ * custom reading's cards), and a spread's name and layout, checked against the shape they
  * are stored in: x and y are percentages of the canvas (0–100), a title is at
  * most TITLE_MAX characters, a description at most DESCRIPTION_MAX and a name
  * at most NAME_MAX. A value past a limit is refused, never cut short or moved
@@ -18,6 +19,28 @@ final class SpreadInput
     public const int NAME_MAX = 200;
     public const int TITLE_MAX = 100;
     public const int DESCRIPTION_MAX = 280;
+
+    /** The most cards a spread can lay out: the largest deck system's. */
+    public const int POSITIONS_MAX = DeckSystem::MAX_CARDS;
+
+    /**
+     * A spread's layout: from one to POSITIONS_MAX positions. A spread draws one
+     * card for each, so there is no other count to send.
+     *
+     * @param string $required What to say when there are none.
+     * @throws ApiException 422 at the list, or the position of it, at fault.
+     */
+    public static function layout(mixed $positions, string $required): void
+    {
+        if (!is_array($positions) || $positions === []) {
+            throw new ApiException($required, 422, location: 'body.positions');
+        }
+        if (count($positions) > self::POSITIONS_MAX) {
+            throw new ApiException('A spread can have at most ' . self::POSITIONS_MAX . ' card positions.', 422, location: 'body.positions');
+        }
+
+        self::positions($positions);
+    }
 
     /**
      * Every position of a layout, each an object within the limits.

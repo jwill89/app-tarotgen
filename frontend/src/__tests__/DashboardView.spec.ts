@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import DashboardView from '@/views/DashboardView.vue'
+import { useToasts } from '@/composables/useToasts'
 import { useUser } from '@/composables/useUser'
 import { mountWithApp, cleanup, stubApi, signIn, testUser, lazyLoad } from './helpers/app'
 
@@ -78,18 +79,24 @@ describe('DashboardView', () => {
     logoutButton()?.click()
     await flushPromises()
 
-    expect(api).toHaveBeenCalledWith('/api/auth/logout', { method: 'POST' })
+    expect(api).toHaveBeenCalledWith(
+      '/api/auth/logout',
+      expect.objectContaining({ method: 'POST' }),
+    )
     expect(useUser().isLoggedIn.value).toBe(false)
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('home'), lazyLoad)
   })
 
-  it('signs out on this device even if the server cannot be reached', async () => {
+  it("says the reader is still logged in when the server couldn't log them out", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')))
-    await mountWithApp(DashboardView, { path: '/account' })
+    const { router } = await mountWithApp(DashboardView, { path: '/account' })
 
     logoutButton()?.click()
     await flushPromises()
 
-    expect(useUser().isLoggedIn.value).toBe(false)
+    expect(useUser().isLoggedIn.value).toBe(true)
+    expect(useToasts().toasts.value.at(-1)?.message).toMatch(/^You're still logged in\. /)
+    expect(router.currentRoute.value.path).toBe('/account')
   })
 })

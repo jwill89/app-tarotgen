@@ -12,46 +12,34 @@ public class TarotApiClientTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task DecksAreFetchedOnceAndFoundById()
+    public async Task AServerErrorSaysWhatTheSiteSays()
     {
-        var server = new FakeServer().Answer("GET /decks", "decks.json");
-        using var api = server.Client(new MemoryCredentials());
-
-        var decks = await api.GetDecksAsync(Ct);
-        await api.GetDecksAsync(Ct);
-
-        Assert.Equal(3, decks.Count);
-        Assert.Single(server.Requests);
-        Assert.Equal("Gilded Hour Tarot", api.DeckById(4)?.Name);
-        Assert.Null(api.DeckById(99));
-    }
-
-    [Fact]
-    public async Task SpreadsAreFetchedOnce()
-    {
-        var server = new FakeServer().Answer("GET /spreads", "spreads.json");
-        using var api = server.Client(new MemoryCredentials());
-
-        await api.GetSpreadsAsync(Ct);
-        var spreads = await api.GetSpreadsAsync(Ct);
-
-        Assert.Equal(4, spreads.Count);
-        Assert.Single(server.Requests);
-    }
-
-    [Fact]
-    public async Task SpreadsTheSiteCouldNotSendAreAskedForAgain()
-    {
-        var server = new FakeServer().Answer("GET /spreads", "problem-unavailable.json", HttpStatusCode.ServiceUnavailable);
+        var server = new FakeServer().Answer("GET /spreads", "problem-server-error.json", HttpStatusCode.InternalServerError);
         using var api = server.Client(new MemoryCredentials());
 
         var refused = await Assert.ThrowsAsync<TarotApiException>(() => api.GetSpreadsAsync(Ct));
-        server.Answer("GET /spreads", "spreads.json");
-        var spreads = await api.GetSpreadsAsync(Ct);
 
-        Assert.Equal("TarotGen can't be reached right now. Try again in a minute.", refused.Message);
-        Assert.Equal(4, spreads.Count);
-        Assert.Equal(2, server.Requests.Count);
+        Assert.Equal(500, refused.StatusCode);
+        Assert.Equal("Something went wrong on our side. Please try again.", refused.Message);
+    }
+
+    [Fact]
+    public async Task ACallTheSiteNeverAnswersIsGivenUpOn()
+    {
+        var clock = new FakeClock();
+        var server = new FakeServer().Answer("GET /decks", "decks.json");
+        using var api = server.Client(new MemoryCredentials(), time: clock);
+        var held = server.Hold("GET /decks");
+
+        var asked = api.GetDecksAsync(Ct);
+        await held.Arrived;
+        clock.Advance(TarotApiClient.RequestTimeout - TimeSpan.FromSeconds(1));
+        Assert.False(asked.IsCompleted);
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        var failure = await Assert.ThrowsAsync<TimeoutException>(() => Wait.For(asked));
+        Assert.Equal("no answer in 30 seconds", failure.Message);
+        Assert.Equal("TarotGen.io took too long to answer. Try again.", ErrorMessage.From(failure));
     }
 
     [Theory]
@@ -103,10 +91,7 @@ public class TarotApiClientTests
     public async Task AnAccountLinkTheSiteRefusesIsForgottenAndTheDrawKeyKept()
     {
         var credentials = new MemoryCredentials(AccountToken, DrawKey, "Mira Ashgrove");
-        var server = new FakeServer().AnswerWith(
-            "POST /readings/generate",
-            HttpStatusCode.Unauthorized,
-            """{"type":"about:blank","title":"Unauthorized","status":401,"detail":"This account link is no longer valid. Link your account again in the plugin."}""");
+        var server = new FakeServer().Answer("POST /readings/generate", "problem-account-link-revoked.json", HttpStatusCode.Unauthorized);
         using var api = server.Client(credentials);
 
         await Assert.ThrowsAsync<TarotApiException>(() => api.GenerateAsync(new GenerateRequest { DeckId = 1 }, Ct));
@@ -135,18 +120,65 @@ public class TarotApiClientTests
     public async Task AWrongReadingPasswordKeepsEveryCredential()
     {
         var credentials = new MemoryCredentials(AccountToken, DrawKey, "Mira Ashgrove");
-        var server = new FakeServer().AnswerWith(
-            "POST /readings/b7e01d93c4/unlock",
-            HttpStatusCode.Unauthorized,
-            """{"type":"about:blank","title":"Unauthorized","status":401,"detail":"That password isn't right."}""");
+        var server = new FakeServer().Answer("POST /readings/b7e01d93c4/unlock", "problem-wrong-password.json", HttpStatusCode.Forbidden);
         using var api = server.Client(credentials);
 
         var refused = await Assert.ThrowsAsync<TarotApiException>(() => api.UnlockReadingAsync("b7e01d93c4", "hunter2", Ct));
 
-        Assert.Equal("That password isn't right.", refused.Message);
+        Assert.Equal(403, refused.StatusCode);
+        Assert.Equal("Incorrect password.", refused.Message);
         Assert.Equal(AccountToken, credentials.Token);
         Assert.Equal(DrawKey, credentials.DrawKey);
         Assert.Equal("hunter2", Assert.Single(server.Requests).Json.GetProperty("password").GetString());
+    }
+
+    [Fact]
+    public async Task AnAccountRouteThatRefusesTheLinkForgetsItAndSaysSo()
+    {
+        var credentials = new MemoryCredentials(AccountToken, DrawKey, "Mira Ashgrove");
+        var server = new FakeServer()
+            .Answer("GET /account/readings", "problem-not-authenticated.json", HttpStatusCode.Unauthorized);
+        using var api = server.Client(credentials);
+        var refusals = 0;
+        api.AccountLinkRefused += () => refusals++;
+
+        var refused = await Assert.ThrowsAsync<TarotApiException>(() => api.GetMyReadingsAsync(Ct));
+
+        Assert.Equal("Your account link is no longer valid. Link your account again.", refused.Message);
+        Assert.False(api.IsLinked);
+        Assert.Equal(1, refusals);
+        Assert.Equal(DrawKey, credentials.DrawKey);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task OnlyA401ForgetsTheAccountLink(HttpStatusCode status)
+    {
+        var credentials = new MemoryCredentials(AccountToken, linkedName: "Mira Ashgrove");
+        var server = new FakeServer().Answer("GET /account/readings", "problem-server-error.json", status);
+        using var api = server.Client(credentials);
+
+        await Assert.ThrowsAsync<TarotApiException>(() => api.GetMyReadingsAsync(Ct));
+
+        Assert.Equal(AccountToken, credentials.Token);
+    }
+
+    [Fact]
+    public async Task ALinkMadeWhileTheOldOneIsRefusedIsKept()
+    {
+        const string newToken = "tg_pat_00112233445566778899aabbccddeeff";
+        var credentials = new MemoryCredentials(AccountToken, linkedName: "Mira Ashgrove");
+        var server = new FakeServer()
+            .Answer("GET /account/readings", "problem-not-authenticated.json", HttpStatusCode.Unauthorized);
+        server.OnRequest = () => credentials.Save(newToken, "Mira Ashgrove");
+        using var api = server.Client(credentials);
+        api.AccountLinkRefused += () => Assert.Fail("the new link was not refused");
+
+        await Assert.ThrowsAsync<TarotApiException>(() => api.GetMyReadingsAsync(Ct));
+
+        Assert.Equal(newToken, credentials.Token);
     }
 
     [Fact]
@@ -159,20 +191,20 @@ public class TarotApiClientTests
         var refused = await Assert.ThrowsAsync<TarotApiException>(() => api.ReportCardAsync(1, 18, "The Star", "other", string.Empty, Ct));
 
         Assert.Equal(422, refused.StatusCode);
-        Assert.Equal("Tell us what's wrong with this card.", refused.Message);
-        Assert.Equal("TarotGen API 422: Tell us what's wrong with this card.", Assert.Single(warnings));
+        Assert.Equal("Please describe what's wrong with this card.", refused.Message);
+        Assert.Equal("TarotGen API 422: Please describe what's wrong with this card.", Assert.Single(warnings));
     }
 
     [Fact]
     public async Task AnOlderServersErrorStillReads()
     {
-        var server = new FakeServer().AnswerWith("GET /readings/zz", HttpStatusCode.BadRequest, """{"error":"InvalidReadingID"}""", "application/json");
+        var server = new FakeServer().AnswerWith("GET /readings/zz", HttpStatusCode.BadRequest, """{"error":"That code isn't valid."}""", "application/json");
         using var api = server.Client(new MemoryCredentials());
 
         var refused = await Assert.ThrowsAsync<TarotApiException>(() => api.GetReadingAsync("zz", Ct));
 
         Assert.Equal(400, refused.StatusCode);
-        Assert.Equal("InvalidReadingID", refused.Message);
+        Assert.Equal("That code isn't valid.", refused.Message);
     }
 
     [Fact]
@@ -183,7 +215,7 @@ public class TarotApiClientTests
 
         var refused = await Assert.ThrowsAsync<TarotApiException>(() => api.GetDecksAsync(Ct));
 
-        Assert.Equal("HTTP 502", refused.Message);
+        Assert.Equal("TarotGen.io couldn't do that (HTTP 502). Try again in a minute.", refused.Message);
     }
 
     [Fact]
@@ -315,7 +347,8 @@ public class ApiModelTests
         Assert.Equal("4f9c2a7b1e", reading.ReadingId);
         Assert.Equal("Guest", reading.Reader);
         Assert.False(reading.Locked);
-        Assert.Equal("2026-11-14 21:07:33", reading.ReadingTime);
+        Assert.Equal("2026-11-14T21:07:33Z", reading.ReadingTime);
+        Assert.False(reading.IsPrivate);
         var info = reading.ReadingInfo!;
         Assert.Equal(1, info.DeckId);
         Assert.Equal("generated", info.Origin);
@@ -350,13 +383,22 @@ public class ApiModelTests
     }
 
     [Fact]
-    public void ALockedReadingHasOnlyItsName()
+    public void ALockedReadingKeepsItsCardsToItself()
     {
         var reading = FakeServer.Fixture<Reading>("reading-locked.json");
 
         Assert.True(reading.Locked);
         Assert.Equal("For Sable", reading.ReadingName);
         Assert.Null(reading.ReadingInfo);
+    }
+
+    [Fact]
+    public void APrivateReadingSaysSo()
+    {
+        Assert.True(FakeServer.Fixture<Reading>("reading-private.json").IsPrivate);
+        Assert.False(FakeServer.Fixture<Reading>("reading-celtic-cross.json").IsPrivate);
+        // A server that doesn't say has no private readings.
+        Assert.False(new Reading().IsPrivate);
     }
 
     [Fact]

@@ -2,5 +2,5 @@
   "type": "about:blank",
   "title": "Not Found",
   "status": 404,
-  "detail": "That reading doesn't exist, or it has expired."
+  "detail": "InvalidReadingID"
 }

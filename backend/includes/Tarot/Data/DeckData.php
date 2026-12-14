@@ -3,8 +3,8 @@
 namespace Tarot\Data;
 
 use PDOException;
-use Throwable;
 use Tarot\Exception\NameTakenException;
+use Tarot\Exception\UnknownReferenceException;
 use Tarot\Structure\Deck;
 
 class DeckData extends AbstractData
@@ -42,13 +42,14 @@ class DeckData extends AbstractData
     }
 
     /**
-     * Retrieve only decks marked as usable (for public-facing selectors).
+     * Retrieve only decks marked as usable (for public-facing selectors). Usable
+     * or not, one still awaiting approval isn't anyone's to see yet.
      *
      * @return list<Deck>
      */
     public function retrieveUsable(): array
     {
-        return $this->fetchAllAs(self::SELECT_WITH_SYSTEM . " WHERE d.usable = 1", [], Deck::class);
+        return $this->fetchAllAs(self::SELECT_WITH_SYSTEM . " WHERE d.usable = 1 AND d.approved = 1", [], Deck::class);
     }
 
     /**
@@ -76,8 +77,19 @@ class DeckData extends AbstractData
      * (decks.name is UNIQUE), which callers report rather than crash on.
      *
      * @param array<string,mixed> $data
+     * @throws UnknownReferenceException When there is no such deck system.
      */
     public function store(array $data): ?Deck
+    {
+        return $this->atomically(function () use ($data): ?Deck {
+            $this->requireSystem($data['deck_system_id'] ?? 1);
+
+            return $this->insert($data);
+        });
+    }
+
+    /** @param array<string,mixed> $data */
+    private function insert(array $data): ?Deck
     {
         $sql = "INSERT INTO decks (name, artist, purchase_url, deck_system_id, additional_cards, card_aspect_w, card_aspect_h, approved, usable, submitted_by)
                 VALUES (:name, :artist, :purchase_url, :deck_system_id, :additional_cards, :card_aspect_w, :card_aspect_h, :approved, :usable, :submitted_by)";
@@ -114,6 +126,7 @@ class DeckData extends AbstractData
      *
      * @param array<string,mixed> $data
      * @throws NameTakenException When the new name is another deck's.
+     * @throws UnknownReferenceException When it moves to a deck system that doesn't exist.
      */
     public function update(int $deck_id, array $data): ?Deck
     {
@@ -129,7 +142,14 @@ class DeckData extends AbstractData
         $intCols   = ['additional_cards', 'deck_system_id'];
 
         try {
-            if (!$this->applyUpdate('decks', $data, $allowed, ['deck_id' => $deck_id], $intCols, $boolCols)) {
+            $written = $this->atomically(function () use ($deck_id, $data, $allowed, $intCols, $boolCols): bool {
+                if (array_key_exists('deck_system_id', $data)) {
+                    $this->requireSystem($data['deck_system_id']);
+                }
+
+                return $this->applyUpdate('decks', $data, $allowed, ['deck_id' => $deck_id], $intCols, $boolCols);
+            });
+            if (!$written) {
                 return null;
             }
         } catch (PDOException $e) {
@@ -142,6 +162,20 @@ class DeckData extends AbstractData
         $result = $this->retrieve($deck_id);
 
         return $result[0] ?? null;
+    }
+
+    /**
+     * decks.deck_system_id has no foreign key, so a write that sets it checks here,
+     * in the same transaction: with DeckSystemData::delete() leaving a system in
+     * use alone, no deck is left pointing at a system that is gone.
+     */
+    private function requireSystem(mixed $systemId): void
+    {
+        $stmt = $this->db->prepare('SELECT EXISTS (SELECT 1 FROM deck_systems WHERE deck_system_id = :id)');
+        $stmt->execute([':id' => (int) $systemId]);
+        if ((int) $stmt->fetchColumn() === 0) {
+            throw new UnknownReferenceException('There is no such deck system.');
+        }
     }
 
     /** decks.name is UNIQUE: the one constraint error callers report rather than crash on. */
@@ -160,15 +194,14 @@ class DeckData extends AbstractData
 
     /**
      * Delete a deck. Its special cards, card reports and favorites go with it:
-     * every table that references decks does so ON DELETE CASCADE.
+     * every table that references decks does so ON DELETE CASCADE. False when there
+     * is no such deck.
      */
     public function delete(int $deck_id): bool
     {
-        try {
-            return $this->db->prepare('DELETE FROM decks WHERE deck_id = :deck_id')
-                ->execute([':deck_id' => $deck_id]);
-        } catch (Throwable) {
-            return false;
-        }
+        $stmt = $this->db->prepare('DELETE FROM decks WHERE deck_id = :deck_id');
+        $stmt->execute([':deck_id' => $deck_id]);
+
+        return $stmt->rowCount() > 0;
     }
 }

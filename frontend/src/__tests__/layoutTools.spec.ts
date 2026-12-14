@@ -31,17 +31,6 @@ describe('useLayoutTools — selection', () => {
     tools.clearSelection()
     expect(tools.selectedCount.value).toBe(0)
   })
-
-  it('prunes out-of-range indices after a shrink', () => {
-    const { tools } = setup([
-      { x: 0, y: 0 },
-      { x: 0, y: 0 },
-      { x: 0, y: 0 },
-    ])
-    tools.setSelection([0, 1, 2])
-    tools.pruneSelection(2) // only indices < 2 remain valid
-    expect([...tools.selected.value].sort()).toEqual([0, 1])
-  })
 })
 
 describe('useLayoutTools — snapVal', () => {

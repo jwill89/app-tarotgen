@@ -12,12 +12,15 @@ import { useSpreads } from '@/composables/useSpreads'
 import { useToasts } from '@/composables/useToasts'
 import { useRecentReadings } from '@/composables/useRecentReadings'
 import { useReadings } from '@/composables/useReadings'
+import { useDrawChallenge } from '@/composables/useDrawChallenge'
+import { useUserSpreads } from '@/composables/useUserSpreads'
 import { useUser } from '@/composables/useUser'
 import { renderMarkdown } from '@/utils/markdown'
-import { defaultDeckId } from '@/utils/deck'
+import { countCards, defaultDeckId } from '@/utils/deck'
 import { cardAspectStyle } from '@/utils/cardAspect'
 import { local } from '@/utils/storage'
 import { STORAGE_KEYS } from '@/constants'
+import LoadFailed from '@/components/LoadFailed.vue'
 import LoadingOverlay from '@/components/LoadingOverlay.vue'
 import ToggleSwitch from '@/components/ToggleSwitch.vue'
 import NumberField from '@/components/NumberField.vue'
@@ -30,22 +33,23 @@ const LAST_DECK_KEY = STORAGE_KEYS.lastDeck
 
 const router = useRouter()
 const route = useRoute()
-const { decks, fetchDecks } = useDecks()
+const { decks, decksFailed, fetchDecks } = useDecks()
 const { fetchFavoriteDecks } = useFavoriteDecks()
-const { spreadOptions, fetchSpreads } = useSpreads()
+const { spreadOptions, spreadsFailed, fetchSpreads } = useSpreads()
+const { userSpreadsFailed } = useUserSpreads()
 const toasts = useToasts()
 const { record: recordReading } = useRecentReadings()
 const { generate: generateReading } = useReadings()
 const { isLoggedIn } = useUser()
 
-// A signed-out visitor passes a Turnstile challenge to draw, where the site has
-// Turnstile on; a signed-in reader never sees one.
-const turnstileToken = ref('')
-const turnstileEnabled = ref(false)
 const turnstile = useTemplateRef('turnstile')
-const challengePending = computed(
-  () => !isLoggedIn.value && turnstileEnabled.value && !turnstileToken.value,
-)
+const {
+  token: turnstileToken,
+  enabled: turnstileEnabled,
+  pending: challengePending,
+  explainRefusal,
+  checkOwner,
+} = useDrawChallenge(() => turnstile.value?.reset())
 
 const isLoading = ref(false)
 const ownerOptions = useTemplateRef<InstanceType<typeof ReadingOwnerOptions>>('ownerOptions')
@@ -82,6 +86,23 @@ onMounted(() => {
   void fetchSpreads()
   void fetchFavoriteDecks()
 })
+
+/** What the pickers are missing after a failed load ("the decks and your spreads"), or ''. */
+const missing = computed(() =>
+  [
+    decksFailed.value && 'the decks',
+    spreadsFailed.value && 'the spreads',
+    userSpreadsFailed.value && 'your spreads',
+  ]
+    .filter(Boolean)
+    .join(' and '),
+)
+const retrying = ref(false)
+async function retryLoads(): Promise<void> {
+  retrying.value = true
+  await Promise.all([fetchDecks(), fetchSpreads()])
+  retrying.value = false
+}
 
 // `?spread=<id>` (the spread library's "Draw with this spread") picks that public
 // spread once the list arrives. Only once: after that the picker is the user's.
@@ -148,6 +169,11 @@ const maxCards = computed(() => {
   const baseCards = d.system_total_cards || 78
   return baseCards + (form.useAdditionalCards ? d.additional_cards : 0)
 })
+
+/** Cards the deck falls short of the chosen spread by: those positions would stay empty. */
+const emptyPositions = computed(() =>
+  Math.max(0, (selectedSpreadOption.value?.card_count ?? 0) - maxCards.value),
+)
 
 // Keep the requested count within the deck's available range (free draw only).
 watch(maxCards, (max) => {
@@ -230,6 +256,19 @@ function resetForm() {
 }
 
 async function submitNewReading() {
+  // The overlay stops the mouse, not a second press of Enter.
+  if (isLoading.value) {
+    return
+  }
+  if (form.deckId === null) {
+    toasts.warning('Choose a deck to draw from first.')
+    return
+  }
+  if (form.userSpreadId !== null && !isLoggedIn.value) {
+    toasts.warning('Log in to draw with your own spread, or choose another.')
+    return
+  }
+
   const body = new URLSearchParams({
     deck_id: String(form.deckId),
     number_of_cards: String(form.numberOfCards),
@@ -259,18 +298,26 @@ async function submitNewReading() {
   isLoading.value = false
 
   if (!res.ok) {
-    toasts.error(res.error, { detail: res })
-    // The challenge token is single-use; reset so the visitor can try again.
-    turnstile.value?.reset()
+    await explainRefusal(res)
     return
+  }
+  await checkOwner(res.data.is_owner)
+
+  // The server draws freely for a spread that has since been deleted.
+  const withSpread = selectedSpread.value !== null && Boolean(res.data.reading_info.spread)
+  if (selectedSpread.value !== null && !withSpread) {
+    toasts.warning(
+      `"${selectedSpread.value.name}" isn't available any more, so your cards were drawn without it.`,
+    )
   }
 
   recordReading({
     id: res.data.reading_id,
     deckName: selectedDeck.value?.name ?? 'Tarot',
-    summary: selectedSpread.value
-      ? selectedSpread.value.name
-      : String(form.numberOfCards) + (form.numberOfCards === 1 ? ' card' : ' cards'),
+    summary:
+      selectedSpread.value && withSpread
+        ? selectedSpread.value.name
+        : String(form.numberOfCards) + (form.numberOfCards === 1 ? ' card' : ' cards'),
     at: res.data.reading_time,
   })
 
@@ -291,6 +338,13 @@ async function submitNewReading() {
       <div class="columns is-centered">
         <div class="column is-10-desktop is-11-tablet">
           <PageHeader title="New Draw" subtitle="Choose the settings for your draw." />
+
+          <LoadFailed
+            v-if="missing"
+            :message="`Couldn't load ${missing}.`"
+            :loading="retrying"
+            @retry="retryLoads"
+          />
 
           <div class="settings-panel">
             <div class="field">
@@ -406,8 +460,12 @@ async function submitNewReading() {
                     :max="maxCards"
                     :disabled="selectedSpread !== null"
                   />
-                  <p v-if="selectedSpread" class="help">Set by the selected spread.</p>
-                  <p v-else class="help">Up to {{ maxCards }} cards for this deck.</p>
+                  <p v-if="emptyPositions > 0" class="help is-danger">
+                    This deck has only {{ countCards(maxCards) }}, so {{ emptyPositions }} of the
+                    spread's positions will stay empty.
+                  </p>
+                  <p v-else-if="selectedSpread" class="help">Set by the selected spread.</p>
+                  <p v-else class="help">Up to {{ countCards(maxCards) }} for this deck.</p>
                 </div>
               </div>
               <div class="column is-4-desktop is-6-tablet">
@@ -436,7 +494,7 @@ async function submitNewReading() {
                 <button
                   type="button"
                   class="button is-primary"
-                  :disabled="challengePending"
+                  :disabled="challengePending || isLoading"
                   @click="submitNewReading"
                 >
                   <span class="icon"><FontAwesomeIcon :icon="byPrefixAndName.fas['cards']" /></span>
@@ -456,5 +514,5 @@ async function submitNewReading() {
     </div>
   </section>
 
-  <LoadingOverlay v-if="isLoading" message="Drawing your cards..." />
+  <LoadingOverlay v-if="isLoading" message="Drawing your cards..." covers-nav />
 </template>

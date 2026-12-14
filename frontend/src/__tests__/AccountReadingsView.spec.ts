@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { flushPromises } from '@vue/test-utils'
 import { TooltipProvider } from 'reka-ui'
+import { RouterView } from 'vue-router'
 import AccountReadingsView from '@/views/AccountReadingsView.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import { useDecks } from '@/composables/useDecks'
@@ -16,7 +17,7 @@ import {
   testUser,
   problem,
 } from './helpers/app'
-import { choose, labeled, optionsOf, typeInto, valueOf } from './helpers/page'
+import { choose, labeled, mountPage, optionsOf, typeInto, valueOf } from './helpers/page'
 import type { AccountReading, Deck, ReadingSpread, ReadingTag } from '@/types'
 import { soon } from '../../../shared/test/web/wait.js'
 
@@ -345,6 +346,63 @@ describe('AccountReadingsView', () => {
       expect(router.currentRoute.value.query).toEqual({ q: 'career' })
       expect(asked).toHaveLength(2)
       expect(lastFilters()).toEqual({ q: 'career' })
+    })
+
+    it('keeps the letters typed while an earlier search is taking effect', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      const { lastFilters } = serve(() => [named('a', 'Celtic Cross')])
+      const { router } = await open()
+      // The address changes only once its guards have answered.
+      let letThrough = () => {}
+      router.beforeEach(() => new Promise<void>((resolve) => (letThrough = resolve)))
+
+      await typeInto(labeled('Search'), 'cel')
+      vi.advanceTimersByTime(400)
+      await typeInto(labeled('Search'), 'celtic')
+      letThrough()
+      await flushPromises()
+
+      expect(valueOf(labeled('Search'))).toBe('celtic')
+
+      vi.advanceTimersByTime(400)
+      letThrough()
+      await flushPromises()
+      letThrough()
+      await flushPromises()
+      expect(lastFilters()).toEqual({ q: 'celtic' })
+    })
+
+    it('lets the reader leave with a search still to start', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      serve(() => [named('a', 'Career check')])
+      const router = testRouter()
+      await mountPage(RouterView, { path: '/account/readings', router })
+      await soon(() => labeled('Search'))
+      let letThrough = () => {}
+      router.beforeEach(() => new Promise<void>((resolve) => (letThrough = resolve)))
+
+      await typeInto(labeled('Search'), 'car')
+      const left = router.push({ name: 'home' })
+      await flushPromises()
+      vi.advanceTimersByTime(400)
+      letThrough()
+      await left
+
+      expect(router.currentRoute.value.name).toBe('home')
+    })
+
+    it('drops a search still to start when the filters are cleared', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      const { lastFilters } = serve(() => [named('a', 'Career check')])
+      await open('/account/readings?tag=career')
+
+      await typeInto(labeled('Search'), 'car')
+      await click(button('Clear filters'))
+      vi.advanceTimersByTime(400)
+      await flushPromises()
+
+      expect(valueOf(labeled('Search'))).toBe('')
+      expect(lastFilters()).toEqual({})
     })
 
     it('filters by deck', async () => {
@@ -688,15 +746,31 @@ describe('AccountReadingsView', () => {
     it("says why a reading couldn't be deleted", async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {})
       serve(() => [named('a', 'Morning reflection')], {
-        'DELETE /account/readings/a': { status: 404, body: problem('Reading not found.') },
+        'DELETE /account/readings/a': { status: 503, body: problem('Back soon.') },
       })
       await open()
 
       await click(button('Delete', row('Morning reflection')))
       await answer('Delete')
 
-      expect(toastMessages()).toEqual(['Reading not found.'])
+      expect(toastMessages()).toEqual(['Back soon.'])
       expect(titles()).toEqual(['Morning reflection'])
+    })
+
+    it('takes one already deleted in another tab off the list', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      let rows = [named('a', 'Morning reflection'), named('b', 'Evening reflection')]
+      serve(() => rows, {
+        'DELETE /account/readings/a': { status: 404, body: problem('Reading not found.') },
+      })
+      await open()
+
+      rows = rows.slice(1)
+      await click(button('Delete', row('Morning reflection')))
+      await answer('Delete')
+
+      expect(titles()).toEqual(['Evening reflection'])
+      expect(toastMessages()).toEqual(['Reading deleted.'])
     })
 
     it('steps back a page after deleting the only reading on the last one', async () => {

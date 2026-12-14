@@ -1,17 +1,15 @@
 <script setup lang="ts">
 import { byPrefixAndName } from '@/fontawesome'
 import { ref, onMounted, useTemplateRef } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
 import { useUser } from '@/composables/useUser'
 import { usePasskeys } from '@/composables/usePasskeys'
+import { useSignInReturn } from '@/composables/useSignInReturn'
 import { useToasts } from '@/composables/useToasts'
-import { endpoints } from '@/api/endpoints'
 import TurnstileWidget from '@/components/TurnstileWidget.vue'
 import ToggleSwitch from '@/components/ToggleSwitch.vue'
 import PageHeader from '@/components/PageHeader.vue'
 
-const router = useRouter()
-const route = useRoute()
+const { returnQuery, goOn, continueWithGoogle, takeGoogleAnswer } = useSignInReturn()
 const { login } = useUser()
 const { loginWithPasskey, isSupported: passkeySupported } = usePasskeys()
 const toasts = useToasts()
@@ -28,16 +26,10 @@ const turnstileEnabled = ref(false)
 const turnstile = useTemplateRef('turnstile')
 
 onMounted(() => {
-  // Handle OAuth redirect messages.
-  const oauthError = route.query.oauth_error
-  const oauthSuccess = route.query.oauth_success
-  if (typeof oauthError === 'string' && oauthError) {
-    error.value = oauthError
-    void router.replace({ ...route, query: {} })
-  }
-  if (typeof oauthSuccess === 'string' && oauthSuccess) {
-    toasts.success(oauthSuccess)
-    void router.replace({ ...route, query: {} })
+  const google = takeGoogleAnswer()
+  error.value = google.error
+  if (google.success !== '') {
+    toasts.success(google.success)
   }
 })
 
@@ -48,8 +40,7 @@ async function submit() {
     const res = await login(email.value, password.value, rememberMe.value, turnstileToken.value)
     if (res.ok) {
       toasts.success('Welcome back!')
-      const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : null
-      void router.push(redirect ?? { name: 'home' })
+      goOn()
     } else {
       error.value = res.error ?? 'Login failed.'
       // The challenge token is single-use; reset so the user can retry.
@@ -60,10 +51,6 @@ async function submit() {
   }
 }
 
-function loginWithGoogle() {
-  window.location.href = '/api' + endpoints.authGoogle.start + '?intent=login'
-}
-
 async function handlePasskeyLogin() {
   error.value = ''
   passkeyLoading.value = true
@@ -71,8 +58,7 @@ async function handlePasskeyLogin() {
     const res = await loginWithPasskey(email.value || undefined)
     if (res.ok) {
       toasts.success('Welcome back!')
-      const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : null
-      void router.push(redirect ?? { name: 'home' })
+      goOn()
     } else {
       error.value = res.error ?? 'Passkey login failed.'
     }
@@ -159,7 +145,11 @@ async function handlePasskeyLogin() {
               </div>
 
               <div class="field">
-                <button class="button is-fullwidth" type="button" @click="loginWithGoogle">
+                <button
+                  class="button is-fullwidth"
+                  type="button"
+                  @click="continueWithGoogle('login')"
+                >
                   <span class="icon"
                     ><FontAwesomeIcon :icon="byPrefixAndName.fab['google']"
                   /></span>
@@ -185,7 +175,10 @@ async function handlePasskeyLogin() {
               </p>
               <div class="has-text-centered mt-4">
                 <p class="mb-2">Don't have an account?</p>
-                <router-link class="button is-link is-outlined" :to="{ name: 'register' }">
+                <router-link
+                  class="button is-link is-outlined"
+                  :to="{ name: 'register', query: returnQuery }"
+                >
                   <span class="icon"
                     ><FontAwesomeIcon :icon="byPrefixAndName.fas['user-plus']"
                   /></span>

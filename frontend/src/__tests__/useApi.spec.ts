@@ -3,9 +3,22 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 // useAdminApi() calls useRouter() from vue-router, which only works inside a
 // component setup. Mock it so the composable can run standalone.
 const { pushMock } = vi.hoisted(() => ({ pushMock: vi.fn() }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: pushMock }) }))
+vi.mock('vue-router', () => ({
+  useRouter: () => ({
+    push: pushMock,
+    currentRoute: { value: { fullPath: '/admin/decks?page=2' } },
+  }),
+}))
 
-import { apiFetch, apiRequest, fieldErrors, useAdminApi, readApiError } from '@/composables/useApi'
+import {
+  apiFetch,
+  apiRequest,
+  explainSessionEnd,
+  fieldErrors,
+  NETWORK_ERROR_MESSAGE,
+  useAdminApi,
+  readApiError,
+} from '@/composables/useApi'
 import { useUser } from '@/composables/useUser'
 import { useToasts } from '@/composables/useToasts'
 import { problemBody } from './helpers/api'
@@ -26,7 +39,7 @@ describe('apiFetch', () => {
 
     const result = await apiFetch<{ id: number }[]>('/decks')
 
-    expect(fetchMock).toHaveBeenCalledWith('/api/decks', undefined)
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/decks')
     expect(result).toEqual([{ id: 1 }])
   })
 
@@ -70,6 +83,41 @@ describe('apiRequest', () => {
       expect(res.networkError).toBe(false)
       expect(res.data).toEqual(problemBody(422, 'Bad deck'))
     }
+  })
+
+  it('gives up on a request that is never answered, so no page waits on it for good', async () => {
+    const limit = new AbortController()
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal)
+    vi.stubGlobal('fetch', (_path: string, { signal }: { signal: AbortSignal }) => {
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          reject(new DOMException('The request timed out.', 'TimeoutError'))
+        })
+      })
+    })
+
+    const read = apiRequest('/decks')
+    const change = apiRequest('/decks', { method: 'POST' })
+    limit.abort()
+
+    const gaveUp = { ok: false, status: 0, networkError: true, error: NETWORK_ERROR_MESSAGE }
+    expect(await read).toMatchObject(gaveUp)
+    expect(await change).toMatchObject(gaveUp)
+    const [readLimit, changeLimit] = timeout.mock.calls.map(([ms]) => ms)
+    expect(changeLimit).toBeGreaterThan(readLimit ?? Infinity)
+  })
+
+  it('counts an answer that was cut off as a failure, though it began well', async () => {
+    const cutOff = new Response('{"cards":[{"name":"The F', { status: 200 })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(cutOff))
+
+    expect(await apiRequest('/readings/abc')).toEqual({
+      ok: false,
+      status: 0,
+      data: null,
+      networkError: true,
+      error: "The server's answer couldn't be read. Please try again.",
+    })
   })
 
   it('uses the supplied fallback when the error body has no message', async () => {
@@ -214,6 +262,10 @@ describe('useAdminApi', () => {
   beforeEach(() => {
     pushMock.mockClear()
     useUser().currentUser.value = { user_id: 1, is_admin: true } as never
+    useToasts().toasts.value = []
+    // Failure toasts are mirrored to the console; keep the run quiet.
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
 
   it('prefixes /api/admin and returns JSON on success', async () => {
@@ -231,18 +283,68 @@ describe('useAdminApi', () => {
     expect(result).toEqual({ ok: true })
   })
 
-  it('on 401 clears the user, redirects to login, and returns null', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(fakeResponse(null, { ok: false, status: 401 })),
-    )
+  describe('when the session has expired', () => {
+    const messages = () => useToasts().toasts.value.map((t) => t.message)
 
-    const { currentUser } = useUser()
-    const result = await useAdminApi().get('/decks')
+    beforeEach(() => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () =>
+          fakeResponse(problemBody(401, 'Not authenticated'), { ok: false, status: 401 }),
+        ),
+      )
+    })
 
-    expect(result).toBeNull()
-    expect(currentUser.value).toBeNull()
-    expect(pushMock).toHaveBeenCalledWith({ name: 'login' })
+    it('a read signs the user out and goes to login, to return here after', async () => {
+      const result = await useAdminApi().get('/decks')
+
+      expect(result).toBeNull()
+      expect(useUser().currentUser.value).toBeNull()
+      expect(pushMock).toHaveBeenCalledWith({
+        name: 'login',
+        query: { redirect: '/admin/decks?page=2' },
+      })
+      expect(messages()).toEqual(['Your session has ended. Please sign in again.'])
+    })
+
+    it('says so once when a page loads several things', async () => {
+      const api = useAdminApi()
+      await Promise.all([api.get('/decks'), api.get('/decks/pending'), api.getResult('/users')])
+
+      expect(messages()).toEqual(['Your session has ended. Please sign in again.'])
+    })
+
+    it('a change stays on the page, and says how to send it again', async () => {
+      const api = useAdminApi()
+      const tries = [
+        () => api.post('/decks', {}),
+        () => api.put('/decks/1', {}),
+        () => api.patch('/decks/1', {}),
+        () => api.del('/decks/1'),
+      ]
+      for (const attempt of tries) {
+        useToasts().toasts.value = []
+        expect(await attempt()).toBeNull()
+        expect(messages()).toEqual([
+          'Your session has ended. Sign in again in another tab, then try again.',
+        ])
+      }
+
+      expect(useUser().currentUser.value).not.toBeNull()
+      expect(pushMock).not.toHaveBeenCalled()
+    })
+
+    it('sendResult hands a form the same message to show itself', async () => {
+      const result = await useAdminApi().sendResult('PUT', '/decks/1', {})
+
+      expect(result).toMatchObject({
+        ok: false,
+        status: 401,
+        error: 'Your session has ended. Sign in again in another tab, then try again.',
+      })
+      expect(messages()).toEqual([])
+      expect(pushMock).not.toHaveBeenCalled()
+    })
   })
 
   it('returns null on other error statuses without redirecting', async () => {
@@ -306,6 +408,20 @@ describe('useAdminApi', () => {
     expect(await useAdminApi().del('/pending-spreads/7')).toBe(true)
   })
 
+  it('del returns true when what it deletes is already gone, so the row kept for it can go too', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          fakeResponse(problemBody(404, 'Deck not found'), { ok: false, status: 404 }),
+        ),
+    )
+
+    expect(await useAdminApi().del('/decks/5')).toBe(true)
+    expect(useToasts().toasts.value.map((t) => t.message)).toEqual(['Deck not found'])
+  })
+
   it('del returns the JSON body when the DELETE responds with one', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(fakeResponse({ deleted: 3 })))
     expect(await useAdminApi().del<{ deleted: number }>('/readings/clean')).toEqual({ deleted: 3 })
@@ -325,9 +441,6 @@ describe('useAdminApi', () => {
   })
 
   it('toasts why a GET failed', async () => {
-    useToasts().toasts.value = []
-    // The toast is mirrored to the console; keep the run quiet.
-    vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.stubGlobal(
       'fetch',
       vi
@@ -343,7 +456,6 @@ describe('useAdminApi', () => {
   })
 
   it('getResult hands a page the whole failure to show itself, toasting nothing', async () => {
-    useToasts().toasts.value = []
     vi.stubGlobal(
       'fetch',
       vi
@@ -379,6 +491,46 @@ describe('useAdminApi', () => {
 
     expect(result.ok).toBe(false)
     expect(useUser().currentUser.value).toBeNull()
-    expect(pushMock).toHaveBeenCalledWith({ name: 'login' })
+    expect(pushMock).toHaveBeenCalledWith({
+      name: 'login',
+      query: { redirect: '/admin/decks?page=2' },
+    })
+  })
+
+  it('sendResult hands a form the whole refusal, toasting only a success', async () => {
+    const errors = [{ message: 'Name is required.', location: 'body.name' }]
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        fakeResponse(problemBody(422, 'Name is required.', { errors }), { ok: false, status: 422 }),
+      )
+      .mockResolvedValueOnce(fakeResponse({ deck_id: 1 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const api = useAdminApi()
+
+    const refused = await api.sendResult('POST', '/decks', { name: '' }, 'Deck created.')
+    expect(refused).toMatchObject({ ok: false, status: 422, error: 'Name is required.' })
+    expect(fieldErrors(refused.data)).toEqual(errors)
+    expect(useToasts().toasts.value).toEqual([])
+
+    await api.sendResult('POST', '/decks', { name: 'Thoth' }, 'Deck created.')
+    expect(useToasts().toasts.value.map((t) => t.message)).toEqual(['Deck created.'])
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/admin/decks',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: 'Thoth' }) }),
+    )
+  })
+})
+
+describe('explainSessionEnd', () => {
+  it('rewords only a 401', () => {
+    const refused = { ok: false, status: 409, data: null, error: 'Taken.', networkError: false }
+    const expired = { ...refused, status: 401, error: 'Not authenticated' }
+
+    expect(explainSessionEnd(refused as never)).toBe(refused)
+    expect(explainSessionEnd(expired as never)).toMatchObject({
+      status: 401,
+      error: 'Your session has ended. Sign in again in another tab, then try again.',
+    })
   })
 })

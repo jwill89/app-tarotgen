@@ -31,7 +31,12 @@ const state: Ref<ConfirmState> = ref({
 let resolver: ((value: boolean) => void) | null = null
 
 export function useConfirm() {
+  /**
+   * Ask, and resolve to the answer. One prompt shows at a time: asking again
+   * answers the one still open with "no", so nobody waits on it for good.
+   */
   function confirm(options: ConfirmOptions): Promise<boolean> {
+    settle(false)
     state.value = {
       active: true,
       title: options.title ?? 'Please confirm',

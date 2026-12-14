@@ -103,7 +103,7 @@ class ContactController extends AbstractController
         // checks, so a malformed request costs no call to Cloudflare. A failed
         // challenge is a refused message: like the others, it isn't counted.
         if ($this->turnstile->isConfigured()) {
-            $token = (string) ($params['turnstile_token'] ?? '');
+            $token = Input::string($params['turnstile_token'] ?? null);
             if (!$this->turnstile->verify($token, $ip)) {
                 return Problem::invalid($response, 'body.turnstile_token', 'Captcha verification failed. Please try again.');
             }

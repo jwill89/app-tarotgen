@@ -161,6 +161,18 @@ describe('RegisterView', () => {
     expect(window.location.href).toBe('/api/auth/google?intent=register')
   })
 
+  it('keeps the page the visitor was after, through Google and back to Log In', async () => {
+    vi.stubGlobal('location', { href: 'https://tarotgen.test/register' })
+    stubApi({})
+    await mountWithApp(RegisterView, { path: '/register?redirect=/daily' })
+
+    const logIn = [...document.body.querySelectorAll('a')].find((a) => text(a) === 'Log in')
+    expect(logIn?.getAttribute('href')).toBe('/login?redirect=/daily')
+    await click(button('Sign up with Google'))
+
+    expect(window.location.href).toBe('/api/auth/google?intent=register&redirect=%2Fdaily')
+  })
+
   it('shows the error a Google sign-up came back with, and tidies the address', async () => {
     stubApi({})
     const { router } = await mountWithApp(RegisterView, {

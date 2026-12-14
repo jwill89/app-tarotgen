@@ -161,7 +161,10 @@ describe('App', () => {
       logOut?.click()
       await flushPromises()
 
-      expect(api).toHaveBeenCalledWith('/api/auth/logout', { method: 'POST' })
+      expect(api).toHaveBeenCalledWith(
+        '/api/auth/logout',
+        expect.objectContaining({ method: 'POST' }),
+      )
       expect(useUser().currentUser.value).toBeNull()
       await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('home'), lazyLoad)
       expect(wrapper.find('a.btn-login').exists()).toBe(true)

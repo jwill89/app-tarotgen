@@ -1,5 +1,8 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { useConfirm } from '@/composables/useConfirm'
+import { useToasts } from '@/composables/useToasts'
 import { useUser } from '@/composables/useUser'
+import { reloadInto } from '@/utils/pageReload'
 import { applyRouteSeo } from '@/utils/seo'
 import { routes } from './routes'
 
@@ -10,11 +13,13 @@ const BASE_TITLE = 'TarotGen.io Tarot Generator'
  * the server on rapid navigation.
  */
 const AUTH_CHECK_INTERVAL = 60_000 // 1 minute
-let lastAuthCheck = 0
+/** How soon to ask again when the server couldn't say whether the session holds. */
+const AUTH_RETRY_INTERVAL = 10_000
+let nextAuthCheck = 0
 
 /** Call after an external auth check (e.g. app boot fetchMe) to avoid duplicate checks. */
 export function markAuthChecked(): void {
-  lastAuthCheck = Date.now()
+  nextAuthCheck = Date.now() + AUTH_CHECK_INTERVAL
 }
 
 const router = createRouter({
@@ -29,11 +34,17 @@ const router = createRouter({
   routes,
 })
 
-router.afterEach((to, _from, failure) => {
+router.afterEach((to, from, failure) => {
   // A navigation a page stopped (unsaved changes kept it) never arrived: the
   // title and meta stay the page's own.
   if (failure) {
     return
+  }
+
+  // A question the last page asked ("Delete this spread?") goes with it: left
+  // open over the next page, its answer would still act.
+  if (to.path !== from.path) {
+    useConfirm().settle(false)
   }
 
   const pageTitle = to.meta.title as string | undefined
@@ -48,14 +59,28 @@ router.afterEach((to, _from, failure) => {
   )
 })
 
+// A page's code that couldn't be fetched (a deploy replaced the files this tab
+// knows, or the connection dropped) would leave the link doing nothing.
+router.onError(async (error: unknown, to, from) => {
+  // The first page of all is startup's to report: nothing is on screen yet.
+  if (from.matched.length === 0) {
+    return
+  }
+  if (!(await reloadInto(to.fullPath))) {
+    useToasts().error("Couldn't load that page. Check your connection and try again.", {
+      detail: error,
+    })
+  }
+})
+
 router.beforeEach(async (to) => {
   const { currentUser, isLoggedIn, fetchMe } = useUser()
 
   // Revalidate the session against the server when the user appears logged in
   // and we haven't checked recently. This prevents stale UI after session expiry.
-  if (isLoggedIn.value && Date.now() - lastAuthCheck > AUTH_CHECK_INTERVAL) {
-    await fetchMe()
-    lastAuthCheck = Date.now()
+  if (isLoggedIn.value && Date.now() > nextAuthCheck) {
+    const answered = await fetchMe()
+    nextAuthCheck = Date.now() + (answered ? AUTH_CHECK_INTERVAL : AUTH_RETRY_INTERVAL)
   }
 
   // Admin pages require an authenticated account with the is_admin flag.

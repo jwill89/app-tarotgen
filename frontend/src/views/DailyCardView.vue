@@ -9,6 +9,7 @@
 import { byPrefixAndName } from '@/fontawesome'
 import { computed, onMounted, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import LoadFailed from '@/components/LoadFailed.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import DeckComboBox from '@/components/DeckComboBox.vue'
 import ToggleSwitch from '@/components/ToggleSwitch.vue'
@@ -16,9 +17,10 @@ import { useDecks } from '@/composables/useDecks'
 import { useFavoriteDecks } from '@/composables/useFavoriteDecks'
 import { useDailyCards } from '@/composables/useDailyCards'
 import { useToasts } from '@/composables/useToasts'
+import { useToday } from '@/composables/useToday'
 import { cardImageUrls } from '@/utils/cardImages'
 import { cardAspectStyle } from '@/utils/cardAspect'
-import { dateOf, isKept, localDay, monthCalendar, shiftMonth } from '@/utils/calendar'
+import { dateOf, isKept, monthCalendar, shiftMonth } from '@/utils/calendar'
 import { defaultDeckId } from '@/utils/deck'
 import { local } from '@/utils/storage'
 import { STORAGE_KEYS } from '@/constants'
@@ -32,7 +34,7 @@ interface StoredChoice {
 
 const router = useRouter()
 const toasts = useToasts()
-const { decks, deckLookup, fetchDecks } = useDecks()
+const { decks, decksFailed, deckLookup, fetchDecks } = useDecks()
 const { fetchFavoriteDecks } = useFavoriteDecks()
 const { fetchMonth, drawDailyCard } = useDailyCards()
 
@@ -40,8 +42,9 @@ const deckFieldId = useId()
 const reversalsFieldId = useId()
 const calendarTitleId = useId()
 
-const today = localDay()
-const thisMonth = today.slice(0, 7)
+const { today, checkDay } = useToday()
+const monthOf = (day: string) => day.slice(0, 7)
+const thisMonth = computed(() => monthOf(today.value))
 
 // ── Today ──────────────────────────────────────────────────────────────────
 /** Today's daily card: null until it's drawn, its card null once its reading is deleted. */
@@ -52,6 +55,8 @@ const todayKept = computed(() => {
 })
 /** Whether this month's cards have loaded, so today's state is known. */
 const todayKnown = ref(false)
+/** Why today's state couldn't be loaded, until it is known. */
+const todayError = ref('')
 const deckId = ref<number | null>(null)
 const useReversals = ref(false)
 const drawing = ref(false)
@@ -84,21 +89,22 @@ function longDate(day: string): string {
   })
 }
 
-const todayLabel = longDate(today)
+const todayLabel = computed(() => longDate(today.value))
 
 async function draw() {
+  checkDay()
   if (deckId.value === null) {
     drawError.value = 'Choose a deck to draw from.'
     return
   }
-  const choice = { day: today, deckId: deckId.value, useReversals: useReversals.value }
+  const choice = { day: today.value, deckId: deckId.value, useReversals: useReversals.value }
   drawing.value = true
   drawError.value = ''
   const res = await drawDailyCard(choice)
   drawing.value = false
 
   if (res.ok) {
-    showToday(res.card)
+    showDrawn(res.card)
     local.set(STORAGE_KEYS.dailyCardChoice, {
       deck_id: choice.deckId,
       use_reversals: choice.useReversals,
@@ -117,8 +123,8 @@ async function draw() {
     return
   }
   // …or, its reading deleted since, show the day as the drawn one it still is.
-  showToday({
-    day: today,
+  showDrawn({
+    day: choice.day,
     reading_id: null,
     deck_id: null,
     deck_name: null,
@@ -128,11 +134,13 @@ async function draw() {
   })
 }
 
-/** Make `card` today's, in the calendar too while it shows this month. */
-function showToday(card: DailyCard) {
-  todayCard.value = card
-  if (month.value === thisMonth) {
-    monthCards.value = [...monthCards.value.filter((c) => c.day !== today), card]
+/** Show a card just drawn: as today's while its day lasts, and in the calendar while it shows the month. */
+function showDrawn(card: DailyCard) {
+  if (card.day === today.value) {
+    todayCard.value = card
+  }
+  if (month.value === monthOf(card.day)) {
+    monthCards.value = [...monthCards.value.filter((c) => c.day !== card.day), card]
   }
 }
 
@@ -155,7 +163,7 @@ function onImageError() {
 }
 
 // ── Calendar ───────────────────────────────────────────────────────────────
-const month = ref(thisMonth)
+const month = ref(thisMonth.value)
 const monthCards = ref<DailyCard[]>([])
 const monthLoading = ref(true)
 const monthError = ref('')
@@ -192,6 +200,14 @@ async function loadMonth(target: string) {
   month.value = target
   monthLoading.value = true
   const res = await fetchMonth(target)
+  // Today's state is wanted whichever month the calendar has moved on to.
+  if (target === thisMonth.value) {
+    if (res.ok) {
+      todayCard.value = res.data.find((c) => c.day === today.value) ?? null
+      todayKnown.value = true
+    }
+    todayError.value = res.ok ? '' : res.error
+  }
   if (request !== latest) {
     return
   }
@@ -203,16 +219,22 @@ async function loadMonth(target: string) {
   }
   monthError.value = ''
   monthCards.value = res.data
-  if (target === thisMonth) {
-    todayCard.value = res.data.find((c) => c.day === today) ?? null
-    todayKnown.value = true
-  }
 }
+
+// Midnight on an open page: yesterday's card is in the calendar now, and today's
+// may already have been drawn on another device.
+watch(today, () => {
+  todayCard.value = null
+  todayKnown.value = false
+  todayError.value = ''
+  drawError.value = ''
+  void loadMonth(thisMonth.value)
+})
 
 onMounted(() => {
   void fetchDecks()
   void fetchFavoriteDecks()
-  void loadMonth(thisMonth)
+  void loadMonth(thisMonth.value)
 })
 </script>
 
@@ -236,24 +258,20 @@ onMounted(() => {
             <p id="daily-today-title" class="daily-eyebrow">Today · {{ todayLabel }}</p>
 
             <div aria-live="polite">
-              <p v-if="!todayKnown && monthLoading && !monthError" class="has-text-grey mt-3">
+              <p v-if="!todayKnown && !todayError" class="has-text-grey mt-3">
                 <span class="icon"
                   ><FontAwesomeIcon :icon="byPrefixAndName.fas['spinner']" spin
                 /></span>
                 <span>Loading…</span>
               </p>
 
-              <div v-else-if="!todayKnown" class="notification is-danger is-light mt-3">
-                <p class="mb-3">Couldn't load your daily cards. {{ monthError }}</p>
-                <button
-                  type="button"
-                  class="button is-small"
-                  :class="{ 'is-loading': monthLoading }"
-                  @click="loadMonth(thisMonth)"
-                >
-                  Try again
-                </button>
-              </div>
+              <LoadFailed
+                v-else-if="!todayKnown"
+                class="mt-3"
+                :message="`Couldn't load your daily cards. ${todayError}`"
+                :loading="monthLoading"
+                @retry="loadMonth(thisMonth)"
+              />
 
               <div v-else-if="todayKept" class="daily-today__drawn">
                 <!-- No frame at all when the deck has no picture of the card. -->
@@ -297,6 +315,11 @@ onMounted(() => {
               </p>
 
               <div v-else class="daily-today__form">
+                <LoadFailed
+                  v-if="decksFailed"
+                  message="Couldn't load the decks to draw from."
+                  @retry="fetchDecks()"
+                />
                 <div class="field">
                   <label class="label" :for="deckFieldId">Deck</label>
                   <DeckComboBox :id="deckFieldId" v-model="deckId" :decks="decks" />
@@ -347,17 +370,13 @@ onMounted(() => {
               </button>
             </div>
 
-            <div v-if="monthError && todayKnown" class="notification is-danger is-light">
-              <p class="mb-3">Couldn't load {{ monthLabel }}. {{ monthError }}</p>
-              <button
-                type="button"
-                class="button is-small"
-                :class="{ 'is-loading': monthLoading }"
-                @click="loadMonth(month)"
-              >
-                Try again
-              </button>
-            </div>
+            <!-- This month's failure is said above, in place of today's card. -->
+            <LoadFailed
+              v-if="monthError && (todayKnown || month !== thisMonth)"
+              :message="`Couldn't load ${monthLabel}. ${monthError}`"
+              :loading="monthLoading"
+              @retry="loadMonth(month)"
+            />
 
             <table
               class="daily-calendar__grid"

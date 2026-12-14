@@ -7,23 +7,25 @@ namespace TarotGen.Plugin.Core;
 /// </summary>
 public sealed class LinkService : IDisposable
 {
-    private static readonly TimeSpan BrowserTimeout = TimeSpan.FromMinutes(3);
-
     private readonly TarotApiClient api;
     private readonly ICredentialStore credentials;
     private readonly Action<string> openBrowser;
     private readonly Action<string> warn;
+    private readonly TimeProvider time;
 
     private CancellationTokenSource? flowCts;
 
     /// <param name="openBrowser">Opens a URL in the player's browser.</param>
     /// <param name="warn">Where a failed link is logged.</param>
-    public LinkService(TarotApiClient api, ICredentialStore credentials, Action<string> openBrowser, Action<string> warn)
+    public LinkService(
+        TarotApiClient api, ICredentialStore credentials, Action<string> openBrowser, Action<string> warn, TimeProvider? time = null)
     {
         this.api = api;
         this.credentials = credentials;
         this.openBrowser = openBrowser;
         this.warn = warn;
+        this.time = time ?? TimeProvider.System;
+        api.AccountLinkRefused += this.OnLinkRefused;
     }
 
     /// <summary>True while a link attempt is in flight.</summary>
@@ -31,6 +33,9 @@ public sealed class LinkService : IDisposable
 
     /// <summary>Last status/error message for the UI (may be null).</summary>
     public string? Status { get; private set; }
+
+    /// <summary>The site stopped taking this install's account link, and no other has been made since.</summary>
+    public bool LinkLost { get; private set; }
 
     /// <summary>Begin linking (non-blocking; opens the browser). No-op if already busy.</summary>
     public void StartLink()
@@ -51,12 +56,23 @@ public sealed class LinkService : IDisposable
     /// Stops an in-flight link when the plugin unloads. The flow's own
     /// <c>finally</c> releases the token source.
     /// </summary>
-    public void Dispose() => this.Cancel();
+    public void Dispose()
+    {
+        this.api.AccountLinkRefused -= this.OnLinkRefused;
+        this.Cancel();
+    }
 
     public void Unlink()
     {
         this.credentials.Clear();
         this.Status = null;
+    }
+
+    private void OnLinkRefused()
+    {
+        this.LinkLost = true;
+        if (!this.IsBusy)
+            this.Status = "TarotGen.io no longer accepts this plugin's link to your account. Connect again to get your readings back.";
     }
 
     private async Task RunAsync()
@@ -67,9 +83,9 @@ public sealed class LinkService : IDisposable
             var returned = await LoopbackCodeFlow.RunAsync(
                 this.api.SiteUrl + "/authorize",
                 "response_type=code&client_id=plugin&scope=account&",
-                "TarotGen linked. You can close this tab and return to the game.",
-                BrowserTimeout,
+                "Return to the game to finish linking your account. You can close this tab.",
                 this.openBrowser,
+                this.time,
                 cts.Token).ConfigureAwait(false);
             if (returned is null)
             {
@@ -83,12 +99,13 @@ public sealed class LinkService : IDisposable
                 throw new InvalidOperationException("The server did not return a token.");
 
             this.credentials.Save(token, grant.DisplayName ?? string.Empty);
+            this.LinkLost = false;
             this.Status = $"Linked as {this.credentials.LinkedName}";
         }
         catch (Exception ex)
         {
             // A Cancel() surfaces here (the listener was stopped) — report it as such.
-            this.Status = cts.IsCancellationRequested ? "Link canceled." : $"Link failed: {ex.Message}";
+            this.Status = cts.IsCancellationRequested ? "Link canceled." : $"Link failed: {ErrorMessage.From(ex)}";
             if (!cts.IsCancellationRequested)
                 this.warn($"Account link failed: {ex.Message}");
         }

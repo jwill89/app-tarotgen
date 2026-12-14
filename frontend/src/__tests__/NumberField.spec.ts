@@ -3,7 +3,7 @@ import { flushPromises } from '@vue/test-utils'
 import NumberField from '@/components/NumberField.vue'
 import { mountWithApp, cleanup } from './helpers/app'
 
-async function mountField(modelValue: number, props: Record<string, unknown> = {}) {
+async function mountField(modelValue: number | undefined, props: Record<string, unknown> = {}) {
   const { wrapper } = await mountWithApp(NumberField, {
     props: {
       modelValue,
@@ -78,6 +78,60 @@ describe('NumberField', () => {
     await flushPromises()
 
     expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([10])
+  })
+
+  describe('left blank or half typed', () => {
+    it.each([
+      ['blank', ''],
+      ['spaces', '  '],
+      ['a lone minus sign', '-'],
+    ])('goes back to the last number when left with %s', async (_what, typed) => {
+      const { wrapper, input, value } = await mountField(5, { min: 1, max: 10 })
+
+      await input.setValue(typed)
+      await input.trigger('blur')
+      await flushPromises()
+
+      expect(value()).toBe('5')
+      expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    })
+
+    it('goes back to the last number on Enter, too', async () => {
+      const { wrapper, input, value } = await mountField(5, { min: 1, max: 10 })
+
+      await input.setValue('')
+      await input.trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+
+      expect(value()).toBe('5')
+      expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    })
+
+    it('steps from the last number, not from the lowest', async () => {
+      const { input, increase, value } = await mountField(5, { min: 1, max: 10 })
+
+      await input.setValue('')
+      await increase.trigger('pointerdown', pointer)
+      await increase.trigger('pointerup', pointer)
+      await flushPromises()
+      expect(value()).toBe('6')
+
+      await input.setValue('')
+      await input.trigger('keydown', { key: 'ArrowDown' })
+      await flushPromises()
+      expect(value()).toBe('5')
+    })
+
+    it('stays blank when it has no number yet', async () => {
+      const { wrapper, input, value } = await mountField(undefined, { min: 1 })
+
+      await input.setValue('')
+      await input.trigger('blur')
+      await flushPromises()
+
+      expect(value()).toBe('')
+      expect(wrapper.emitted('update:modelValue') ?? []).not.toContainEqual([1])
+    })
   })
 
   it('does nothing while disabled', async () => {

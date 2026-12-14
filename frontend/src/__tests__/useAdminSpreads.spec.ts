@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { defineComponent } from 'vue'
 import { useAdminSpreads } from '@/composables/useAdminSpreads'
-import { cleanup, mountWithApp, signIn, stubApi, testUser, problem } from './helpers/app'
+import { cleanup, mountWithApp, signIn, stubApi, testUser } from './helpers/app'
 import { apiCalls } from './helpers/page'
 import { categories, crossroads, spreads } from './helpers/spreads'
 
@@ -38,38 +38,17 @@ describe('useAdminSpreads', () => {
     const held = await lists()
     expect(api).not.toHaveBeenCalled()
 
-    await held.loadSpreads()
-    await held.loadCategories()
-    await held.loadPending()
+    await held.spreads.load()
+    await held.categories.load()
+    await held.pending.load()
 
     expect(apiCalls(api)).toEqual([
       ['GET', '/api/admin/spreads'],
       ['GET', '/api/admin/spread-categories'],
       ['GET', '/api/admin/pending-spreads'],
     ])
-    expect(held.spreads.value).toEqual(spreads)
-    expect(held.categories.value).toEqual(categories)
-    expect(held.pending.value).toEqual([crossroads])
-  })
-
-  it('keeps the last list when a reload fails', async () => {
-    let failing = false
-    stubApi({
-      'GET /admin/spreads': () =>
-        failing ? { status: 500, body: problem('Busy') } : { body: spreads },
-      'GET /admin/spread-categories': () =>
-        failing ? { status: 500, body: problem('Busy') } : { body: categories },
-      'GET /admin/pending-spreads': () =>
-        failing ? { status: 500, body: problem('Busy') } : { body: [crossroads] },
-    })
-    const held = await lists()
-    await Promise.all([held.loadSpreads(), held.loadCategories(), held.loadPending()])
-
-    failing = true
-    await Promise.all([held.loadSpreads(), held.loadCategories(), held.loadPending()])
-
-    expect(held.spreads.value).toEqual(spreads)
-    expect(held.categories.value).toEqual(categories)
-    expect(held.pending.value).toEqual([crossroads])
+    expect(held.spreads.rows).toEqual(spreads)
+    expect(held.categories.rows).toEqual(categories)
+    expect(held.pending.rows).toEqual([crossroads])
   })
 })

@@ -1,9 +1,9 @@
 {
   "type": "about:blank",
-  "title": "Unprocessable Content",
+  "title": "Unprocessable Entity",
   "status": 422,
-  "detail": "Tell us what's wrong with this card.",
+  "detail": "Please describe what's wrong with this card.",
   "errors": [
-    { "message": "Tell us what's wrong with this card.", "location": "body.details" }
+    { "message": "Please describe what's wrong with this card.", "location": "body.details" }
   ]
 }

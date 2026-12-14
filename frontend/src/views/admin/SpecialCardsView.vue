@@ -4,31 +4,63 @@ import AdminSearchField from '@/components/admin/AdminSearchField.vue'
 import { byPrefixAndName } from '@/fontawesome'
 import { ref, computed, onMounted } from 'vue'
 import { useAdminApi } from '@/composables/useApi'
+import { adminListFrom, useAdminList, type AdminListAnswer } from '@/composables/useAdminList'
+import { useBusyRows } from '@/composables/useBusyRows'
 import { endpoints } from '@/api/endpoints'
 import { useConfirm } from '@/composables/useConfirm'
 import { useDataTable } from '@/composables/useDataTable'
-import { useToasts } from '@/composables/useToasts'
+import { useEditDialog } from '@/composables/useEditDialog'
+import { useFormErrors } from '@/composables/useFormErrors'
 import BaseModal from '@/components/BaseModal.vue'
+import FieldError from '@/components/FieldError.vue'
 import IconButton from '@/components/IconButton.vue'
 import NumberField from '@/components/NumberField.vue'
 import BaseSelect from '@/components/BaseSelect.vue'
 import SortableTh from '@/components/admin/SortableTh.vue'
 import type { SpecialCard, Deck } from '@/types'
 
+/** What the dialog edits: a card, whose deck and ID a new one starts without. */
+type CardForm = Omit<SpecialCard, 'deck_id' | 'card_id'> & {
+  deck_id: number | null
+  card_id: number | undefined
+}
+
 const api = useAdminApi()
 const { confirm } = useConfirm()
-const toasts = useToasts()
 
-const specialCards = ref<SpecialCard[]>([])
-const decks = ref<Deck[]>([])
+const decks = useAdminList<Deck>('the decks', () => endpoints.admin.decks.list)
+const specialCards = adminListFrom<SpecialCard, undefined>(
+  'the special cards',
+  readCards,
+  undefined,
+)
 const filterDeckId = ref<number | null>(null)
-const editing = ref<Partial<SpecialCard> | null>(null)
+const { isBusy, run } = useBusyRows<string>()
+
+/** Whether the dialog adds a card; an existing one keeps its deck and ID. */
 const isNew = ref(false)
-const saving = ref(false)
+const {
+  form: cardForm,
+  saving,
+  open: openDialog,
+  close: closeEdit,
+  save,
+} = useEditDialog<CardForm>("Your changes to this card haven't been saved and will be lost.")
+const { errors, formError, check, showRefusal, clearErrors, control } = useFormErrors({
+  deck_id: 'special-deck',
+  card_id: 'special-card-id',
+  name: 'special-name',
+  keywords: 'special-keywords',
+  meaning: 'special-meaning',
+  advice: 'special-advice',
+  keywords_reversed: 'special-keywords-reversed',
+  meaning_reversed: 'special-meaning-reversed',
+  advice_reversed: 'special-advice-reversed',
+})
 
 const deckLookup = computed(() => {
   const map: Partial<Record<number, Deck>> = {}
-  decks.value.forEach((d) => {
+  decks.rows.forEach((d) => {
     map[d.deck_id] = d
   })
   return map
@@ -37,18 +69,18 @@ const deckLookup = computed(() => {
 // First narrow by the deck dropdown, then apply search + sort.
 const deckFiltered = computed(() =>
   filterDeckId.value === null
-    ? specialCards.value
-    : specialCards.value.filter((c) => c.deck_id === filterDeckId.value),
+    ? specialCards.rows
+    : specialCards.rows.filter((c) => c.deck_id === filterDeckId.value),
 )
 
 // Plain deck options for the modal's deck picker.
-const deckOptions = computed(() => decks.value.map((d) => ({ value: d.deck_id, label: d.name })))
+const deckOptions = computed(() => decks.rows.map((d) => ({ value: d.deck_id, label: d.name })))
 
 // Filter picker (Reka Select via BaseSelect): 0 is the "All Decks" sentinel, so
 // filterDeckId stays number | null and the fetch/filter null-checks are unchanged.
 const filterDeckOptions = computed(() => [
   { value: 0, label: 'All Decks' },
-  ...decks.value.map((d) => ({ value: d.deck_id, label: d.name })),
+  ...decks.rows.map((d) => ({ value: d.deck_id, label: d.name })),
 ])
 const filterDeckModel = computed<number>({
   get: () => filterDeckId.value ?? 0,
@@ -73,75 +105,95 @@ const {
   initialSort: 'deck',
 })
 
-async function fetchData() {
-  // Special cards are nested under decks (`/decks/{id}/special-cards`), so
-  // there is no single "all cards" endpoint — fetch decks first, then each
-  // deck's special cards and flatten. Always every deck, even with a deck
-  // filter on: the filter is applied client-side, and fetching only the
-  // filtered deck would replace the whole list with it, so switching back to
-  // "All Decks" after a save or delete would show only that one deck's cards.
-  const dk = await api.get<Deck[]>(endpoints.admin.decks.list)
-  if (dk) {
-    decks.value = dk
+/**
+ * Special cards are nested under decks (`/decks/{id}/special-cards`), so the
+ * list is every deck's, one request each: always every deck, whatever the
+ * filter, which only picks from the rows. A deck whose request fails keeps the
+ * rows it had, and is named.
+ */
+async function readCards(): Promise<AdminListAnswer<SpecialCard>> {
+  if (!(await decks.load())) {
+    return { rows: null, failure: decks.failure }
   }
-
-  const results = await Promise.all(
-    decks.value.map((d) => api.get<SpecialCard[]>(endpoints.admin.decks.specialCards(d.deck_id))),
+  const read = await Promise.all(
+    decks.rows.map(async (deck) => ({
+      deck,
+      result: await api.getResult<SpecialCard[]>(endpoints.admin.decks.specialCards(deck.deck_id)),
+    })),
   )
-  specialCards.value = results.flatMap((r) => r ?? [])
+  const missed: string[] = []
+  let why = ''
+  const rows = read.flatMap(({ deck, result }) => {
+    if (result.ok) {
+      return result.data
+    }
+    missed.push(deck.name)
+    why = result.error
+    return specialCards.rows.filter((card) => card.deck_id === deck.deck_id)
+  })
+  if (missed.length === 0) {
+    return { rows, failure: null }
+  }
+  const names = new Intl.ListFormat('en').format(missed)
+  return { rows, failure: `Those of ${names} may be missing or out of date. ${why}` }
 }
+
+/** A card's key in the table: its ID is only unique within its deck. */
+const cardKey = (card: SpecialCard): string => `${card.deck_id}-${card.card_id}`
 
 function openAdd() {
   isNew.value = true
-  editing.value = {
-    deck_id: filterDeckId.value ?? decks.value[0]?.deck_id,
+  clearErrors()
+  openDialog({
+    deck_id: filterDeckId.value ?? decks.rows[0]?.deck_id ?? null,
     card_id: undefined,
     name: '',
-  }
+    keywords: null,
+    meaning: null,
+    advice: null,
+    keywords_reversed: null,
+    meaning_reversed: null,
+    advice_reversed: null,
+  })
 }
 
 function openEdit(card: SpecialCard) {
   isNew.value = false
-  editing.value = { ...card }
-}
-
-function closeEdit() {
-  editing.value = null
+  clearErrors()
+  openDialog({ ...card })
 }
 
 async function saveCard() {
-  if (!editing.value) {
-    return
-  }
-  const { deck_id: deckId, card_id: cardId } = editing.value
-  if (deckId === undefined) {
-    toasts.error('Choose the deck this card belongs to.')
-    return
-  }
-  saving.value = true
-  try {
-    let result
-    if (isNew.value) {
-      result = await api.post(
-        endpoints.admin.decks.specialCards(deckId),
-        editing.value,
-        'Special card created.',
-      )
-    } else if (cardId !== undefined) {
-      result = await api.put(
-        endpoints.admin.decks.specialCardById(deckId, cardId),
-        editing.value,
-        'Special card updated.',
-      )
+  await save(async (form) => {
+    const { deck_id: deckId, card_id: cardId } = form
+    const complete = check({
+      deck_id: deckId === null && 'Choose the deck this card belongs to.',
+      card_id: cardId === undefined && 'Enter a card ID.',
+      name: !form.name.trim() && 'Enter a name for the card.',
+    })
+    if (!complete || deckId === null || cardId === undefined) {
+      return false
     }
-    if (!result) {
-      return
+    const result = isNew.value
+      ? await api.sendResult(
+          'POST',
+          endpoints.admin.decks.specialCards(deckId),
+          form,
+          'Special card created.',
+        )
+      : await api.sendResult(
+          'PUT',
+          endpoints.admin.decks.specialCardById(deckId, cardId),
+          form,
+          'Special card updated.',
+        )
+    if (!result.ok) {
+      showRefusal(result)
+      return false
     }
-    await fetchData()
-    closeEdit()
-  } finally {
-    saving.value = false
-  }
+    void specialCards.load()
+    return true
+  })
 }
 
 async function deleteCard(card: SpecialCard) {
@@ -155,22 +207,27 @@ async function deleteCard(card: SpecialCard) {
   if (!ok) {
     return
   }
-  const result = await api.del(
-    endpoints.admin.decks.specialCardById(card.deck_id, card.card_id),
-    'Special card deleted.',
-  )
-  if (result) {
-    await fetchData()
-  }
+  await run(cardKey(card), async () => {
+    const deleted = await api.del(
+      endpoints.admin.decks.specialCardById(card.deck_id, card.card_id),
+      'Special card deleted.',
+    )
+    if (deleted) {
+      await specialCards.load()
+    }
+  })
 }
 
-onMounted(fetchData)
+onMounted(() => {
+  void specialCards.load()
+})
 </script>
 
 <template>
   <AdminListPage
     title="Manage Special Cards"
     subtitle="Manage extra cards specific to certain decks."
+    :list="specialCards"
   >
     <template #actions>
       <button type="button" class="button is-primary" @click="openAdd">
@@ -230,7 +287,7 @@ onMounted(fetchData)
             </tr>
           </thead>
           <tbody>
-            <tr v-for="card in visibleCards" :key="card.deck_id + '-' + card.card_id">
+            <tr v-for="card in visibleCards" :key="cardKey(card)">
               <td>{{ deckLookup[card.deck_id]?.name ?? card.deck_id }}</td>
               <td>
                 <span class="data-chip">{{
@@ -250,6 +307,7 @@ onMounted(fetchData)
                     :icon="byPrefixAndName.fas['trash']"
                     label="Delete"
                     intent="danger"
+                    :loading="isBusy(cardKey(card))"
                     @click="deleteCard(card)"
                   />
                 </div>
@@ -259,92 +317,122 @@ onMounted(fetchData)
         </table>
       </div>
     </div>
-    <p v-if="visibleCards.length === 0" class="has-text-grey">No special cards found.</p>
+    <p v-if="specialCards.rows.length === 0 && !specialCards.failure" class="has-text-grey">
+      No special cards yet. Click "Add Special Card" to create one.
+    </p>
+    <p v-else-if="specialCards.rows.length > 0 && visibleCards.length === 0" class="has-text-grey">
+      No special cards found.
+    </p>
   </AdminListPage>
 
   <!-- Add/Edit Modal -->
   <BaseModal
-    :active="editing !== null"
+    :active="cardForm !== null"
     :title="isNew ? 'Add Special Card' : 'Edit Special Card'"
     max-width="600px"
     @close="closeEdit"
   >
-    <template v-if="editing">
+    <template v-if="cardForm">
       <div class="field">
         <label for="special-deck" class="label">Deck</label>
         <BaseSelect
           id="special-deck"
-          v-model="editing.deck_id"
+          v-model="cardForm.deck_id"
           :options="deckOptions"
           :disabled="!isNew"
           placeholder="Select a deck…"
         />
+        <FieldError control="special-deck" :message="errors.deck_id" />
       </div>
       <div class="field">
         <label for="special-card-id" class="label">Card ID</label>
-        <NumberField id="special-card-id" v-model="editing.card_id" :min="1" :disabled="!isNew" />
+        <NumberField
+          v-bind="control('card_id')"
+          v-model="cardForm.card_id"
+          :min="1"
+          :disabled="!isNew"
+        />
+        <FieldError control="special-card-id" :message="errors.card_id" />
       </div>
       <div class="field">
         <label for="special-name" class="label">Name</label>
-        <input id="special-name" v-model="editing.name" class="input" />
+        <input v-bind="control('name')" v-model="cardForm.name" class="input" />
+        <FieldError control="special-name" :message="errors.name" />
       </div>
       <div class="field">
         <label for="special-keywords" class="label">Keywords</label>
         <input
-          id="special-keywords"
-          v-model="editing.keywords"
+          v-bind="control('keywords')"
+          v-model="cardForm.keywords"
           class="input"
           placeholder="comma, separated, keywords"
         />
+        <FieldError control="special-keywords" :message="errors.keywords" />
       </div>
       <div class="field">
         <label for="special-meaning" class="label">Meaning</label>
         <textarea
+          v-bind="control('meaning')"
           id="special-meaning"
-          v-model="editing.meaning"
+          v-model="cardForm.meaning"
           class="textarea"
           rows="3"
         ></textarea>
+        <FieldError control="special-meaning" :message="errors.meaning" />
       </div>
       <div class="field">
         <label for="special-advice" class="label">Advice</label>
-        <textarea id="special-advice" v-model="editing.advice" class="textarea" rows="3"></textarea>
+        <textarea
+          v-bind="control('advice')"
+          id="special-advice"
+          v-model="cardForm.advice"
+          class="textarea"
+          rows="3"
+        ></textarea>
+        <FieldError control="special-advice" :message="errors.advice" />
       </div>
       <div class="field">
         <label for="special-keywords-reversed" class="label">Keywords (Reversed)</label>
         <input
-          id="special-keywords-reversed"
-          v-model="editing.keywords_reversed"
+          v-bind="control('keywords_reversed')"
+          v-model="cardForm.keywords_reversed"
           class="input"
           placeholder="comma, separated, keywords"
         />
+        <FieldError control="special-keywords-reversed" :message="errors.keywords_reversed" />
       </div>
       <div class="field">
         <label for="special-meaning-reversed" class="label">Meaning (Reversed)</label>
         <textarea
+          v-bind="control('meaning_reversed')"
           id="special-meaning-reversed"
-          v-model="editing.meaning_reversed"
+          v-model="cardForm.meaning_reversed"
           class="textarea"
           rows="3"
         ></textarea>
+        <FieldError control="special-meaning-reversed" :message="errors.meaning_reversed" />
       </div>
       <div class="field">
         <label for="special-advice-reversed" class="label">Advice (Reversed)</label>
         <textarea
+          v-bind="control('advice_reversed')"
           id="special-advice-reversed"
-          v-model="editing.advice_reversed"
+          v-model="cardForm.advice_reversed"
           class="textarea"
           rows="3"
         ></textarea>
+        <FieldError control="special-advice-reversed" :message="errors.advice_reversed" />
       </div>
     </template>
 
     <template #footer>
-      <button type="button" class="button" @click="closeEdit">Cancel</button>
+      <p v-if="formError" class="has-text-danger is-flex-grow-1" role="alert">{{ formError }}</p>
+      <button type="button" class="button" :disabled="saving" @click="closeEdit">Cancel</button>
       <button
         type="button"
         class="button is-success"
         :class="{ 'is-loading': saving }"
+        :disabled="saving"
         @click="saveCard"
       >
         <span class="icon"><FontAwesomeIcon :icon="byPrefixAndName.fas['floppy-disk']" /></span>

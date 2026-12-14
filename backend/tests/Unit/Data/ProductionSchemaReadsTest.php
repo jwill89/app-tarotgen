@@ -73,7 +73,6 @@ final class ProductionSchemaReadsTest extends TestCase
     {
         $users = new UserData($this->db);
         $user = $users->create('reader@example.test', 'Reader', 'not-a-real-hash');
-        $this->assertNotNull($user);
         $users->setGoogleId($user->user_id, 'google-123');
 
         $this->assertCount(1, $users->getAll());
@@ -91,7 +90,6 @@ final class ProductionSchemaReadsTest extends TestCase
     {
         $spreads = new SpreadData($this->db);
         $spread = $spreads->store(['name' => 'Three Card']);
-        $this->assertNotNull($spread);
         $this->assertCount(1, $spreads->retrieve());
         $this->assertCount(1, $spreads->retrieve($spread->spread_id));
     }

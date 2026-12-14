@@ -9,6 +9,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Routes\Internal\AccountController;
 use Tarot\Data\DeckData;
 use Tarot\Data\DeckSystemData;
+use Tarot\Data\SpreadData;
 use Tarot\Repository\FavoriteDeckRepository;
 use Tarot\Repository\FavoriteSpreadRepository;
 use Tarot\Repository\UserRepository;
@@ -107,6 +108,48 @@ final class AccountSettingsTest extends HttpTestCase
         $this->assertGreaterThan(time() + Session::REMEMBER_ME_LIFETIME - 60, (int) $expires[0]['expires']);
     }
 
+    public function testAChangeThatLosesToAResetDoesNotUndoIt(): void
+    {
+        $fresh = password_hash('set by the reset', PASSWORD_BCRYPT, ['cost' => 4]);
+        $this->interleave('users', function () use ($fresh): void {
+            $this->service(UserRepository::class)->updatePasswordHash($this->userId, $fresh);
+        });
+
+        $late = $this->post('/account/change-password', ['current_password' => self::PASSWORD, 'new_password' => 'a brand new passphrase']);
+
+        $this->assertInterleaved();
+        $this->assertSame('Your current password is incorrect.', $this->assertProblem(403, $late));
+        $this->assertSame($fresh, $this->passwordHash());
+    }
+
+    public function testAPasswordChangeOrADeletionThatFailsPartwayChangesNothing(): void
+    {
+        $before = $this->passwordHash();
+        $this->db->exec("CREATE TRIGGER no_ending BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'the disk is full'); END");
+        $this->db->exec("INSERT INTO sessions (id, expires, user_id) VALUES ('other-device', 9999999999, {$this->userId})");
+
+        $this->assertProblem(500, $this->post('/account/change-password', ['current_password' => self::PASSWORD, 'new_password' => 'a brand new passphrase']));
+        $this->assertSame($before, $this->passwordHash());
+
+        $this->assertProblem(500, $this->request('DELETE', '/account', ['password' => self::PASSWORD]));
+        $this->assertSame(1, $this->rowCount('users'));
+    }
+
+    public function testARequestUnderWayWhenItsSessionEndsDoesNotBringItBack(): void
+    {
+        // The request writes to its session (the ceremony's challenge) after "sign
+        // out of other devices", or a reset, has ended it.
+        $this->interleave('sessions', function (): void {
+            $this->service(DbSessionHandler::class)->destroyForUser($this->userId);
+        });
+
+        $this->assertJsonResponse(200, $this->post('/auth/passkeys/register/options'));
+
+        $this->assertInterleaved();
+        $this->assertSame(0, $this->rowCount('sessions'));
+        $this->assertProblem(401, $this->get('/auth/me'));
+    }
+
     public function testThePasswordChangeNeedsTheCurrentPassword(): void
     {
         $before = $this->passwordHash();
@@ -191,6 +234,34 @@ final class AccountSettingsTest extends HttpTestCase
         $this->assertSame([['display_name' => 'reader']], $this->rows("SELECT display_name FROM users WHERE user_id = {$this->userId}"));
     }
 
+    public function testANameTakenInTheOtherCaseOfAnAccentIsAConflictNotAnError(): void
+    {
+        // The unique index folds only ASCII case, so these are two names to it, and
+        // the second is someone else's.
+        $users = $this->service(UserRepository::class);
+        $users->updateDisplayName($this->userId, 'élan');
+        $users->updateDisplayName($this->createUser('other@example.test')->user_id, 'Élan');
+
+        $this->assertSame(
+            'That display name is already taken.',
+            $this->assertProblem(409, $this->request('PATCH', '/account', ['display_name' => 'Élan']))
+        );
+    }
+
+    public function testANameTakenAtTheSameMomentIsAConflictNotAnError(): void
+    {
+        $other = $this->createUser('other@example.test')->user_id;
+        $this->interleave('users', function () use ($other): void {
+            $this->service(UserRepository::class)->updateDisplayName($other, 'Moon Reader');
+        });
+
+        $this->assertSame(
+            'That display name is already taken.',
+            $this->assertProblem(409, $this->request('PATCH', '/account', ['display_name' => 'Moon Reader']))
+        );
+        $this->assertInterleaved();
+    }
+
     public function testDeletingTheAccountTakesItsDataWithIt(): void
     {
         $other = $this->createUser('other@example.test');
@@ -200,8 +271,9 @@ final class AccountSettingsTest extends HttpTestCase
         $spread = $this->service(UserSpreadRepository::class)->create($this->userId, ['name' => 'Mine', 'positions' => [['order' => 1]]]);
         $this->assertNotNull($spread);
         $this->assertJsonResponse(201, $this->post("/account/spreads/{$spread->user_spread_id}/submit"));
-        $this->service(FavoriteSpreadRepository::class)->add($this->userId, 'public', 1);
-        $this->service(FavoriteSpreadRepository::class)->add($other->user_id, 'public', 1);
+        $public = $this->service(SpreadData::class)->store(['name' => 'Three Card', 'positions' => [['order' => 1]]]);
+        $this->service(FavoriteSpreadRepository::class)->add($this->userId, 'public', $public->spread_id);
+        $this->service(FavoriteSpreadRepository::class)->add($other->user_id, 'public', $public->spread_id);
         $this->service(FavoriteDeckRepository::class)->add($this->userId, $this->deck());
         $tokens = $this->service(PluginTokenService::class);
         $token = $tokens->issueToken($this->userId);

@@ -1,20 +1,30 @@
 <script setup lang="ts">
 /**
  * The frame every admin list page shares: the admin column width, the way back
- * (to the dashboard unless `back` says otherwise), and the page header (with
- * optional actions beside the title). The page itself fills the default slot —
- * search, tables, empty states.
+ * (to the dashboard unless `back` says otherwise), the page header (with
+ * optional actions beside the title), and what the page's lists are doing:
+ * loading, or failed with a button that tries again. The page itself fills the
+ * default slot (search, tables, empty states), which waits for `list`, so its
+ * empty state only ever means there is nothing.
  *
- *   <AdminListPage title="Manage Users" subtitle="…">
+ *   <AdminListPage title="Manage Users" subtitle="…" :list="users">
  *     <template #actions><button …>Add</button></template>
  *     <AdminSearchField v-model="search" placeholder="Search…" />
  *     <div class="settings-panel">…</div>
  *   </AdminListPage>
  */
+import { computed } from 'vue'
 import { byPrefixAndName } from '@/fontawesome'
 import type { RouteLocationRaw } from 'vue-router'
+import LoadFailed from '@/components/LoadFailed.vue'
 import PageHeader from '@/components/PageHeader.vue'
+import { failureOf, type AdminList } from '@/composables/useAdminList'
 import { useReturnTo } from '@/composables/useReturnTo'
+
+/** A list whatever it holds: this page only shows how loading it went. */
+type AnyList = Pick<AdminList, 'name' | 'loaded' | 'loading' | 'failure'> & {
+  load: () => Promise<boolean>
+}
 
 const props = withDefaults(
   defineProps<{
@@ -27,14 +37,32 @@ const props = withDefaults(
      * href either way, so it still opens in a new tab.
      */
     back?: { to: RouteLocationRaw; label: string; returning?: boolean }
+    /** The list the page shows; the default slot waits until it has loaded once. */
+    list?: AnyList
+    /** Other lists the page uses (a count, a picker's options): it only says when one fails. */
+    alongside?: AnyList[]
   }>(),
   {
     subtitle: undefined,
+    list: undefined,
+    alongside: () => [],
     back: () => ({ to: { name: 'admin-dashboard' }, label: 'Back to Dashboard' }),
   },
 )
 
 const returnTo = useReturnTo()
+
+const lists = computed(() => (props.list ? [props.list, ...props.alongside] : props.alongside))
+const failure = computed(() => failureOf(lists.value))
+const retrying = computed(() => lists.value.some((list) => list.failure !== null && list.loading))
+
+function retry(): void {
+  for (const list of lists.value) {
+    if (list.failure !== null) {
+      void list.load()
+    }
+  }
+}
 
 function follow(event: MouseEvent, navigate: (e?: MouseEvent) => unknown): void {
   const plainClick =
@@ -68,7 +96,20 @@ function follow(event: MouseEvent, navigate: (e?: MouseEvent) => unknown): void 
             <template v-if="$slots.actions" #default><slot name="actions" /></template>
           </PageHeader>
 
-          <slot />
+          <LoadFailed
+            v-if="failure !== null"
+            :message="failure"
+            :loading="retrying"
+            @retry="retry"
+          />
+          <p v-else-if="list && !list.loaded" class="has-text-grey">
+            <span class="icon"
+              ><FontAwesomeIcon :icon="byPrefixAndName.fas['spinner']" spin
+            /></span>
+            <span>Loading {{ list.name }}…</span>
+          </p>
+
+          <slot v-if="!list || list.loaded" />
         </div>
       </div>
     </div>

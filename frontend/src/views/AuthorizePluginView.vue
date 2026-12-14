@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { useUser } from '@/composables/useUser'
 import { usePluginLink } from '@/composables/usePluginLink'
 import { pluginRequest } from '@/utils/pluginRequest'
+import LoadFailed from '@/components/LoadFailed.vue'
 import PageHeader from '@/components/PageHeader.vue'
 
 // The plugin opens this page with the PKCE + loopback query params.
@@ -14,16 +15,21 @@ const { authorize } = usePluginLink()
 const { params, valid: paramsValid } = pluginRequest(route.query)
 
 const checkingSession = ref(true)
+/** Whether the server couldn't say who is signed in: offering a login then would be a guess. */
+const checkFailed = ref(false)
 const submitting = ref(false)
 const error = ref<string | null>(null)
 const done = ref(false)
 
-onMounted(async () => {
-  // Revalidate against the server directly so we reflect the real login state
-  // (an already-signed-in user should go straight to the consent, never /login).
-  await fetchMe()
+// Ask the server directly so the page reflects the real login state (an
+// already-signed-in user should go straight to the consent, never /login).
+async function checkSession(): Promise<void> {
+  checkingSession.value = true
+  checkFailed.value = !(await fetchMe())
   checkingSession.value = false
-})
+}
+
+onMounted(checkSession)
 
 // A login link that returns to THIS page (with its query) once signed in.
 const loginTo = computed(() => ({ name: 'login', query: { redirect: route.fullPath } }))
@@ -32,10 +38,7 @@ async function approve(): Promise<void> {
   submitting.value = true
   error.value = null
 
-  finish(await authorize(params))
-}
-
-function finish(res: { ok: boolean; redirectUri?: string; error?: string }): void {
+  const res = await authorize(params)
   submitting.value = false
   if (res.ok && res.redirectUri) {
     done.value = true
@@ -43,6 +46,8 @@ function finish(res: { ok: boolean; redirectUri?: string; error?: string }): voi
     window.location.href = res.redirectUri
   } else {
     error.value = res.error ?? 'Connection failed.'
+    // The session may have ended while the page was open; then it's a login that's needed.
+    void fetchMe()
   }
 }
 </script>
@@ -60,6 +65,13 @@ function finish(res: { ok: boolean; redirectUri?: string; error?: string }): voi
         This connection link is missing or has invalid parameters. Please start it from the plugin's
         settings in-game.
       </div>
+
+      <LoadFailed
+        v-else-if="checkFailed"
+        message="Couldn't check whether you're signed in."
+        :loading="checkingSession"
+        @retry="checkSession"
+      />
 
       <div v-else-if="checkingSession" class="has-text-grey">Checking your session…</div>
 

@@ -1,8 +1,8 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import ReadingsView from '@/views/admin/ReadingsView.vue'
+import { SESSION_ENDED } from '@/composables/useApi'
 import { useUser } from '@/composables/useUser'
-import { NETWORK_ERROR_MESSAGE } from '@/composables/apiClient'
 import { formatDateTime } from '@/utils/datetime'
 import { cleanup, stubApi, signIn, testUser, lazyLoad, problem } from './helpers/app'
 import {
@@ -114,13 +114,13 @@ describe('admin ReadingsView', () => {
       )
       await mountPage(ReadingsView, { path: '/admin/readings' })
 
-      expect(document.body.textContent).toContain('Loading readings…')
+      expect(document.body.textContent).toContain('Loading the readings…')
       expect(document.body.querySelector('table')).toBeNull()
 
       answer(Response.json({ rows: readings, total: 3 }))
       await flushPromises()
 
-      expect(document.body.textContent).not.toContain('Loading readings…')
+      expect(document.body.textContent).not.toContain('Loading the readings…')
       expect(tableRows()).toHaveLength(3)
     })
 
@@ -194,16 +194,7 @@ describe('admin ReadingsView', () => {
       // The login route's component loads lazily, so the navigation lands a beat later.
       await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('login'), lazyLoad)
       expect(useUser().currentUser.value).toBeNull()
-      expect(toasts()).toEqual([])
-    })
-
-    it("says why the list couldn't load when the network is down", async () => {
-      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
-      await mountPage(ReadingsView, { path: '/admin/readings' })
-
-      expect(toasts()).toEqual([NETWORK_ERROR_MESSAGE])
-      expect(document.body.textContent).not.toContain('Loading readings…')
-      expect(summary()).toBe('Showing 0 of 0 readings (page 1 of 1)')
+      expect(toasts()).toEqual([SESSION_ENDED])
     })
   })
 
@@ -270,6 +261,18 @@ describe('admin ReadingsView', () => {
     })
   })
 
+  it('shows the first matches of a new search, whichever page it was typed on', async () => {
+    stubApi(list(many(200)))
+    await mountPage(ReadingsView, { path: '/admin/readings' })
+    await click(button('Page 4', pager(0)))
+
+    // 100 matches: two pages of them, so the old page number is out of range too.
+    await typeInto(labeled('Search by reading ID, deck, spread, or user...'), 'r0')
+
+    expect(summary()).toBe('Showing 50 of 99 readings (page 1 of 2)')
+    expect(column(1)[0]).toBe('r001')
+  })
+
   describe('row actions', () => {
     it('opens the reading in a new tab', async () => {
       const open = vi.spyOn(window, 'open').mockImplementation(() => null)
@@ -313,6 +316,20 @@ describe('admin ReadingsView', () => {
     it("keeps the reading listed and shows the server's reason when the delete fails", async () => {
       stubApi({
         ...list(readings),
+        'DELETE /admin/readings/ccc333': { status: 503, body: problem('Please try again.') },
+      })
+      await mountPage(ReadingsView, { path: '/admin/readings' })
+      await click(button('Delete', row('ccc333')))
+
+      await answerConfirm('confirm')
+
+      expect(toasts()).toEqual(['Please try again.'])
+      expect(column(1)).toContain('ccc333')
+    })
+
+    it('takes a reading off the list when someone else has already deleted it', async () => {
+      stubApi({
+        ...list(readings),
         'DELETE /admin/readings/ccc333': { status: 404, body: problem('Reading not found') },
       })
       await mountPage(ReadingsView, { path: '/admin/readings' })
@@ -321,7 +338,7 @@ describe('admin ReadingsView', () => {
       await answerConfirm('confirm')
 
       expect(toasts()).toEqual(['Reading not found'])
-      expect(column(1)).toContain('ccc333')
+      expect(column(1)).toEqual(['bbb222', 'aaa111'])
     })
   })
 
@@ -356,6 +373,21 @@ describe('admin ReadingsView', () => {
       ])
       expect(toasts()).toEqual(['Cleaned 12 guest reading(s) older than 90 days.'])
       expect(dialog('Clean Guest Readings')).toBeNull()
+    })
+
+    it('cleans once however quickly the button is pressed twice', async () => {
+      const api = stubApi({
+        ...list(readings),
+        'DELETE /admin/readings/all': { body: { deleted: 12 } },
+      })
+      await mountPage(ReadingsView, { path: '/admin/readings' })
+      await click(button('Clean Readings'))
+      api.mockClear()
+
+      button('Clean').click()
+      await click(button('Clean'))
+
+      expect(apiCalls(api).filter(([method]) => method === 'DELETE')).toHaveLength(1)
     })
 
     it("stays open with the server's reason when the cleanup fails", async () => {

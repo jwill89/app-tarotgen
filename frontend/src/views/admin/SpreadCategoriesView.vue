@@ -7,10 +7,10 @@ import SpreadCategoryManager from '@/components/admin/SpreadCategoryManager.vue'
 
 const BACK = { to: { name: 'admin-spreads' }, label: 'Back to Spreads' }
 
-const { categories, loadCategories } = useAdminSpreads()
+const { categories } = useAdminSpreads()
 
 onMounted(() => {
-  void loadCategories()
+  void categories.load()
 })
 </script>
 
@@ -19,7 +19,8 @@ onMounted(() => {
     title="Spread Categories"
     subtitle="The spread library groups spreads under these, in this order. A new or approved spread goes into the first unless you choose another."
     :back="BACK"
+    :list="categories"
   >
-    <SpreadCategoryManager :categories="categories" @changed="loadCategories" />
+    <SpreadCategoryManager :categories="categories.rows" @changed="categories.rows = $event" />
   </AdminListPage>
 </template>

@@ -1,16 +1,34 @@
 import { ref, type Ref } from 'vue'
 import type { UserSpread } from '@/types'
-import { apiFetch, apiRequest, sendJson, type ApiResult } from './apiClient'
+import { apiRequest, sendJson, type ApiResult } from './apiClient'
 import { endpoints } from '@/api/endpoints'
+import { onAccountChange, useUser } from './useUser'
 
 const userSpreads: Ref<UserSpread[]> = ref([])
+/** Whether the last load failed, so a page can say so instead of "you have none". */
+const userSpreadsFailed = ref(false)
+
+onAccountChange(() => {
+  userSpreads.value = []
+  userSpreadsFailed.value = false
+})
 
 export function useUserSpreads() {
-  async function fetchUserSpreads(): Promise<void> {
-    const data = await apiFetch<UserSpread[]>(endpoints.account.spreads)
-    if (data) {
-      userSpreads.value = data
+  const { currentUser } = useUser()
+
+  /** Load the reader's spreads. Resolves to whether they loaded. */
+  async function fetchUserSpreads(): Promise<boolean> {
+    const userId = currentUser.value?.user_id
+    const res = await apiRequest<UserSpread[]>(endpoints.account.spreads)
+    if (currentUser.value?.user_id !== userId) {
+      // Another reader's list by now.
+      return false
     }
+    userSpreadsFailed.value = !res.ok
+    if (res.ok) {
+      userSpreads.value = res.data
+    }
+    return res.ok
   }
 
   /** The whole result, so a refused save can say why (the server's message). */
@@ -79,6 +97,7 @@ export function useUserSpreads() {
 
   return {
     userSpreads,
+    userSpreadsFailed,
     fetchUserSpreads,
     createUserSpread,
     updateUserSpread,

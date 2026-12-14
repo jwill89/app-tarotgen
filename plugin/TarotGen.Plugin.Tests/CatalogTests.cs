@@ -76,6 +76,21 @@ public class CatalogTests
         Assert.Equal(name, new Catalog(Decks, Spreads).SpreadById(saved)?.Name);
 
     [Theory]
+    [InlineData(4, "Gilded Hour Tarot")]
+    [InlineData(99, null)]
+    [InlineData(null, null)]
+    public void ADeckIsFoundById(int? id, string? name) =>
+        Assert.Equal(name, new Catalog(Decks, Spreads).DeckById(id)?.Name);
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(-4, 1)]
+    [InlineData(5, 5)]
+    [InlineData(900, 36)]
+    public void ACardCountIsHeldToWhatTheDeckHas(int typed, int count) =>
+        Assert.Equal(count, new Deck { SystemTotalCards = 36 }.ClampDrawCount(typed, withAdditionalCards: false));
+
+    [Theory]
     [InlineData(78, 2, false, 78)]
     [InlineData(78, 2, true, 80)]
     [InlineData(0, 0, false, 78)]

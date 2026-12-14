@@ -2,16 +2,9 @@
 import { byPrefixAndName } from '@/fontawesome'
 import PageHeader from '@/components/PageHeader.vue'
 import CardFrequencyPanel from '@/components/CardFrequencyPanel.vue'
-import { useUser } from '@/composables/useUser'
-import { useRouter } from 'vue-router'
+import { useSignOut } from '@/composables/useSignOut'
 
-const { logout } = useUser()
-const router = useRouter()
-
-async function doLogout() {
-  await logout()
-  void router.push({ name: 'home' })
-}
+const { signOut } = useSignOut()
 </script>
 
 <template>
@@ -77,7 +70,7 @@ async function doLogout() {
             </div>
             <div class="column is-3">
               <!-- An action, not a link: a button, so the keyboard can reach it. -->
-              <button type="button" class="box home-action has-text-centered" @click="doLogout">
+              <button type="button" class="box home-action has-text-centered" @click="signOut">
                 <span class="icon is-large has-text-danger">
                   <FontAwesomeIcon :icon="byPrefixAndName.fad['right-from-bracket']" size="2x" />
                 </span>

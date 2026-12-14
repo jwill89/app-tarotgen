@@ -3,6 +3,7 @@ import { byPrefixAndName } from '@/fontawesome'
 import { ref, computed, useTemplateRef } from 'vue'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
 import type { IconName } from '@fortawesome/fontawesome-svg-core'
+import { useSignOut } from '@/composables/useSignOut'
 import { useUser } from '@/composables/useUser'
 import {
   DropdownMenuRoot,
@@ -30,7 +31,8 @@ import CookieBanner from '@/components/CookieBanner.vue'
 import { cspNonce } from '@/utils/cspNonce'
 
 const router = useRouter()
-const { currentUser, isLoggedIn, logout: userLogout } = useUser()
+const { currentUser, isLoggedIn } = useUser()
+const { signOut } = useSignOut()
 
 const burgerOpen = ref(false)
 const searchReadingId = ref('')
@@ -109,8 +111,7 @@ function viewReading() {
 
 async function doUserLogout() {
   burgerOpen.value = false
-  await userLogout()
-  void router.push({ name: 'home' })
+  await signOut()
 }
 
 // The skip link moves focus itself rather than following its #main-content href,
@@ -651,15 +652,21 @@ function skipToContent() {
 .mobile-menu {
   overflow: hidden;
   max-height: 0;
+
+  /* Closed, its links are out of the keyboard's and a screen reader's way too. */
+  visibility: hidden;
   border-top: 1px solid transparent;
   background: var(--chrome);
   transition:
     max-height 0.38s ease,
-    border-color 0.38s ease;
+    border-color 0.38s ease,
+    visibility 0s 0.38s;
 }
 
 .mobile-menu.is-open {
   max-height: 620px;
+  visibility: visible;
+  transition-delay: 0s;
   border-top-color: var(--hair);
   overflow-y: auto;
 }

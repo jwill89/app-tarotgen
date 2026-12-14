@@ -3,7 +3,12 @@
 namespace Tarot\Data;
 
 use JsonException;
+use PDOException;
+use PDOStatement;
+use RuntimeException;
+use Tarot\Exception\UnknownReferenceException;
 use Tarot\Structure\Spread;
+use Tarot\Utility\Input;
 
 class SpreadData extends AbstractData
 {
@@ -35,12 +40,15 @@ class SpreadData extends AbstractData
 
     /**
      * A spread named into no category goes into the first one in the list
-     * (General, as seeded): every public spread is in exactly one.
+     * (General, as seeded): every public spread is in exactly one. Its card_count
+     * is always its number of positions: a reading from it draws card_count
+     * cards, so a client's own count isn't taken.
      *
      * @param array<string,mixed> $data
      * @throws JsonException
+     * @throws UnknownReferenceException When there is no such category.
      */
-    public function store(array $data): ?Spread
+    public function store(array $data): Spread
     {
         $positions = $this->normalizePositions($data['positions'] ?? []);
 
@@ -50,22 +58,25 @@ class SpreadData extends AbstractData
                 )))";
 
         $stmt = $this->db->prepare($sql);
-        $stmt->execute([
-            ':name'        => $data['name'] ?? '',
-            ':description' => $data['description'] ?? '',
-            ':card_count'  => (int) ($data['card_count'] ?? count($positions)),
+        $this->write($stmt, [
+            ':name'        => trim(Input::string($data['name'] ?? null)),
+            ':description' => Input::string($data['description'] ?? null),
+            ':card_count'  => count($positions),
             ':positions'   => json_encode($positions, JSON_THROW_ON_ERROR),
             ':category_id' => self::categoryId($data),
         ]);
 
         $id = (int) $this->db->lastInsertId();
-        $result = $this->retrieve($id);
-        return $result[0] ?? null;
+
+        return $this->retrieve($id)[0] ?? throw new RuntimeException("Spread {$id} is gone as soon as it was stored.");
     }
 
     /**
+     * New positions bring their count along as card_count (see store()).
+     *
      * @param array<string,mixed> $data
      * @throws JsonException
+     * @throws UnknownReferenceException When it moves to a category that doesn't exist.
      */
     public function update(int $spread_id, array $data): ?Spread
     {
@@ -74,29 +85,20 @@ class SpreadData extends AbstractData
 
         if (array_key_exists('name', $data)) {
             $fields[] = 'name = :name';
-            $params[':name'] = (string) $data['name'];
+            $params[':name'] = trim(Input::string($data['name']));
         }
 
         if (array_key_exists('description', $data)) {
             $fields[] = 'description = :description';
-            $params[':description'] = (string) $data['description'];
+            $params[':description'] = Input::string($data['description']);
         }
 
         if (array_key_exists('positions', $data)) {
             $positions = $this->normalizePositions($data['positions']);
             $fields[] = 'positions = :positions';
             $params[':positions'] = json_encode($positions, JSON_THROW_ON_ERROR);
-
-            // Keep card_count in sync with positions unless explicitly provided.
-            if (!array_key_exists('card_count', $data)) {
-                $fields[] = 'card_count = :card_count';
-                $params[':card_count'] = count($positions);
-            }
-        }
-
-        if (array_key_exists('card_count', $data)) {
             $fields[] = 'card_count = :card_count';
-            $params[':card_count'] = (int) $data['card_count'];
+            $params[':card_count'] = count($positions);
         }
 
         $categoryId = self::categoryId($data);
@@ -110,11 +112,27 @@ class SpreadData extends AbstractData
         }
 
         $sql = "UPDATE spreads SET " . implode(', ', $fields) . " WHERE spread_id = :spread_id";
-        $stmt = $this->db->prepare($sql);
-        $stmt->execute($params);
+        $this->write($this->db->prepare($sql), $params);
 
         $result = $this->retrieve($spread_id);
         return $result[0] ?? null;
+    }
+
+    /**
+     * A spread's one foreign key is its category, and the category may have been
+     * deleted since the caller looked.
+     *
+     * @param array<string,mixed> $params
+     */
+    private function write(PDOStatement $stmt, array $params): void
+    {
+        try {
+            $stmt->execute($params);
+        } catch (PDOException $e) {
+            throw str_contains($e->getMessage(), 'FOREIGN KEY constraint failed')
+                ? new UnknownReferenceException('Unknown spread category.', 0, $e)
+                : $e;
+        }
     }
 
     /**
@@ -129,9 +147,16 @@ class SpreadData extends AbstractData
         return is_numeric($categoryId) && (int) $categoryId > 0 ? (int) $categoryId : null;
     }
 
+    /** Delete a spread and every favorite of it. False when there is no such spread. */
     public function delete(int $spread_id): bool
     {
-        $stmt = $this->db->prepare("DELETE FROM spreads WHERE spread_id = :spread_id");
-        return $stmt->execute([':spread_id' => $spread_id]);
+        return $this->atomically(function () use ($spread_id): bool {
+            $this->db->prepare("DELETE FROM user_favorite_spreads WHERE spread_type = 'public' AND spread_id = :spread_id")
+                ->execute([':spread_id' => $spread_id]);
+            $stmt = $this->db->prepare('DELETE FROM spreads WHERE spread_id = :spread_id');
+            $stmt->execute([':spread_id' => $spread_id]);
+
+            return $stmt->rowCount() > 0;
+        });
     }
 }

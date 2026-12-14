@@ -158,6 +158,20 @@ final class PasskeyCeremonyTest extends HttpTestCase
         $this->assertSame(1, $this->rowCount('user_passkeys'));
     }
 
+    public function testAPasskeyRegisteredTwiceAtOnceIsStoredOnce(): void
+    {
+        $this->signInAs($this->reader->user_id);
+        $attestation = $this->attestation($this->registrationChallenge());
+        $this->interleave('user_passkeys', function (): void {
+            $this->service(PasskeyRepository::class)
+                ->create($this->reader->user_id, rtrim(strtr(base64_encode($this->credentialId), '+/', '-_'), '='), 'pem', 'First', 0);
+        });
+
+        $this->assertSame('This passkey is already registered.', $this->assertProblem(409, $this->post('/auth/passkeys/register', $attestation)));
+        $this->assertInterleaved();
+        $this->assertSame([['name' => 'First']], $this->rows('SELECT name FROM user_passkeys'));
+    }
+
     public function testSigningInWithAPasskeyStartsAFreshRememberedSession(): void
     {
         $this->createPasskey();

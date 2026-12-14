@@ -13,7 +13,7 @@ use GdImage;
  *
  * A master scan is ~2-5 MB of PNG; its full-size WebP is ~7-8% of that with no
  * visible difference at 1:1, so the lightbox doesn't pull megabytes per card.
- * The PNGs stay the source of truth (and the plugin's).
+ * The PNGs stay the source of truth.
  *
  * Generation is incremental: a card is (re)processed when either derived file
  * is missing or older than its PNG — so replacing a scan after a card report
@@ -92,26 +92,6 @@ class CardImageService
         }
 
         return $counts;
-    }
-
-    /**
-     * Generate missing or stale web images across many decks.
-     *
-     * @param  int[] $deckIds
-     * @return array{decks:int,generated:int,skipped:int,failed:int}
-     */
-    public function generateAll(array $deckIds): array
-    {
-        $totals = ['decks' => count($deckIds), 'generated' => 0, 'skipped' => 0, 'failed' => 0];
-
-        foreach ($deckIds as $deckId) {
-            $result = $this->generateForDeck($deckId);
-            $totals['generated'] += $result['generated'];
-            $totals['skipped'] += $result['skipped'];
-            $totals['failed'] += $result['failed'];
-        }
-
-        return $totals;
     }
 
     /** Whether the card's master scan is on disk. */

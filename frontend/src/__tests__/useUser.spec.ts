@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { nextTick } from 'vue'
-import { useUser } from '@/composables/useUser'
+import { onAccountChange, useUser } from '@/composables/useUser'
 import { NETWORK_ERROR_MESSAGE } from '@/composables/apiClient'
 import { STORAGE_KEYS } from '@/constants'
 import { stubApi, signIn, testUser, problem } from './helpers/app'
@@ -44,6 +44,60 @@ describe('useUser session', () => {
     await useUser().fetchMe()
 
     expect(useUser().currentUser.value).toBeNull()
+  })
+
+  it.each([
+    ['an outage', () => stubApi({ 'GET /auth/me': { status: 503, body: problem('Down.') } })],
+    ['no connection', offline],
+  ])(
+    'keeps the user signed in through %s, which says nothing about the session',
+    async (_c, fail) => {
+      signIn(testUser())
+      fail()
+
+      expect(await useUser().fetchMe()).toBe(false)
+
+      expect(useUser().isLoggedIn.value).toBe(true)
+    },
+  )
+
+  it('gives up on a session check that never answers, so no page waits on it for good', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    const api = stubApi({ 'GET /auth/me': { body: { user: null } } })
+
+    await useUser().fetchMe()
+
+    expect(timeout).toHaveBeenCalled()
+    expect(api.mock.calls[0]?.[1]?.signal).toBe(timeout.mock.results[0]?.value)
+  })
+
+  it("doesn't let a slow check undo the sign-in that overtook it", async () => {
+    let answer: (r: Response) => void = () => {}
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))),
+    )
+    const checking = useUser().fetchMe()
+    stubApi({ 'POST /auth/login': { body: { user: testUser() } } })
+    await useUser().login('reader@example.test', 'correct horse')
+
+    answer(new Response(null, { status: 401 }))
+    await checking
+
+    expect(useUser().isLoggedIn.value).toBe(true)
+  })
+
+  it('tells whoever asked when the account changes, not when its details do', () => {
+    const forget = vi.fn()
+    onAccountChange(forget)
+
+    signIn(testUser({ user_id: 7 }))
+    expect(forget).toHaveBeenCalledTimes(1)
+    signIn(testUser({ user_id: 7, display_name: 'Renamed' }))
+    expect(forget).toHaveBeenCalledTimes(1)
+    signIn(testUser({ user_id: 8 }))
+    signIn(null)
+    expect(forget).toHaveBeenCalledTimes(3)
   })
 
   it('remembers the user for this tab, and forgets them on sign-out', async () => {
@@ -118,18 +172,27 @@ describe('useUser.logout', () => {
     signIn(testUser())
     stubApi({ 'POST /auth/logout': { status: 204 } })
 
-    await useUser().logout()
+    expect(await useUser().logout()).toEqual({ ok: true })
 
     expect(useUser().currentUser.value).toBeNull()
   })
 
-  it('signs out locally even when the server cannot be reached', async () => {
+  it('signs out when the session had already ended', async () => {
+    signIn(testUser())
+    stubApi({ 'POST /auth/logout': { status: 401, body: problem('Not authenticated') } })
+
+    expect(await useUser().logout()).toEqual({ ok: true })
+
+    expect(useUser().isLoggedIn.value).toBe(false)
+  })
+
+  it('stays signed in, and says so, while the server still has the session', async () => {
     signIn(testUser())
     offline()
 
-    await useUser().logout()
+    expect(await useUser().logout()).toEqual({ ok: false, error: NETWORK_ERROR_MESSAGE })
 
-    expect(useUser().isLoggedIn.value).toBe(false)
+    expect(useUser().isLoggedIn.value).toBe(true)
   })
 })
 
@@ -237,7 +300,17 @@ describe('useUser account recovery', () => {
   it('says why an activation link was refused', async () => {
     stubApi({ 'POST /auth/activate': { status: 422, body: problem('Link expired.') } })
 
-    expect(await useUser().activate('old')).toEqual({ ok: false, error: 'Link expired.' })
+    expect(await useUser().activate('old')).toEqual({
+      ok: false,
+      error: 'Link expired.',
+      refused: true,
+    })
+  })
+
+  it("doesn't take an outage for a refused activation link", async () => {
+    offline()
+
+    expect(await useUser().activate('tok')).toMatchObject({ ok: false, refused: false })
   })
 
   it('asks for a reset email and passes on a dev reset link', async () => {
@@ -264,7 +337,20 @@ describe('useUser account recovery', () => {
     })
   })
 
+  it("checks who is signed in after a reset, which ended that account's sessions", async () => {
+    signIn(testUser())
+    stubApi({
+      'POST /auth/reset-password': { body: { message: 'Password updated.' } },
+      'GET /auth/me': { status: 401, body: problem('Not authenticated') },
+    })
+
+    await useUser().resetPassword('tok', 'a new passphrase')
+
+    expect(useUser().isLoggedIn.value).toBe(false)
+  })
+
   it('sets the new password with the token from the link', async () => {
+    signIn(null)
     const api = stubApi({ 'POST /auth/reset-password': { body: { message: 'Password updated.' } } })
 
     expect(await useUser().resetPassword('tok', 'a new passphrase')).toEqual({

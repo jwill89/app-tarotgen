@@ -132,7 +132,7 @@ final class SpreadCategoriesTest extends HttpTestCase
         $this->assertSame([1, 2, 3, 4, 5, 6], array_column($reordered, 'sort_order'));
 
         // A spread named into no category goes into the first, which after the reorder is Decisions.
-        $spread = $this->assertJsonResponse(201, $this->post('/admin/spreads', ['name' => 'Fork in the road']));
+        $spread = $this->assertJsonResponse(201, $this->post('/admin/spreads', ['name' => 'Fork in the road', 'positions' => [['order' => 1]]]));
         $this->assertSame(['category_id' => 4, 'category_name' => 'Decisions', 'category_sort_order' => 1], array_intersect_key($spread, array_flip(['category_id', 'category_name', 'category_sort_order'])));
     }
 
@@ -191,6 +191,49 @@ final class SpreadCategoriesTest extends HttpTestCase
         $this->assertSame(6, $this->rowCount('spread_categories'));
     }
 
+    public function testASpreadAddedMeanwhileKeepsItsCategory(): void
+    {
+        $this->signInAsAdmin();
+        $this->interleave('spread_categories', function (): void {
+            $this->spreadIn(3);
+        });
+
+        $response = $this->request('DELETE', '/admin/spread-categories/3');
+
+        $this->assertInterleaved();
+        $this->assertStringContainsString('still holds 1 spread', $this->assertDocumentedProblem('delete', '/admin/spread-categories/{category_id}', 409, $response));
+        $this->assertSame(6, $this->rowCount('spread_categories'));
+    }
+
+    public function testTwoDeletesAtOnceStillLeaveACategory(): void
+    {
+        $this->signInAsAdmin();
+        $this->db->exec('DELETE FROM spread_categories WHERE category_id > 2');
+        $this->interleave('spread_categories', function (): void {
+            $this->db->exec('DELETE FROM spread_categories WHERE category_id = 1');
+        });
+
+        $response = $this->request('DELETE', '/admin/spread-categories/2');
+
+        $this->assertInterleaved();
+        $this->assertStringContainsString('Keep at least one category', $this->assertProblem(409, $response));
+        $this->assertSame([['name' => 'Love & relationships']], $this->rows('SELECT name FROM spread_categories'));
+    }
+
+    public function testACategoryAddedMeanwhileIsNotLeftOutOfAReorder(): void
+    {
+        $this->signInAsAdmin();
+        $this->interleave('spread_categories', function (): void {
+            $this->db->exec("INSERT INTO spread_categories (name, sort_order) VALUES ('Shadow work', 7)");
+        });
+
+        $response = $this->request('PUT', '/admin/spread-categories/order', ['category_ids' => [6, 5, 4, 3, 2, 1]]);
+
+        $this->assertInterleaved();
+        $this->assertSame(['body.category_ids' => 'Send every category id once, in the new order.'], $this->problemErrors($response));
+        $this->assertSame([1, 2, 3, 4, 5, 6, 7], array_column($this->rows('SELECT sort_order FROM spread_categories ORDER BY category_id'), 'sort_order'));
+    }
+
     public function testTheLastCategoryStays(): void
     {
         $this->signInAsAdmin();
@@ -242,7 +285,6 @@ final class SpreadCategoriesTest extends HttpTestCase
         $spread = $this->service(SpreadData::class)->store([
             'name' => 'A spread', 'category_id' => $categoryId, 'positions' => [['order' => 1, 'title' => 'Here']],
         ]);
-        $this->assertNotNull($spread);
 
         return $spread->spread_id;
     }

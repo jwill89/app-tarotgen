@@ -18,7 +18,7 @@ use Psr\Log\LoggerInterface;
  * response/request schemas are the `#[OA\Schema]`-annotated Structure classes.
  */
 #[OAS\Info(
-    version: '2.0.0',
+    version: '2.1.0',
     title: 'TarotGen.io API',
     description: <<<'MD'
         The backend for **TarotGen.io** — a PHP 8.5 / Slim 4 hybrid-REST API.
@@ -128,7 +128,7 @@ use Psr\Log\LoggerInterface;
 #[OAS\Schema(
     component: 'ReadingView',
     description: 'A reading as the requester may see it: what GET /readings/{reading_id} and the reading commands (generate, unlock, draw, finalize) return.',
-    required: ['reading_id', 'reading_info', 'reading_time', 'reading_name', 'reading_notes', 'reader', 'is_owner', 'is_final', 'can_draw_more', 'locked', 'visibility', 'expires_at'],
+    required: ['reading_id', 'reading_info', 'reading_time', 'reading_name', 'reading_notes', 'reader', 'is_owner', 'is_final', 'can_draw_more', 'can_arrange', 'locked', 'visibility', 'expires_at'],
     properties: [
         new OAS\Property(property: 'reading_id', schema: new OAS\Schema(description: 'The code in the reading link.', type: 'string')),
         new OAS\Property(property: 'reading_info', schema: new OAS\Schema(ref: '#/components/schemas/ReadingInfo', description: 'What was drawn.')),
@@ -139,6 +139,7 @@ use Psr\Log\LoggerInterface;
         new OAS\Property(property: 'is_owner', schema: new OAS\Schema(description: 'Whether the requester owns it.', type: 'boolean')),
         new OAS\Property(property: 'is_final', schema: new OAS\Schema(description: 'Locked for good against further draws.', type: 'boolean')),
         new OAS\Property(property: 'can_draw_more', schema: new OAS\Schema(description: 'The requester may draw more cards into it: their own, not final, not custom.', type: 'boolean')),
+        new OAS\Property(property: 'can_arrange', schema: new OAS\Schema(description: 'The requester may lay out its cards (PUT /readings/{reading_id}/placement): their own reading, or a guest reading drawn less than 24 hours ago; never a final one.', type: 'boolean')),
         new OAS\Property(property: 'locked', schema: new OAS\Schema(description: 'Always false here; see LockedReading.', type: 'boolean', enum: [false])),
         new OAS\Property(property: 'visibility', schema: new OAS\Schema(description: 'Who can open it: anyone with the link, anyone with its password, or (private) only its owner.', type: 'string', enum: ['link', 'password', 'private'])),
         new OAS\Property(property: 'expires_at', schema: new OAS\Schema(description: 'When this guest reading will be deleted, in UTC, as its maker chose; null for the usual retention.', type: 'string', format: 'date-time', nullable: true, examples: ['2026-11-07T09:18:09Z'])),
@@ -151,10 +152,11 @@ use Psr\Log\LoggerInterface;
 #[OAS\Schema(
     component: 'LockedReading',
     description: "Sent instead of the reading to anyone but its owner until they unlock it with its password (POST /readings/{reading_id}/unlock).",
-    required: ['locked', 'reading_name'],
+    required: ['locked', 'reading_id', 'reading_name'],
     properties: [
         new OAS\Property(property: 'locked', schema: new OAS\Schema(description: 'Always true here.', type: 'boolean', enum: [true])),
-        new OAS\Property(property: 'reading_name', schema: new OAS\Schema(description: "The owner's title for it, if any — the only thing shown before unlocking.", type: 'string', nullable: true)),
+        new OAS\Property(property: 'reading_id', schema: new OAS\Schema(description: 'The code in the reading link, as asked for.', type: 'string')),
+        new OAS\Property(property: 'reading_name', schema: new OAS\Schema(description: "The owner's title for it, if any — the only thing about it shown before unlocking.", type: 'string', nullable: true)),
     ]
 )]
 // The journal download (GET /account/readings/export?format=json), which

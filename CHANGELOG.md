@@ -8,6 +8,86 @@ Releases before 5.0.0 were reconstructed from the Git history; their dates are t
 
 ## [Unreleased]
 
+## [6.2.0] - 2026-12-13
+
+### Changed
+
+- Recreate Draw, Arrange Draw, the reading editor, the spread editors and the submission forms ask before closing with unsaved work in them.
+- Lists and pages that can't be loaded say so, with a "Try again" button, where they showed as empty or missing.
+- The navigation can be used while a page is loading.
+- The contact form, the submission forms and the admin forms say what is wrong beside the field it is about.
+- A reading made without an account can be rearranged for 24 hours after it is drawn. Then its layout stays as it is.
+- Changing a reading's password locks out anyone who had opened it with the old one.
+- Opening an activation link a second time says the account is already active.
+- Admin: a deck system can't be deleted while decks use it.
+- Admin: deck and deck system card counts outside the allowed range are refused, and a spread always draws one card per position.
+- Admin: Generate All Web Images works deck by deck, shows how far it is, and names any deck that failed.
+- Admin: special cards need an ID and a name.
+- FFXIV plugin 0.11.0 loads smaller card images in spreads and grids and frees the ones out of sight, so large draws use far less memory and data.
+- The plugin shows a reading as soon as it is drawn. If it can't be locked, it says so and offers "Lock it".
+- The plugin's deck and spread lists refresh by themselves, and it says when a spread or default you picked is no longer on the site.
+- Linking the plugin allows 15 minutes in the browser, enough to sign up first.
+- The API says whether whoever asks may arrange a reading's cards (`can_arrange`), and names a locked reading's code (`reading_id`). Its own version is now 2.1.0.
+
+### Fixed
+
+- A signed-in reader who opened an account, Daily Card or admin page in a new tab was sent to the login page.
+- Signing in with Google always went to the home page. It now goes on to the page you were headed for.
+- Resetting a password left you unable to sign in if you had turned password login off. The reset now turns it back on.
+- If your activation email was lost or expired, signing up again was a dead end. It now sends a new link, and the login page says that Forgot Password works too.
+- Signing in with Google to an account that was never activated left the password from that sign-up working.
+- Signing in with a second Google account that has the same email silently replaced the linked one.
+- A password change that an error interrupted could take effect while saying it had failed.
+- Two changes at once could leave an account with no way to sign in.
+- A session check the server couldn't answer signed the reader out on screen, and sent them to the login page though they were still signed in.
+- In a tab left open through an update of the site, links to some pages did nothing, or the loading screen never ended. The page now loads afresh by itself, and says so when it can't.
+- The site didn't start in a browser that blocks its storage.
+- Drawing in a tab whose session had ended was refused with "Captcha verification failed" and no captcha to solve. The captcha now appears, or the reading is drawn with a note that it isn't saved to your account.
+- When the captcha couldn't load, forms that need it stayed disabled without a word. They now say so and offer to try again.
+- Pressing Enter twice on Generate New Draw made two readings.
+- If "Save as spread" failed in Arrange Draw, the page moved on and the layout was lost.
+- Clicking outside the reading editor discarded what had been typed in it.
+- Drawing more cards, arranging or finalizing the same reading in two tabs could lose cards. The second tab is now asked to reload.
+- Opening one reading soon after another could show the first one's cards when its answer came late.
+- A reading that couldn't be loaded was shown as "Reading not found".
+- "Copy link" said it had copied when the browser refused, and logging out said it had worked when it hadn't.
+- The next person to sign in to a tab could still see the previous reader's personal spreads and favorites.
+- A Daily Card page left open past midnight drew for the day before.
+- A Daily Card draw that failed could leave a stray reading in My Readings.
+- Favorites could hold spreads that no longer exist.
+- Searching My Readings could drop letters typed while the list was loading.
+- In Recreate Draw, undoing after a change of deck could bring back the earlier deck's cards.
+- Saving a reading as an image left out cards whose scan didn't load without saying so.
+- Deleting a reading or passkey that was already gone showed an error.
+- A question such as "Delete this spread?" stayed open over the next page after going Back.
+- A connection that went quiet, or dropped partway through an answer, could leave a page waiting for good. It now says so after a minute, or three for a save.
+- Clearing or retyping the number of cards in a deck system or spread wiped the cards already entered. Lowering it and raising it again now brings them back.
+- The contact form stayed blank and couldn't be filled in when a signed-in reader's account loaded after the page.
+- If your session ended while you were saving a spread, deck or deck system, the page went to the login form and the work was lost. It now stays, so you can sign in from another tab and save again.
+- Canceling the link prompt in the text editor removed the link.
+- In the spread designer, an interrupted drag left the card following the pointer.
+- Admin: text in a broken encoding could stop the reported cards, contacts and submitted decks from loading.
+- Admin: an error while saving a deck system could erase its cards.
+- Admin: approving a spread twice at once published it twice.
+- Admin: saving a deck could undo another admin's approval or usable setting made meanwhile.
+- Admin: Resend Email said it had worked when the email couldn't be sent.
+- Admin: one deck failing to load emptied the whole list of special cards.
+- Admin: searching readings from a later page could show nothing.
+- Admin: an item someone else had already deleted couldn't be taken off a list.
+- On a wide screen, the Tab key went through the links of the closed phone menu, unseen.
+- Password-protected readings can be unlocked in the FFXIV plugin.
+- A card image that fails to load in the plugin is tried again, with a "Try again" button in the full-size view. Slow connections no longer start over, and replaced scans arrive by themselves.
+- Opening one reading soon after another in the plugin could show the wrong one.
+- When the site no longer accepts the plugin's account link, the plugin says so and asks you to link again. My Readings no longer shows the previous account's list.
+- The plugin says when a reading is private, instead of offering its code to share.
+- The plugin lists cards drawn on the site but not yet placed in the spread.
+- A title or password typed for one reading in the plugin is no longer used for the next, and turning off reversed cards is remembered.
+- The plugin explains errors in plain sentences instead of codes such as "InvalidReadingID".
+
+### Security
+
+- Emails are sent with PHPMailer 7.5.0, which closes eight vulnerabilities reported in earlier versions.
+
 ## [6.1.0] - 2026-12-03
 
 ### Changed
@@ -344,7 +424,8 @@ Initial release.
 
 - A server-rendered PHP tarot reading generator with a jQuery front end and a lightbox card viewer.
 
-[Unreleased]: https://github.com/jwill89/app-tarotgen/compare/v6.1.0...HEAD
+[Unreleased]: https://github.com/jwill89/app-tarotgen/compare/v6.2.0...HEAD
+[6.2.0]: https://github.com/jwill89/app-tarotgen/compare/v6.1.0...v6.2.0
 [6.1.0]: https://github.com/jwill89/app-tarotgen/compare/v6.0.0...v6.1.0
 [6.0.0]: https://github.com/jwill89/app-tarotgen/compare/v5.6.0...v6.0.0
 [5.6.0]: https://github.com/jwill89/app-tarotgen/compare/v5.5.1...v5.6.0

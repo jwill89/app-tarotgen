@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Tarot\Tests\Http;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Routes\Internal\AdminDeckController;
 use Tarot\Data\DeckData;
 use Tarot\Data\DeckSystemData;
 use Tarot\Data\SpecialCardData;
 use Tarot\Repository\SpecialCardRepository;
+use Tarot\Service\DeckInput;
 
 /**
  * The extra cards a deck carries beyond its system's set, managed under
@@ -18,6 +20,7 @@ use Tarot\Repository\SpecialCardRepository;
 #[CoversClass(AdminDeckController::class)]
 #[CoversClass(SpecialCardRepository::class)]
 #[CoversClass(SpecialCardData::class)]
+#[CoversClass(DeckInput::class)]
 final class AdminSpecialCardsTest extends HttpTestCase
 {
     private int $deckId;
@@ -87,8 +90,48 @@ final class AdminSpecialCardsTest extends HttpTestCase
         $notFound = 'Special card not found';
 
         $this->assertSame($notFound, $this->assertProblem(404, $this->request('PUT', "/admin/decks/{$this->otherDeckId}/special-cards/79", ['name' => 'Moved'])));
-        $this->assertSame($notFound, $this->assertProblem(404, $this->request('PUT', "/admin/decks/{$this->deckId}/special-cards/79", ['card_id' => 80])));
+        $this->assertSame($notFound, $this->assertProblem(404, $this->request('PUT', "/admin/decks/{$this->deckId}/special-cards/80", ['name' => 'Nobody'])));
         $this->assertSame([['deck_id' => $this->deckId, 'card_id' => 79, 'name' => 'The Artist']], $this->rows('SELECT deck_id, card_id, name FROM special_cards'));
+    }
+
+    /**
+     * @return iterable<string,array{array<string,mixed>,string,string}>
+     */
+    public static function refusedCards(): iterable
+    {
+        $id = 'Card ID must be a whole number from 1 to 400.';
+        yield 'no card id' => [['name' => 'The Artist'], 'body.card_id', $id];
+        yield 'card id zero' => [['card_id' => 0, 'name' => 'The Artist'], 'body.card_id', $id];
+        yield 'a card id past the limit' => [['card_id' => 401, 'name' => 'The Artist'], 'body.card_id', $id];
+        yield 'a card id that is a word' => [['card_id' => 'last', 'name' => 'The Artist'], 'body.card_id', $id];
+        yield 'no name' => [['card_id' => 79], 'body.name', 'Name is required'];
+        yield 'a blank name' => [['card_id' => 79, 'name' => '  '], 'body.name', 'Name is required'];
+        yield 'a name that is not text' => [['card_id' => 79, 'name' => ['The Artist']], 'body.name', 'Name is required'];
+    }
+
+    /** @param array<string,mixed> $card */
+    #[DataProvider('refusedCards')]
+    public function testASpecialCardNeedsACardIdAndAName(array $card, string $location, string $message): void
+    {
+        $response = $this->post("/admin/decks/{$this->deckId}/special-cards", $card);
+
+        $this->assertDocumentedProblem('post', '/admin/decks/{deck_id}/special-cards', 422, $response);
+        $this->assertSame([$location => $message], $this->problemErrors($response));
+        $this->assertSame(0, $this->rowCount('special_cards'));
+    }
+
+    public function testAnEditCannotTakeTheNameAway(): void
+    {
+        $this->service(SpecialCardData::class)->store(['deck_id' => $this->deckId, 'card_id' => 79, 'name' => 'The Artist', 'keywords' => 'craft']);
+
+        foreach ([['name' => ' '], ['keywords' => 'none']] as $edit) {
+            $response = $this->request('PUT', "/admin/decks/{$this->deckId}/special-cards/79", $edit);
+
+            $this->assertDocumentedProblem('put', '/admin/decks/{deck_id}/special-cards/{card_id}', 422, $response);
+            $this->assertSame(['body.name' => 'Name is required'], $this->problemErrors($response));
+        }
+
+        $this->assertSame([['name' => 'The Artist', 'keywords' => 'craft']], $this->rows('SELECT name, keywords FROM special_cards'));
     }
 
     public function testDeletingASpecialCardRemovesOnlyThatCard(): void
@@ -100,6 +143,8 @@ final class AdminSpecialCardsTest extends HttpTestCase
         $this->assertSame(204, $this->request('DELETE', "/admin/decks/{$this->deckId}/special-cards/79")->getStatusCode());
 
         $this->assertSame([['deck_id' => $this->otherDeckId, 'card_id' => 79]], $this->rows('SELECT deck_id, card_id FROM special_cards'));
+        $gone = $this->request('DELETE', "/admin/decks/{$this->deckId}/special-cards/79");
+        $this->assertSame('Special card not found', $this->assertDocumentedProblem('delete', '/admin/decks/{deck_id}/special-cards/{card_id}', 404, $gone));
     }
 
     public function testACardIdAlreadyUsedInTheDeckIsAConflict(): void

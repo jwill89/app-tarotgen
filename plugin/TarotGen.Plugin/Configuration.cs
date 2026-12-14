@@ -1,5 +1,6 @@
 using Dalamud.Configuration;
 using Dalamud.Plugin;
+using TarotGen.Plugin.Core;
 
 namespace TarotGen.Plugin;
 
@@ -9,7 +10,7 @@ namespace TarotGen.Plugin;
 /// account token is DPAPI-encrypted (TokenStore) before it lands here.
 /// </summary>
 [Serializable]
-public sealed class Configuration : IPluginConfiguration
+public sealed class Configuration : IPluginConfiguration, IDrawOptions
 {
     /// <summary>
     /// The TarotGen site origin — a constant (the plugin only ever talks to

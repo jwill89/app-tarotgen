@@ -111,10 +111,27 @@ function setViewport(el: Element | ComponentPublicInstance | null): void {
 }
 
 // A background drag pans; a background click (no drag) deselects.
+let panning = false
+
+function onCanvasPointerDown(e: PointerEvent) {
+  panning = true
+  onPanStart(e)
+}
+
 function onCanvasPointerUp(e: PointerEvent) {
-  onPanEnd(e)
+  endPan(e)
   if (!wasDragged()) {
     clearSelection()
+  }
+}
+
+// Also when the browser takes the pointer away (a touch turned into a scroll, a
+// pen leaving range): no pointerup follows, and the canvas would go on panning
+// under the next one. A lost capture also follows every pointerup, hence the flag.
+function endPan(e: PointerEvent) {
+  if (panning) {
+    panning = false
+    onPanEnd(e)
   }
 }
 
@@ -136,15 +153,14 @@ const {
   setSelection,
   toggleSelection,
   clearSelection,
-  pruneSelection,
   snapVal,
   centerAll,
   align,
   distribute,
 } = useLayoutTools(slots.value, () => placedIndexes.value, snapToGrid, props.snapStep)
 
-// Undo/redo over the slot layout. Selection is pruned via the length watch below;
-// the caller resyncs its own card-count off the `restore` event.
+// Undo/redo over the slot layout. Selection is pruned via the watch below; the
+// caller resyncs its own card-count off the `restore` event.
 const {
   canUndo,
   canRedo,
@@ -161,11 +177,14 @@ const {
 // empty history the first change would become its first entry and couldn't be undone.
 resetHistory()
 
-// Keep the selection valid whenever the array shrinks (caller resize or restore).
-watch(
-  () => slots.value.length,
-  (len) => pruneSelection(len),
-)
+// Only a card on the layout can be selected: drop one that a resize cut or an
+// undo sent back to the tray.
+watch(placedIndexes, (placed) => {
+  const onLayout = [...selected.value].filter((i) => placed.includes(i))
+  if (onLayout.length < selected.value.size) {
+    setSelection(onLayout)
+  }
+})
 
 // Collapse a modal edit into a single history entry.
 watch(editIndex, (val, old) => {
@@ -240,8 +259,10 @@ function onDrag(e: PointerEvent) {
   slot.y = snapVal(y)
 }
 
-function endDrag(e?: PointerEvent) {
-  e?.stopPropagation() // keep the background pointerup (deselect) from firing
+// Also when the browser takes the pointer away mid-drag (see endPan): the card
+// stays where it got to, as one undo step.
+function endDrag(e: PointerEvent) {
+  e.stopPropagation() // keep the background pointerup (deselect) from firing
   if (draggingIndex !== -1) {
     draggingIndex = -1
     resume()
@@ -493,9 +514,11 @@ defineExpose({ resetHistory, clearSelection, setSelection })
         class="spread-canvas-viewport"
         :class="{ 'is-zoomed': zoom > 1 }"
         :style="viewportStyle"
-        @pointerdown="onPanStart"
+        @pointerdown="onCanvasPointerDown"
         @pointermove="onPanMove"
         @pointerup="onCanvasPointerUp"
+        @pointercancel="endPan"
+        @lostpointercapture="endPan"
         @wheel="onWheel"
       >
         <div
@@ -518,6 +541,8 @@ defineExpose({ resetHistory, clearSelection, setSelection })
                   @pointerdown="onCardPointerDown($event, i)"
                   @pointermove="onDrag"
                   @pointerup="endDrag"
+                  @pointercancel="endDrag"
+                  @lostpointercapture="endDrag"
                 >
                   <span class="spread-order-badge">{{ i + 1 }}</span>
                   <slot name="card" :item="slot" :index="i" />

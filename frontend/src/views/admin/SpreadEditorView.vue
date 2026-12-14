@@ -5,14 +5,15 @@
  * all return to the list the way the admin came (useReturnTo).
  */
 import { byPrefixAndName } from '@/fontawesome'
-import { computed, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { useAdminApi } from '@/composables/useApi'
+import { useAdminApi, type ApiResult } from '@/composables/useApi'
 import { useAdminSpreads } from '@/composables/useAdminSpreads'
 import { useReturnTo } from '@/composables/useReturnTo'
 import { endpoints } from '@/api/endpoints'
 import AdminListPage from '@/components/admin/AdminListPage.vue'
 import SpreadEditor from '@/components/admin/SpreadEditor.vue'
+import LoadFailed from '@/components/LoadFailed.vue'
 import type { Spread, SpreadPosition } from '@/types'
 
 const LIST = { name: 'admin-spreads' }
@@ -21,8 +22,7 @@ const BACK = { to: LIST, label: 'Back to Spreads', returning: true }
 const route = useRoute()
 const api = useAdminApi()
 const returnTo = useReturnTo()
-const { categories, loadCategories } = useAdminSpreads()
-const editorRef = useTemplateRef<InstanceType<typeof SpreadEditor>>('editorRef')
+const { categories } = useAdminSpreads()
 
 /**
  * The id in the URL; none when adding a spread. Read once: no link leads from
@@ -33,6 +33,7 @@ const id = typeof route.params.id === 'string' ? route.params.id : null
 const spread = ref<Spread | null>(null)
 const state = ref<'loading' | 'ready' | 'missing' | 'failed'>(id === null ? 'ready' : 'loading')
 const loadError = ref('')
+const loading = ref(false)
 
 const title = computed(() => {
   if (id === null) {
@@ -47,43 +48,43 @@ async function loadSpread(spreadId: string): Promise<void> {
     state.value = 'missing'
     return
   }
-  const result = await api.getResult<Spread>(endpoints.admin.spreads.byId(spreadId))
-  if (result.ok) {
-    spread.value = result.data
-    state.value = 'ready'
-  } else if (result.status === 404) {
-    state.value = 'missing'
-  } else if (result.status !== 401) {
-    // A 401 has already gone to the login page.
-    loadError.value = result.error
-    state.value = 'failed'
+  loading.value = true
+  try {
+    const result = await api.getResult<Spread>(endpoints.admin.spreads.byId(spreadId))
+    if (result.ok) {
+      spread.value = result.data
+      state.value = 'ready'
+    } else if (result.status === 404) {
+      state.value = 'missing'
+    } else if (result.status !== 401) {
+      // A 401 has already gone to the login page.
+      loadError.value = result.error
+      state.value = 'failed'
+    }
+  } finally {
+    loading.value = false
   }
 }
 
-async function save(payload: {
+function save(payload: {
   name: string
   description: string
   card_count: number
   positions: SpreadPosition[]
   category_id?: number
-}): Promise<void> {
-  const result = spread.value
-    ? await api.put<Spread>(
+}): Promise<ApiResult<Spread>> {
+  return spread.value
+    ? api.sendResult<Spread>(
+        'PUT',
         endpoints.admin.spreads.byId(spread.value.spread_id),
         payload,
         'Spread updated.',
       )
-    : await api.post<Spread>(endpoints.admin.spreads.list, payload, 'Spread created.')
-
-  if (result) {
-    returnTo(LIST)
-  } else {
-    editorRef.value?.setError('Failed to save the spread. Please try again.')
-  }
+    : api.sendResult<Spread>('POST', endpoints.admin.spreads.list, payload, 'Spread created.')
 }
 
 onMounted(() => {
-  void loadCategories()
+  void categories.load()
   if (id !== null) {
     void loadSpread(id)
   }
@@ -91,7 +92,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <AdminListPage :title="title" :back="BACK">
+  <AdminListPage :title="title" :back="BACK" :alongside="[categories]">
     <p v-if="state === 'loading'" class="has-text-grey">
       <span class="icon"><FontAwesomeIcon :icon="byPrefixAndName.fas['spinner']" spin /></span>
       <span>Loading the spread…</span>
@@ -101,16 +102,19 @@ onMounted(() => {
       <p>There is no spread #{{ id }}. It may have been deleted.</p>
     </div>
 
-    <div v-else-if="state === 'failed'" class="notification is-danger is-light">
-      The spread couldn't be loaded: {{ loadError }}
-    </div>
+    <LoadFailed
+      v-else-if="state === 'failed' && id !== null"
+      :message="`Couldn't load the spread. ${loadError}`"
+      :loading="loading"
+      @retry="loadSpread(id)"
+    />
 
     <div v-else class="settings-panel">
       <SpreadEditor
-        ref="editorRef"
         :spread="spread"
-        :categories="categories"
-        @save="save"
+        :save="save"
+        :categories="categories.rows"
+        @saved="returnTo(LIST)"
         @cancel="returnTo(LIST)"
       />
     </div>

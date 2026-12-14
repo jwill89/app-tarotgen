@@ -1,7 +1,8 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import DeckSystemSubmissionsView from '@/views/admin/DeckSystemSubmissionsView.vue'
+import { SESSION_ENDED } from '@/composables/useApi'
 import { useUser } from '@/composables/useUser'
-import { cleanup, stubApi, signIn, testUser, lazyLoad, problem } from './helpers/app'
+import { cleanup, holdAnswer, stubApi, signIn, testUser, lazyLoad, problem } from './helpers/app'
 import {
   mountPage,
   resetPageState,
@@ -106,7 +107,7 @@ describe('admin DeckSystemSubmissionsView', () => {
 
       await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('login'), lazyLoad)
       expect(useUser().currentUser.value).toBeNull()
-      expect(toasts()).toEqual([])
+      expect(toasts()).toEqual([SESSION_ENDED])
     })
   })
 
@@ -267,6 +268,28 @@ describe('admin DeckSystemSubmissionsView', () => {
     })
   })
 
+  it('deals with a submission once, from its row or its preview', async () => {
+    const api = stubApi({
+      ...loads(pending),
+      'GET /admin/deck-systems/9': { body: solaBuscaCards },
+      'POST /admin/deck-systems/9/approve': { body: { ...solaBusca, approved: true } },
+    })
+    await mountPage(DeckSystemSubmissionsView, { path: PATH })
+    await click(button('Preview', row('Sola Busca')))
+    const release = holdAnswer(api, 'POST /admin/deck-systems/9/approve')
+    api.mockClear()
+
+    button('Approve', previewFooter()).click()
+    await click(button('Approve', previewFooter()))
+    expect(button('Approve', previewFooter()).disabled).toBe(true)
+    expect(button('Reject', previewFooter()).disabled).toBe(true)
+    expect(button('Reject', row('Sola Busca')).disabled).toBe(true)
+
+    release()
+    await soon(() => expect(dialog('Sola Busca')).toBeNull())
+    expect(apiCalls(api).filter(([method]) => method === 'POST')).toHaveLength(1)
+  })
+
   describe('editing', () => {
     it('opens a submission in the editor from its row', async () => {
       const api = stubApi(loads(pending))
@@ -360,14 +383,14 @@ describe('admin DeckSystemSubmissionsView', () => {
     it("keeps the submission queued and shows the server's reason when rejecting fails", async () => {
       stubApi({
         ...loads(pending),
-        'DELETE /admin/deck-systems/9': { status: 404, body: problem('Deck system not found') },
+        'DELETE /admin/deck-systems/9': { status: 503, body: problem('Please try again.') },
       })
       await mountPage(DeckSystemSubmissionsView, { path: PATH })
       await click(button('Reject', row('Sola Busca')))
 
       await answerConfirm('confirm')
 
-      expect(toasts()).toEqual(['Deck system not found'])
+      expect(toasts()).toEqual(['Please try again.'])
       expect(column(1)).toEqual(['Sola Busca'])
     })
   })

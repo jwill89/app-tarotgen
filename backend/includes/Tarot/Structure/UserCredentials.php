@@ -22,6 +22,12 @@ final class UserCredentials
         return password_verify($password, $this->password_hash);
     }
 
+    /** Whether $hash is the one this was read with, so a change since then can be told. */
+    public function isHash(#[\SensitiveParameter] string $hash): bool
+    {
+        return hash_equals($this->password_hash, $hash);
+    }
+
     /** False for an account made by signing in with Google, until a password is set. */
     public function hasPassword(): bool
     {

@@ -20,4 +20,6 @@ export const STORAGE_KEYS = {
   currentUser: 'tarot.user.current',
   /** The deck and reversals choice of the last daily card drawn, to prefill the next. */
   dailyCardChoice: 'tarot.dailyCard.choice',
+  /** The page last reloaded because its code couldn't be fetched, and when. */
+  pageReload: 'tarot.pageReload',
 } as const

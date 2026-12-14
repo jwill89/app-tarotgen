@@ -158,8 +158,8 @@ class PasskeyController extends AbstractController
         }
 
         $body = $this->parsedBody($request);
-        $clientDataJSON   = self::base64UrlDecode((string) ($body['clientDataJSON'] ?? ''));
-        $attestationObject = self::base64UrlDecode((string) ($body['attestationObject'] ?? ''));
+        $clientDataJSON   = self::base64UrlDecode(Input::string($body['clientDataJSON'] ?? null));
+        $attestationObject = self::base64UrlDecode(Input::string($body['attestationObject'] ?? null));
         try {
             $name = Input::text($body['name'] ?? null, self::NAME_MAX, 'body.name');
         } catch (ApiException $e) {
@@ -198,12 +198,7 @@ class PasskeyController extends AbstractController
         $signCount = $data->signatureCounter ?? 0;
 
         // A credential id must not be registered twice, so one already on file is
-        // refused; it would otherwise hit the unique index as a 500. Browsers skip
-        // the excluded ones, but a client needn't.
-        if ($this->passkeys->findByCredentialId($credentialId) !== null) {
-            return Problem::respond($response, 409, 'This passkey is already registered.');
-        }
-
+        // refused. Browsers skip the excluded ones, but a client needn't.
         $passkeyId = $this->passkeys->create(
             $userId,
             $credentialId,
@@ -211,6 +206,9 @@ class PasskeyController extends AbstractController
             $name,
             $signCount
         );
+        if ($passkeyId === null) {
+            return Problem::respond($response, 409, 'This passkey is already registered.');
+        }
 
         return $response->withJson([
             'success' => true,
@@ -260,7 +258,7 @@ class PasskeyController extends AbstractController
         $this->startSession();
 
         $body  = $this->parsedBody($request);
-        $email = strtolower(trim((string) ($body['email'] ?? '')));
+        $email = strtolower(trim(Input::string($body['email'] ?? null)));
 
         $credentialIds = [];
 
@@ -342,10 +340,10 @@ class PasskeyController extends AbstractController
         }
 
         $body = $this->parsedBody($request);
-        $credentialIdB64  = (string) ($body['id'] ?? '');
-        $clientDataJSON   = self::base64UrlDecode((string) ($body['clientDataJSON'] ?? ''));
-        $authenticatorData = self::base64UrlDecode((string) ($body['authenticatorData'] ?? ''));
-        $signature        = self::base64UrlDecode((string) ($body['signature'] ?? ''));
+        $credentialIdB64  = Input::string($body['id'] ?? null);
+        $clientDataJSON   = self::base64UrlDecode(Input::string($body['clientDataJSON'] ?? null));
+        $authenticatorData = self::base64UrlDecode(Input::string($body['authenticatorData'] ?? null));
+        $signature        = self::base64UrlDecode(Input::string($body['signature'] ?? null));
 
         $missing = array_filter([
             'body.id'                => $credentialIdB64 === '',
@@ -515,13 +513,9 @@ class PasskeyController extends AbstractController
             return Problem::respond($response, 404, 'Passkey not found.');
         }
 
-        $refusal = $this->signInMethods->refuseDeletingPasskey($userId);
+        $refusal = $this->signInMethods->deletePasskey($userId, $passkeyId);
         if ($refusal !== null) {
             return Problem::respond($response, 409, $refusal);
-        }
-
-        if (!$this->passkeys->delete($passkeyId, $userId)) {
-            return Problem::respond($response, 404, 'Passkey not found.');
         }
 
         return $response->withStatus(204);
@@ -563,12 +557,14 @@ class PasskeyController extends AbstractController
         $body = $this->parsedBody($request);
         $disable = Input::bool($body['disable'] ?? null);
 
-        $refusal = $disable ? $this->signInMethods->refuseDisablingPasswordLogin($userId) : null;
-        if ($refusal !== null) {
-            return Problem::respond($response, 409, $refusal);
+        if ($disable) {
+            $refusal = $this->signInMethods->disablePasswordLogin($userId);
+            if ($refusal !== null) {
+                return Problem::respond($response, 409, $refusal);
+            }
+        } else {
+            $this->users->setPasswordLoginDisabled($userId, false);
         }
-
-        $this->users->setPasswordLoginDisabled($userId, $disable);
 
         return $response->withJson([
             'success' => true,

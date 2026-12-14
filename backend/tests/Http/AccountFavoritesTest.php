@@ -10,6 +10,9 @@ use Routes\Internal\AccountController;
 use Tarot\Data\DeckData;
 use Tarot\Data\DeckSystemData;
 use Tarot\Data\FavoriteDeckData;
+use Tarot\Data\FavoriteSpreadData;
+use Tarot\Data\SpreadData;
+use Tarot\Data\UserSpreadData;
 use Tarot\Repository\FavoriteDeckRepository;
 use Tarot\Repository\FavoriteSpreadRepository;
 
@@ -19,6 +22,7 @@ use Tarot\Repository\FavoriteSpreadRepository;
  */
 #[CoversClass(AccountController::class)]
 #[CoversClass(FavoriteSpreadRepository::class)]
+#[CoversClass(FavoriteSpreadData::class)]
 #[CoversClass(FavoriteDeckRepository::class)]
 #[CoversClass(FavoriteDeckData::class)]
 final class AccountFavoritesTest extends HttpTestCase
@@ -34,19 +38,46 @@ final class AccountFavoritesTest extends HttpTestCase
 
     public function testFavoriteSpreadsAreListedInTheOrderTheyWereAdded(): void
     {
+        $public = $this->publicSpread();
+        $personal = $this->personalSpread($this->userId);
         $this->signInAs($this->userId);
 
-        $added = $this->assertJsonResponse(201, $this->post('/account/favorites', ['spread_type' => 'public', 'spread_id' => 3]));
+        $added = $this->assertJsonResponse(201, $this->post('/account/favorites', ['spread_type' => 'public', 'spread_id' => $public]));
         $this->assertDocumented('post', '/account/favorites', 201, $added);
         $this->assertSame(['success' => true], $added);
-        $this->assertJsonResponse(201, $this->post('/account/favorites', ['spread_type' => 'personal', 'spread_id' => '5']));
+        $this->assertJsonResponse(201, $this->post('/account/favorites', ['spread_type' => 'personal', 'spread_id' => (string) $personal]));
         // Adding one again changes nothing.
-        $this->assertJsonResponse(201, $this->post('/account/favorites', ['spread_type' => 'public', 'spread_id' => 3]));
+        $this->assertJsonResponse(201, $this->post('/account/favorites', ['spread_type' => 'public', 'spread_id' => $public]));
 
         $list = $this->assertJsonResponse(200, $this->get('/account/favorites'));
 
         $this->assertDocumented('get', '/account/favorites', 200, $list);
-        $this->assertSame([['spread_type' => 'public', 'spread_id' => 3], ['spread_type' => 'personal', 'spread_id' => 5]], $list);
+        $this->assertSame([['spread_type' => 'public', 'spread_id' => $public], ['spread_type' => 'personal', 'spread_id' => $personal]], $list);
+    }
+
+    public function testASpreadThatIsGoneOrSomeoneElsesCannotBeAFavorite(): void
+    {
+        $theirs = $this->personalSpread($this->createUser('other@example.test')->user_id);
+        $this->signInAs($this->userId);
+
+        foreach ([['public', 999], ['personal', 999], ['personal', $theirs]] as [$type, $id]) {
+            $response = $this->post('/account/favorites', ['spread_type' => $type, 'spread_id' => $id]);
+
+            $this->assertDocumentedProblem('post', '/account/favorites', 422, $response);
+            $this->assertSame(['body.spread_id' => 'Invalid spread type or ID.'], $this->problemErrors($response));
+        }
+
+        $this->assertSame(0, $this->rowCount('user_favorite_spreads'));
+    }
+
+    public function testASpreadTypeThatIsNotTextIsRefused(): void
+    {
+        $this->signInAs($this->userId);
+
+        $response = $this->post('/account/favorites', ['spread_type' => ['public'], 'spread_id' => $this->publicSpread()]);
+
+        $this->assertDocumentedProblem('post', '/account/favorites', 422, $response);
+        $this->assertSame(['body.spread_type' => 'Invalid spread type or ID.'], $this->problemErrors($response));
     }
 
     /**
@@ -75,12 +106,15 @@ final class AccountFavoritesTest extends HttpTestCase
     {
         $other = $this->createUser('other@example.test');
         $favorites = $this->service(FavoriteSpreadRepository::class);
-        $favorites->add($this->userId, 'public', 3);
-        $favorites->add($this->userId, 'personal', 3);
-        $favorites->add($other->user_id, 'public', 3);
+        $public = $this->publicSpread();
+        $personal = $this->personalSpread($this->userId);
+        $this->assertSame($public, $personal, 'the two kinds number their spreads apart');
+        $favorites->add($this->userId, 'public', $public);
+        $favorites->add($this->userId, 'personal', $personal);
+        $favorites->add($other->user_id, 'public', $public);
         $this->signInAs($this->userId);
 
-        $response = $this->request('DELETE', '/account/favorites/public/3');
+        $response = $this->request('DELETE', "/account/favorites/public/{$public}");
 
         $this->assertSame(204, $response->getStatusCode());
         $this->assertSame(
@@ -88,8 +122,8 @@ final class AccountFavoritesTest extends HttpTestCase
             $this->rows('SELECT user_id, spread_type FROM user_favorite_spreads ORDER BY user_id, spread_type')
         );
         // Removing one that isn't there is not an error: the end state is what was asked for.
-        $this->assertSame(204, $this->request('DELETE', '/account/favorites/public/3')->getStatusCode());
-        $this->assertSame([['spread_type' => 'personal', 'spread_id' => 3]], $this->assertJsonResponse(200, $this->get('/account/favorites')));
+        $this->assertSame(204, $this->request('DELETE', "/account/favorites/public/{$public}")->getStatusCode());
+        $this->assertSame([['spread_type' => 'personal', 'spread_id' => $personal]], $this->assertJsonResponse(200, $this->get('/account/favorites')));
     }
 
     public function testFavoriteDecksCanBeAddedListedAndRemoved(): void
@@ -164,5 +198,18 @@ final class AccountFavoritesTest extends HttpTestCase
     private function pathId(mixed $id): string
     {
         return is_int($id) || is_string($id) ? (string) $id : '';
+    }
+
+    private function publicSpread(): int
+    {
+        return $this->service(SpreadData::class)->store(['name' => 'Three Card', 'positions' => [['order' => 1]]])->spread_id;
+    }
+
+    private function personalSpread(int $ownerId): int
+    {
+        $spread = $this->service(UserSpreadData::class)->store($ownerId, ['name' => 'Mine', 'positions' => [['order' => 1]]]);
+        $this->assertNotNull($spread);
+
+        return $spread->user_spread_id;
     }
 }

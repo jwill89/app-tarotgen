@@ -85,10 +85,21 @@ const drawn: Reading = {
   is_owner: false,
   is_final: false,
   can_draw_more: false,
+  can_arrange: true,
   locked: false,
   visibility: 'link',
   expires_at: null,
 }
+
+/** The same draw by a signed-in reader, and laid out in a spread. */
+const mine: Reading = { ...drawn, is_owner: true }
+const inSpread = (reading: Reading, { name, positions }: Spread | UserSpread): Reading => ({
+  ...reading,
+  reading_info: {
+    ...reading.reading_info,
+    spread: { spread_id: 0, name, description: '', positions },
+  },
+})
 
 /** The lists the page loads, a signed-in user's included, plus `extra`. */
 function loads(extra: Parameters<typeof stubApi>[0] = {}) {
@@ -354,7 +365,7 @@ describe('NewReadingView', () => {
   })
 
   it('draws into a public spread, with any position titles the user renamed', async () => {
-    const api = loads({ 'POST /readings/generate': { body: drawn } })
+    const api = loads({ 'POST /readings/generate': { body: inSpread(drawn, threeCard) } })
     const { wrapper } = await openPage()
     await pick(wrapper, 'new-reading-spread', 'past')
 
@@ -371,7 +382,7 @@ describe('NewReadingView', () => {
 
   it("draws into a signed-in user's own spread by its id", async () => {
     signIn(testUser())
-    const api = loads({ 'POST /readings/generate': { body: drawn } })
+    const api = loads({ 'POST /readings/generate': { body: inSpread(mine, myMorning) } })
     const { wrapper } = await openPage()
 
     await pick(wrapper, 'new-reading-spread', 'morning')
@@ -384,7 +395,7 @@ describe('NewReadingView', () => {
 
   it("sends a signed-in user's title, journal, tags and password", async () => {
     signIn(testUser())
-    const api = loads({ 'POST /readings/generate': { body: drawn } })
+    const api = loads({ 'POST /readings/generate': { body: mine } })
     const { wrapper } = await openPage()
 
     await wrapper.get('#ro-name').setValue('Morning reflection')
@@ -447,6 +458,92 @@ describe('NewReadingView', () => {
     expect(wrapper.text()).not.toContain('Drawing your cards...')
   })
 
+  it('makes one reading however often Enter is pressed while it is drawn', async () => {
+    let answer: (r: Response) => void = () => {}
+    const api = loads()
+    const { wrapper } = await openPage()
+    api.mockImplementation(() => new Promise<Response>((resolve) => (answer = resolve)))
+
+    const draw = button(wrapper, 'Generate New Draw').element as HTMLButtonElement
+    const before = api.mock.calls.length
+    draw.click()
+    draw.click()
+    await flushPromises()
+
+    expect(api.mock.calls.length - before).toBe(1)
+    expect(draw.disabled).toBe(true)
+    answer(new Response(JSON.stringify(drawn)))
+    await flushPromises()
+  })
+
+  it('says so when the decks and spreads fail to load, and loads them when asked', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const api = loads({
+      'GET /decks': { status: 503, body: problem('Down.') },
+      'GET /spreads': { status: 503, body: problem('Down.') },
+    })
+    const { wrapper } = await openPage()
+
+    expect(wrapper.get('[role="alert"]').text()).toContain(
+      "Couldn't load the decks and the spreads.",
+    )
+    useToasts().toasts.value = []
+    await generate(wrapper)
+    expect(useToasts().toasts.value.map((t) => t.message)).toEqual([
+      'Choose a deck to draw from first.',
+    ])
+    expect(api.mock.calls.map(([url]) => url)).not.toContain('/api/readings/generate')
+
+    loads()
+    await button(wrapper, 'Try again').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(input(wrapper, 'deck_id').element.value).toBe('Rider-Waite Tarot')
+  })
+
+  it('warns that a spread larger than the deck leaves positions empty', async () => {
+    const small = deck(1, 'Rider-Waite Tarot', { system_total_cards: 2 })
+    loads({ 'GET /decks': { body: [small] } })
+    const { wrapper } = await openPage()
+
+    await pick(wrapper, 'new-reading-spread', 'past')
+
+    expect(help(wrapper)).toContain(
+      "This deck has only 2 cards, so 1 of the spread's positions will stay empty.",
+    )
+  })
+
+  it('says so when the cards were drawn without a spread that has since been deleted', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    loads({ 'POST /readings/generate': { body: drawn } })
+    const { wrapper } = await openPage()
+    await pick(wrapper, 'new-reading-spread', 'past')
+
+    await generate(wrapper)
+
+    expect(useToasts().toasts.value.map((t) => t.message)).toContain(
+      '"Past, Present, Future" isn\'t available any more, so your cards were drawn without it.',
+    )
+    expect(useRecentReadings().recent.value[0]!.summary).toBe('3 cards')
+  })
+
+  it("says so when the reader had been signed out and the reading isn't theirs", async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    signIn(testUser())
+    loads({
+      'POST /readings/generate': { body: drawn },
+      'GET /auth/me': { status: 401, body: problem('Not authenticated') },
+    })
+    const { wrapper } = await openPage()
+
+    await generate(wrapper)
+
+    expect(useToasts().toasts.value.map((t) => t.message)).toContain(
+      "You'd been signed out, so this reading isn't saved to your account.",
+    )
+  })
+
   it('goes back to a free draw when the spread is cleared', async () => {
     loads()
     const { wrapper } = await openPage()
@@ -462,7 +559,7 @@ describe('NewReadingView', () => {
 
   it('resets every choice, the owner options included', async () => {
     signIn(testUser())
-    const api = loads({ 'POST /readings/generate': { body: drawn } })
+    const api = loads({ 'POST /readings/generate': { body: mine } })
     const { wrapper } = await openPage()
     await pick(wrapper, 'deck_id', 'thoth')
     await pick(wrapper, 'new-reading-spread', 'past')
@@ -551,9 +648,38 @@ describe('NewReadingView', () => {
       expect(router.currentRoute.value.name).toBe('new-reading')
     })
 
+    it("brings up the challenge when the reader's session has ended, keeping the form", async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      signIn(testUser())
+      const refused = problem('Please complete the captcha.', {
+        errors: [{ message: 'Please complete the captcha.', location: 'body.turnstile_token' }],
+      })
+      const signedOut = { 'GET /auth/me': { status: 401, body: problem('Not authenticated') } }
+      loads({ ...siteKey, ...signedOut, 'POST /readings/generate': { status: 422, body: refused } })
+      const { wrapper } = await openPage()
+      await input(wrapper, 'new-reading-number-of-cards').setValue('5')
+      await input(wrapper, 'new-reading-number-of-cards').trigger('blur')
+
+      await generate(wrapper)
+
+      expect(useToasts().toasts.value.map((t) => t.message)).toEqual([
+        "You've been signed out. Your choices are still here: log in from another tab and come back, or draw as a guest.",
+      ])
+      expect(turnstile.render).toHaveBeenCalledTimes(1)
+      expect(input(wrapper, 'new-reading-number-of-cards').element.value).toBe('5')
+
+      // Signed in again in another tab, then back to this one.
+      loads({ ...siteKey, 'GET /auth/me': { body: { user: testUser() } } })
+      window.dispatchEvent(new Event('focus'))
+      await flushPromises()
+
+      expect(useToasts().toasts.value.map((t) => t.message)).toContain("You're signed in again.")
+      expect(drawButton(wrapper).disabled).toBe(false)
+    })
+
     it('never asks a signed-in reader', async () => {
       signIn(testUser())
-      const api = loads({ ...siteKey, 'POST /readings/generate': { body: drawn } })
+      const api = loads({ ...siteKey, 'POST /readings/generate': { body: mine } })
       const { wrapper } = await openPage()
 
       expect(turnstile.render).not.toHaveBeenCalled()

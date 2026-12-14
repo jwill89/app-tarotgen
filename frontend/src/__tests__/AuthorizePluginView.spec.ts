@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import AuthorizePluginView from '@/views/AuthorizePluginView.vue'
 import { mountWithApp, cleanup, stubApi, signIn, testUser, problem } from './helpers/app'
+import { button, click } from './helpers/page'
 
 const text = (el: Element) => el.textContent.replace(/\s+/g, ' ').trim()
 const pageText = () => text(document.body)
@@ -38,6 +39,33 @@ describe('AuthorizePluginView', () => {
 
     expect(pageText()).toContain('Checking your session…')
     expect(authorizeButton()).toBeUndefined()
+  })
+
+  it("says when the session couldn't be checked, rather than guessing signed out", async () => {
+    stubApi({ 'GET /auth/me': { status: 503, body: problem('Down.') } })
+    await mountWithApp(AuthorizePluginView, { path: authorizePath() })
+
+    expect(pageText()).toContain("Couldn't check whether you're signed in.")
+    expect(link('Log in to link your account')).toBeUndefined()
+    stubApi(me())
+    await click(button('Try again'))
+
+    expect(authorizeButton()?.textContent.trim()).toBe('Authorize as Lyra')
+  })
+
+  it('offers the login when the session ended while the page was open', async () => {
+    stubApi(me())
+    await mountWithApp(AuthorizePluginView, { path: authorizePath() })
+    stubApi({
+      ...signedOut,
+      'POST /plugin/authorize': { status: 401, body: problem('Please log in.') },
+    })
+
+    authorizeButton()?.click()
+    await flushPromises()
+
+    expect(pageText()).toContain('Please log in.')
+    expect(link('Log in to link your account')).toBeDefined()
   })
 
   it('asks a signed-in user to approve the link, by name', async () => {

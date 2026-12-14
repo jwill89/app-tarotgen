@@ -38,6 +38,16 @@ describe('useConfirm', () => {
     expect(state.value.cancelLabel).toBe('Keep')
   })
 
+  it('answers an open question "no" when another takes its place', async () => {
+    const first = confirm({ message: 'Delete this?' })
+    const second = confirm({ message: 'Leave this page?' })
+
+    await expect(first).resolves.toBe(false)
+    expect(state.value.message).toBe('Leave this page?')
+    settle(true)
+    await expect(second).resolves.toBe(true)
+  })
+
   it('ignores settle when no dialog is active', () => {
     settle(false) // ensure inactive
     expect(() => settle(true)).not.toThrow()

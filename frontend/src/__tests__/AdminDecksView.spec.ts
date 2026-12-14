@@ -1,8 +1,18 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
+import { RouterView } from 'vue-router'
 import DecksView from '@/views/admin/DecksView.vue'
+import { SESSION_ENDED } from '@/composables/useApi'
 import { useUser } from '@/composables/useUser'
-import { NETWORK_ERROR_MESSAGE } from '@/composables/apiClient'
-import { cleanup, stubApi, signIn, testUser, lazyLoad, problem } from './helpers/app'
+import {
+  cleanup,
+  holdAnswer,
+  stubApi,
+  signIn,
+  testRouter,
+  testUser,
+  lazyLoad,
+  problem,
+} from './helpers/app'
 import {
   mountPage,
   resetPageState,
@@ -12,6 +22,10 @@ import {
   confirmDialog,
   answerConfirm,
   dialog,
+  alerts,
+  errorOf,
+  escape,
+  reloadIsHeldBack,
   toasts,
   row,
   tableRows,
@@ -24,6 +38,7 @@ import {
   header,
   apiCalls,
 } from './helpers/page'
+import { soon } from '../../../shared/test/web/wait.js'
 import type { Deck, DeckSystem } from '@/types'
 
 const system = (deck_system_id: number, name: string, short_name: string): DeckSystem => ({
@@ -190,15 +205,7 @@ describe('admin DecksView', () => {
       // The login route's component loads lazily, so the navigation lands a beat later.
       await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('login'), lazyLoad)
       expect(useUser().currentUser.value).toBeNull()
-      expect(toasts()).toEqual([])
-    })
-
-    it("says why the lists couldn't load when the network is down", async () => {
-      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
-      await mountPage(DecksView, { path: '/admin/decks' })
-
-      expect(toasts()).toContain(NETWORK_ERROR_MESSAGE)
-      expect(tableRows(approvedTable())).toEqual([])
+      expect(toasts()).toEqual([SESSION_ENDED])
     })
   })
 
@@ -268,8 +275,83 @@ describe('admin DecksView', () => {
       expect(apiCalls(api).map(([method, url]) => `${String(method)} ${String(url)}`)).toEqual([
         'POST /api/admin/decks',
       ])
-      expect(toasts()).toEqual(['Could not create the deck.'])
+      expect(alerts()).toEqual(['Could not create the deck.'])
+      expect(dialog('Add Deck')?.contains(document.body.querySelector('[role="alert"]'))).toBe(true)
+      expect(toasts()).toEqual([])
       expect(valueOf(labeled('Name'))).toBe('Wild Unknown')
+    })
+
+    it('sends nothing until the deck has a name, and says so beside it', async () => {
+      const api = stubApi(loads())
+      await mountPage(DecksView, { path: '/admin/decks' })
+      await click(button('Add Deck'))
+      api.mockClear()
+
+      await click(button('Create'))
+
+      expect(api).not.toHaveBeenCalled()
+      expect(errorOf(labeled('Name'))).toBe('Enter a name for the deck.')
+      expect(document.activeElement).toBe(labeled('Name'))
+
+      // Closed and opened again, the form starts clean.
+      await click(button('Cancel'))
+      await click(button('Add Deck'))
+      expect(errorOf(labeled('Name'))).toBeUndefined()
+    })
+
+    it('puts a refused value beside its field', async () => {
+      stubApi({
+        ...loads(),
+        'POST /admin/decks': {
+          status: 422,
+          body: problem('The card aspect must be between 0.1 and 100000.', {
+            errors: [
+              {
+                location: 'body.card_aspect_w',
+                message: 'The card aspect must be between 0.1 and 100000.',
+              },
+            ],
+          }),
+        },
+      })
+      await mountPage(DecksView, { path: '/admin/decks' })
+      await click(button('Add Deck'))
+      await typeInto(labeled('Name'), 'Wild Unknown')
+
+      await click(button('Create'))
+
+      expect(errorOf(labeled('Width'))).toBe('The card aspect must be between 0.1 and 100000.')
+      expect(errorOf(labeled('Height'))).toBeUndefined()
+    })
+
+    it('asks for a deck system when there is none to start from', async () => {
+      const api = stubApi({
+        ...loads(),
+        'GET /admin/deck-systems': { status: 503, body: problem('Busy.') },
+      })
+      await mountPage(DecksView, { path: '/admin/decks' })
+      expect(alerts()[0]).toContain("Couldn't load the deck systems. Busy.")
+      await click(button('Add Deck'))
+      await typeInto(labeled('Name'), 'Wild Unknown')
+      api.mockClear()
+
+      await click(button('Create'))
+
+      expect(api).not.toHaveBeenCalled()
+      expect(dialog('Add Deck')?.textContent).toContain('Choose a deck system.')
+    })
+
+    it('creates one deck however quickly Create is pressed twice', async () => {
+      const api = stubApi({ ...loads(), 'POST /admin/decks': { status: 201, body: decks[0] } })
+      await mountPage(DecksView, { path: '/admin/decks' })
+      await click(button('Add Deck'))
+      await typeInto(labeled('Name'), 'Wild Unknown')
+      api.mockClear()
+
+      button('Create').click()
+      await click(button('Create'))
+
+      expect(apiCalls(api).filter(([method]) => method === 'POST')).toHaveLength(1)
     })
 
     it('falls back to the first system when there is no RWS', async () => {
@@ -313,7 +395,17 @@ describe('admin DecksView', () => {
       expect(apiCalls(api)[0]).toEqual([
         'PATCH',
         '/api/admin/decks/2',
-        { ...decks[2], name: 'Celestial Tarot (2nd ed.)' },
+        // Its approval and usable flag are left out: another admin may have
+        // changed them since the dialog opened.
+        {
+          name: 'Celestial Tarot (2nd ed.)',
+          artist: 'Kay Steventon',
+          purchase_url: '',
+          deck_system_id: 1,
+          additional_cards: 0,
+          card_aspect_w: 5,
+          card_aspect_h: 8.6,
+        },
       ])
       expect(toasts()).toEqual(['Deck updated.'])
       expect(dialog('Edit Deck #2')).toBeNull()
@@ -327,6 +419,102 @@ describe('admin DecksView', () => {
 
       expect(dialog('Edit Deck #9')).not.toBeNull()
       expect(valueOf(labeled('Name'))).toBe('Golden Tarot')
+    })
+  })
+
+  describe('closing the dialog', () => {
+    const editing = () => dialog('Edit Deck #2')
+
+    async function openEdited() {
+      await mountPage(DecksView, { path: '/admin/decks' })
+      await click(button('Edit', row('Celestial Tarot')))
+      await typeInto(labeled('Name'), 'Celestial Tarot (2nd ed.)')
+    }
+
+    it.each([
+      ['Escape', () => escape(editing()!)],
+      ['the corner ×', () => click(button('Close', editing()!))],
+      ['Cancel', () => click(button('Cancel', editing()!))],
+    ])('asks before %s drops an edit', async (_how, close) => {
+      stubApi(loads())
+      await openEdited()
+
+      await close()
+      expect(confirmDialog()?.textContent).toContain(
+        "Your changes to this deck haven't been saved and will be lost.",
+      )
+      await answerConfirm('cancel')
+      expect(valueOf(labeled('Name'))).toBe('Celestial Tarot (2nd ed.)')
+
+      await close()
+      await answerConfirm('confirm')
+      expect(editing()).toBeNull()
+    })
+
+    it('asks nothing when nothing was changed', async () => {
+      stubApi(loads())
+      await mountPage(DecksView, { path: '/admin/decks' })
+      await click(button('Edit', row('Celestial Tarot')))
+      expect(reloadIsHeldBack()).toBe(false)
+
+      await escape(editing()!)
+
+      expect(confirmDialog()).toBeNull()
+      expect(editing()).toBeNull()
+    })
+
+    it('asks before the page is left with an edit open', async () => {
+      stubApi(loads())
+      const router = testRouter()
+      await mountPage(RouterView, { router, path: '/admin/decks' })
+      await soon(() => expect(hasButton('Add Deck')).toBe(true))
+      await click(button('Edit', row('Celestial Tarot')))
+      await typeInto(labeled('Name'), 'Celestial Tarot (2nd ed.)')
+      expect(reloadIsHeldBack()).toBe(true)
+
+      const leaving = router.push('/admin/users')
+      await soon(() => expect(confirmDialog()).not.toBeNull())
+      await answerConfirm('cancel')
+      await leaving
+
+      expect(router.currentRoute.value.name).toBe('admin-decks')
+      expect(valueOf(labeled('Name'))).toBe('Celestial Tarot (2nd ed.)')
+    })
+
+    it('stays open until its save is answered, so the answer closes no other', async () => {
+      const api = stubApi({ ...loads(), 'PATCH /admin/decks/2': { body: decks[2] } })
+      await openEdited()
+      const release = holdAnswer(api, 'PATCH /admin/decks/2')
+
+      await click(button('Save'))
+      expect(button('Cancel').disabled).toBe(true)
+      await escape(editing()!)
+      expect(editing()).not.toBeNull()
+      expect(confirmDialog()).toBeNull()
+
+      release()
+      await soon(() => expect(editing()).toBeNull())
+      await click(button('Edit', row('Thoth Tarot')))
+      await typeInto(labeled('Name'), 'Thoth, 2nd ed.')
+
+      expect(dialog('Edit Deck #3')).not.toBeNull()
+      expect(valueOf(labeled('Name'))).toBe('Thoth, 2nd ed.')
+    })
+
+    it('keeps the form when the session has ended, and says how to save it', async () => {
+      stubApi({
+        ...loads(),
+        'PATCH /admin/decks/2': { status: 401, body: problem('Unauthorized') },
+      })
+      await openEdited()
+
+      await click(button('Save'))
+
+      expect(alerts()).toEqual([
+        'Your session has ended. Sign in again in another tab, then try again.',
+      ])
+      expect(valueOf(labeled('Name'))).toBe('Celestial Tarot (2nd ed.)')
+      expect(useUser().currentUser.value).not.toBeNull()
     })
   })
 
@@ -464,18 +652,112 @@ describe('admin DecksView', () => {
       ])
     })
 
-    it('generates every deck at once and reports the totals', async () => {
+    it('makes the images of two decks at a time, each with its own spinner', async () => {
+      const done = { generated: 78, skipped: 0, failed: 0 }
       const api = stubApi({
         ...loads(),
-        'POST /admin/decks/images': { body: { decks: 3, generated: 12, skipped: 222, failed: 0 } },
+        'POST /admin/decks/1/images': { body: done },
+        'POST /admin/decks/2/images': { body: done },
+      })
+      await mountPage(DecksView, { path: '/admin/decks' })
+      const release = holdAnswer(api, 'POST /admin/decks/1/images')
+      const generate = (name: string) => button('Generate web images', row(name))
+
+      await click(generate('Rider-Waite Tarot'))
+      await click(generate('Celestial Tarot'))
+
+      expect(generate('Celestial Tarot').disabled).toBe(false)
+      expect(generate('Rider-Waite Tarot').disabled).toBe(true)
+
+      release()
+      await soon(() => expect(generate('Rider-Waite Tarot').disabled).toBe(false))
+    })
+
+    it('makes every deck’s images, one deck a request, and shows how far it has got', async () => {
+      const answer = (generated: number, skipped: number) => ({
+        body: { generated, skipped, failed: 0 },
+      })
+      const api = stubApi({
+        ...loads(),
+        'POST /admin/decks/3/images': answer(4, 74),
+        'POST /admin/decks/1/images': answer(8, 72),
+        'POST /admin/decks/2/images': answer(0, 78),
+      })
+      await mountPage(DecksView, { path: '/admin/decks' })
+      const release = holdAnswer(api, 'POST /admin/decks/1/images')
+      api.mockClear()
+
+      await click(button('Generate All Web Images'))
+
+      const status = () => document.body.querySelector('[role="status"]')?.textContent
+      expect(status()).toContain('1 of 3 decks done')
+      expect(button('Generate All Web Images').disabled).toBe(true)
+
+      release()
+      await soon(() =>
+        expect(toasts()).toEqual(['3 of 3 deck(s): 12 card(s) processed, 224 already current.']),
+      )
+      expect(status()).toBeUndefined()
+      expect(apiCalls(api)).toEqual([
+        ['POST', '/api/admin/decks/3/images', {}],
+        ['POST', '/api/admin/decks/1/images', {}],
+        ['POST', '/api/admin/decks/2/images', {}],
+      ])
+    })
+
+    it('carries on past a deck that fails, and names it', async () => {
+      stubApi({
+        ...loads(),
+        'POST /admin/decks/3/images': { status: 500, body: problem('Out of space.') },
+        'POST /admin/decks/1/images': { body: { generated: 80, skipped: 0, failed: 0 } },
+        'POST /admin/decks/2/images': { body: { generated: 77, skipped: 0, failed: 1 } },
+      })
+      await mountPage(DecksView, { path: '/admin/decks' })
+
+      await click(button('Generate All Web Images'))
+
+      expect(toasts()).toEqual([
+        '2 of 3 deck(s): 157 card(s) processed, 0 already current, 1 failed (unreadable scan or ' +
+          'unwritable folder). "Thoth Tarot" wasn\'t finished: Out of space.',
+      ])
+    })
+
+    it('stops when the session has ended, as every later deck would be refused', async () => {
+      const api = stubApi({
+        ...loads(),
+        'POST /admin/decks/3/images': { status: 401, body: problem('Unauthorized') },
       })
       await mountPage(DecksView, { path: '/admin/decks' })
       api.mockClear()
 
       await click(button('Generate All Web Images'))
 
-      expect(apiCalls(api)).toEqual([['POST', '/api/admin/decks/images', {}]])
-      expect(toasts()).toEqual(['3 deck(s): 12 card(s) processed, 222 already current.'])
+      expect(apiCalls(api)).toHaveLength(1)
+      expect(toasts()[0]).toContain('"Thoth Tarot" wasn\'t finished: Your session has ended.')
+      expect(button('Generate All Web Images').disabled).toBe(false)
+    })
+
+    it('carries on when another page is opened, and shows it again on the way back', async () => {
+      const done = { body: { generated: 78, skipped: 0, failed: 0 } }
+      const api = stubApi({
+        ...loads(),
+        'POST /admin/decks/3/images': done,
+        'POST /admin/decks/1/images': done,
+        'POST /admin/decks/2/images': done,
+      })
+      const first = await mountPage(DecksView, { path: '/admin/decks' })
+      const release = holdAnswer(api, 'POST /admin/decks/1/images')
+      await click(button('Generate All Web Images'))
+
+      first.wrapper.unmount()
+      await mountPage(DecksView, { path: '/admin/decks' })
+      expect(document.body.querySelector('[role="status"]')?.textContent).toContain(
+        '1 of 3 decks done',
+      )
+
+      release()
+      await soon(() => expect(toasts()[0]).toContain('3 of 3 deck(s): 234 card(s) processed'))
+      expect(apiCalls(api).filter(([method]) => method === 'POST')).toHaveLength(3)
     })
 
     it("shows the server's reason when generating fails", async () => {

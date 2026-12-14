@@ -1,8 +1,9 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import SpreadSubmissionsView from '@/views/admin/SpreadSubmissionsView.vue'
+import { SESSION_ENDED } from '@/composables/useApi'
 import { useUser } from '@/composables/useUser'
 import { formatDateTime } from '@/utils/datetime'
-import { cleanup, stubApi, signIn, testUser, lazyLoad, problem } from './helpers/app'
+import { cleanup, holdAnswer, stubApi, signIn, testUser, lazyLoad, problem } from './helpers/app'
 import {
   mountPage,
   resetPageState,
@@ -11,6 +12,7 @@ import {
   confirmDialog,
   answerConfirm,
   dialog,
+  alerts,
   toasts,
   row,
   tableRows,
@@ -29,6 +31,7 @@ import {
   position,
   spread,
 } from './helpers/spreads'
+import { soon } from '../../../shared/test/web/wait.js'
 import type { PendingSpread } from '@/types'
 
 const loads = (pending: PendingSpread[] = []) => ({
@@ -308,6 +311,65 @@ describe('admin SpreadSubmissionsView', () => {
     expect(column(1)).toEqual(['Crossroads'])
   })
 
+  it('deals with each submission on its own, and once', async () => {
+    const other = pendingSpread(6, 'Quick Look')
+    const api = stubApi({
+      ...loads([crossroads, other]),
+      'POST /admin/pending-spreads/5/approve': { status: 201, body: spread(4, 'Crossroads', []) },
+      'POST /admin/pending-spreads/6/approve': { status: 201, body: spread(5, 'Quick Look', []) },
+    })
+    await mountPage(SpreadSubmissionsView, { path: '/admin/spreads/submissions' })
+    const releaseFirst = holdAnswer(api, 'POST /admin/pending-spreads/5/approve')
+    const approveIn = (name: string) => button('Approve into General', row(name))
+    api.mockClear()
+
+    approveIn('Crossroads').click()
+    await click(approveIn('Crossroads'))
+    expect(approveIn('Crossroads').disabled).toBe(true)
+    expect(button('Reject', row('Crossroads')).disabled).toBe(true)
+    expect(approveIn('Quick Look').disabled).toBe(false)
+
+    // The second one's answer leaves the first still waiting for its own.
+    await click(approveIn('Quick Look'))
+    expect(approveIn('Quick Look').disabled).toBe(false)
+    expect(approveIn('Crossroads').disabled).toBe(true)
+
+    releaseFirst()
+    await soon(() => expect(approveIn('Crossroads').disabled).toBe(false))
+    expect(apiCalls(api).filter(([method]) => method === 'POST')).toHaveLength(2)
+  })
+
+  it('approves once from the preview, where nothing else can be pressed meanwhile', async () => {
+    const api = stubApi({
+      ...loads([crossroads]),
+      'POST /admin/pending-spreads/5/approve': { status: 201, body: spread(4, 'Crossroads', []) },
+    })
+    await mountPage(SpreadSubmissionsView, { path: '/admin/spreads/submissions' })
+    await click(button('Preview', row('Crossroads')))
+    const release = holdAnswer(api, 'POST /admin/pending-spreads/5/approve')
+    api.mockClear()
+
+    button('Approve', preview()).click()
+    await click(button('Approve', preview()))
+    expect(button('Approve', preview()).disabled).toBe(true)
+    expect(button('Reject', preview()).disabled).toBe(true)
+
+    release()
+    await soon(() => expect(dialog('Crossroads')).toBeNull())
+    expect(apiCalls(api).filter(([method]) => method === 'POST')).toHaveLength(1)
+  })
+
+  it('still lists the submissions when the categories could not be loaded, and says so', async () => {
+    stubApi({
+      ...loads([crossroads]),
+      'GET /admin/spread-categories': { status: 503, body: problem('Busy.') },
+    })
+    await mountPage(SpreadSubmissionsView, { path: '/admin/spreads/submissions' })
+
+    expect(alerts()[0]).toContain("Couldn't load the spread categories. Busy.")
+    expect(column(1)).toEqual(['Crossroads'])
+  })
+
   it('drops to the login page when the session has expired', async () => {
     const expired = { status: 401, body: problem('Unauthorized') }
     stubApi({ 'GET /admin/pending-spreads': expired, 'GET /admin/spread-categories': expired })
@@ -317,6 +379,6 @@ describe('admin SpreadSubmissionsView', () => {
 
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('login'), lazyLoad)
     expect(useUser().currentUser.value).toBeNull()
-    expect(toasts()).toEqual([])
+    expect(toasts()).toEqual([SESSION_ENDED])
   })
 })

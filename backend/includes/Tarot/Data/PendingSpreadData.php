@@ -4,6 +4,7 @@ namespace Tarot\Data;
 
 use JsonException;
 use Tarot\Structure\PendingSpread;
+use Tarot\Utility\Input;
 
 class PendingSpreadData extends AbstractData
 {
@@ -37,10 +38,10 @@ class PendingSpreadData extends AbstractData
     }
 
     /**
-     * @throws JsonException
-     */
-    /**
+     * Its card_count is always its number of positions, as a published spread's is.
+     *
      * @param array<string,mixed> $data
+     * @throws JsonException
      */
     public function store(array $data, ?int $userId = null): ?PendingSpread
     {
@@ -53,9 +54,9 @@ class PendingSpreadData extends AbstractData
 
         $stmt = $this->db->prepare($sql);
         $stmt->execute([
-            ':name'        => mb_substr(trim((string) ($data['name'] ?? '')), 0, 200),
-            ':description' => (string) ($data['description'] ?? ''),
-            ':card_count'  => (int) ($data['card_count'] ?? count($positions)),
+            ':name'        => mb_substr(trim(Input::string($data['name'] ?? null)), 0, 200),
+            ':description' => Input::string($data['description'] ?? null),
+            ':card_count'  => count($positions),
             ':positions'   => json_encode($positions, JSON_THROW_ON_ERROR),
             ':user_id'     => $userId,
         ]);
@@ -65,9 +66,12 @@ class PendingSpreadData extends AbstractData
         return $result[0] ?? null;
     }
 
+    /** False when it is no longer waiting: approved or rejected already. */
     public function delete(int $pending_id): bool
     {
         $stmt = $this->db->prepare("DELETE FROM pending_spreads WHERE pending_id = :pending_id");
-        return $stmt->execute([':pending_id' => $pending_id]);
+        $stmt->execute([':pending_id' => $pending_id]);
+
+        return $stmt->rowCount() > 0;
     }
 }

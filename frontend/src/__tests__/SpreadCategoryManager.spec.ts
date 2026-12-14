@@ -9,6 +9,7 @@ import {
   button,
   click,
   confirmDialog,
+  errorOf,
   answerConfirm,
   toasts,
   labeled,
@@ -73,7 +74,6 @@ describe('SpreadCategoryManager', () => {
     })
     const { changed } = await mountManager()
     const name = labeled('Add a category')
-    expect(button('Add').disabled).toBe(true)
 
     await typeInto(name, '  Shadow work ')
     await click(button('Add'))
@@ -84,6 +84,32 @@ describe('SpreadCategoryManager', () => {
     expect(toasts()).toEqual(['Added “Shadow work”.'])
     expect(valueOf(name)).toBe('')
     expect(changed.value).toBe(1)
+  })
+
+  it('asks for a name when there is none to add', async () => {
+    const api = stubApi({})
+    await mountManager()
+    const name = labeled('Add a category')
+
+    await typeInto(name, '   ')
+    await click(button('Add'))
+
+    expect(api).not.toHaveBeenCalled()
+    expect(errorOf(name)).toBe('Enter a name for the category.')
+    expect(document.activeElement).toBe(name)
+  })
+
+  it('adds one category however quickly Add is pressed twice', async () => {
+    const api = stubApi({
+      'POST /admin/spread-categories': { status: 201, body: category(4, 'Shadow work') },
+    })
+    await mountManager()
+    await typeInto(labeled('Add a category'), 'Shadow work')
+
+    button('Add').click()
+    await click(button('Add'))
+
+    expect(apiCalls(api)).toHaveLength(1)
   })
 
   it("keeps the name and shows the server's reason when adding is refused", async () => {

@@ -1,12 +1,19 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
+import { RouterView } from 'vue-router'
 import SubmitDeckView from '@/views/SubmitDeckView.vue'
 import { NETWORK_ERROR_MESSAGE } from '@/composables/apiClient'
-import { cleanup, stubApi, signIn, testUser, problem } from './helpers/app'
+import { cleanup, holdAnswer, stubApi, signIn, testRouter, testUser, problem } from './helpers/app'
 import {
   mountPage,
   resetPageState,
   button,
   hasButton,
+  alerts,
+  answerConfirm,
+  confirmDialog,
+  enterNumber,
+  errorOf,
+  reloadIsHeldBack,
   click,
   toasts,
   labeled,
@@ -14,6 +21,7 @@ import {
   choose,
   apiCalls,
 } from './helpers/page'
+import { soon } from '../../../shared/test/web/wait.js'
 import type { DeckSystem } from '@/types'
 
 const system = (deck_system_id: number, name: string, short_name: string): DeckSystem => ({
@@ -28,8 +36,6 @@ const system = (deck_system_id: number, name: string, short_name: string): DeckS
 // RWS second, so "RWS is the default system" can't pass by being first.
 const systems = [system(2, 'Thoth', 'Thoth'), system(1, 'Rider-Waite-Smith', 'RWS')]
 
-const errorBox = () => document.body.querySelector('.notification.is-danger')
-
 async function fillRequired(): Promise<void> {
   await typeInto(labeled('Deck Name'), '  Wild Unknown  ')
   await typeInto(labeled('Artist'), ' Kim Krans ')
@@ -39,6 +45,9 @@ describe('SubmitDeckView', () => {
   beforeEach(() => {
     resetPageState()
     signIn(testUser())
+    // Most tests mount the page outside a RouterView, where its leave guard has
+    // no route to watch; vue-router warns about that.
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
   afterEach(cleanup)
 
@@ -69,25 +78,40 @@ describe('SubmitDeckView', () => {
     expect(labeled('Deck System').textContent.trim()).toBe('Thoth — 78 cards')
   })
 
-  it("says so when the deck systems can't be loaded", async () => {
-    stubApi({ 'GET /deck-systems': { status: 500, body: problem('Database error') } })
+  it("says so when the deck systems can't be loaded, and tries again", async () => {
+    let up = false
+    stubApi({
+      'GET /deck-systems': () =>
+        up ? { body: systems } : { status: 500, body: problem('Database error') },
+    })
     await mountPage(SubmitDeckView, { path: '/submit-deck' })
+    await fillRequired()
 
-    expect(errorBox()?.textContent.trim()).toBe(
-      "Couldn't load the deck systems. Please reload the page.",
-    )
+    expect(alerts()).toEqual(["Couldn't load the deck systems. Database error Try again"])
+
+    up = true
+    await click(button('Try again'))
+
+    expect(alerts()).toEqual([])
+    expect(labeled('Deck System').textContent.trim()).toBe('Rider-Waite-Smith — 78 cards')
+    expect(labeled('Artist')).toHaveProperty('value', ' Kim Krans ')
   })
 
-  it('requires a name and an artist before sending anything', async () => {
+  it('says what is missing beside its field before sending anything', async () => {
     const api = stubApi({ 'GET /deck-systems': { body: systems } })
     await mountPage(SubmitDeckView, { path: '/submit-deck' })
     api.mockClear()
 
+    await click(button('Submit Deck'))
+    expect(errorOf(labeled('Deck Name'))).toBe('Enter the name of the deck.')
+    expect(document.activeElement).toBe(labeled('Deck Name'))
+
     await typeInto(labeled('Deck Name'), 'Wild Unknown')
     await typeInto(labeled('Artist'), '   ')
     await click(button('Submit Deck'))
-
-    expect(errorBox()?.textContent.trim()).toBe('Name and Artist are required.')
+    expect(errorOf(labeled('Deck Name'))).toBeUndefined()
+    expect(errorOf(labeled('Artist'))).toBe('Enter the artist of the deck.')
+    expect(document.activeElement).toBe(labeled('Artist'))
     expect(api).not.toHaveBeenCalled()
   })
 
@@ -99,8 +123,91 @@ describe('SubmitDeckView', () => {
     await fillRequired()
     await click(button('Submit Deck'))
 
-    expect(errorBox()?.textContent.trim()).toBe('Please select a deck system.')
+    expect(alerts()).toEqual(['Choose a deck system.'])
     expect(api).not.toHaveBeenCalled()
+  })
+
+  it('puts a refused value beside its field', async () => {
+    stubApi({
+      'GET /deck-systems': { body: systems },
+      'POST /decks': {
+        status: 422,
+        body: problem('Purchase URL must be at most 2000 characters.', {
+          errors: [
+            {
+              location: 'body.purchase_url',
+              message: 'Purchase URL must be at most 2000 characters.',
+            },
+          ],
+        }),
+      },
+    })
+    await mountPage(SubmitDeckView, { path: '/submit-deck' })
+
+    await fillRequired()
+    await click(button('Submit Deck'))
+
+    expect(errorOf(labeled('Purchase URL (optional)'))).toBe(
+      'Purchase URL must be at most 2000 characters.',
+    )
+    expect(alerts()).toHaveLength(1)
+  })
+
+  it('sends one submission however quickly the button is pressed twice', async () => {
+    const api = stubApi({
+      'GET /deck-systems': { body: systems },
+      'POST /decks': { status: 201, body: {} },
+    })
+    await mountPage(SubmitDeckView, { path: '/submit-deck' })
+    await fillRequired()
+    api.mockClear()
+
+    button('Submit Deck').click()
+    await click(button('Submit Deck'))
+
+    expect(apiCalls(api)).toHaveLength(1)
+  })
+
+  it('never sends a number of cards that was only half typed', async () => {
+    const api = stubApi({
+      'GET /deck-systems': { body: systems },
+      'POST /decks': { status: 201, body: {} },
+    })
+    await mountPage(SubmitDeckView, { path: '/submit-deck' })
+    await fillRequired()
+    await enterNumber(labeled('Additional Cards (optional)'), 4)
+    await enterNumber(labeled('Additional Cards (optional)'), '')
+    api.mockClear()
+
+    await click(button('Submit Deck'))
+
+    expect(apiCalls(api)[0]?.[2]).toMatchObject({ additional_cards: 4 })
+  })
+
+  it('asks before a half-typed deck is left, and not once it is sent', async () => {
+    const api = stubApi({
+      'GET /deck-systems': { body: systems },
+      'POST /decks': { status: 201, body: {} },
+    })
+    const router = testRouter()
+    await mountPage(RouterView, { router, path: '/submit-deck' })
+    await soon(() => expect(hasButton('Submit Deck')).toBe(true))
+    expect(reloadIsHeldBack()).toBe(false)
+
+    await fillRequired()
+    expect(reloadIsHeldBack()).toBe(true)
+    const leaving = router.push('/submit-deck-system')
+    await soon(() => expect(confirmDialog()).not.toBeNull())
+    expect(confirmDialog()?.textContent).toContain("This deck hasn't been submitted")
+    await answerConfirm('cancel')
+    await leaving
+    expect(router.currentRoute.value.name).toBe('submit-deck')
+
+    const release = holdAnswer(api, 'POST /decks')
+    await click(button('Submit Deck'))
+    release()
+    await soon(() => expect(hasButton('Submit Deck')).toBe(false))
+    expect(reloadIsHeldBack()).toBe(false)
   })
 
   it('sends the trimmed deck for review and thanks the submitter', async () => {
@@ -112,7 +219,7 @@ describe('SubmitDeckView', () => {
 
     await fillRequired()
     await choose(labeled('Deck System'), 'Thoth — 78 cards')
-    await typeInto(labeled('Additional Cards (optional)'), '2')
+    await enterNumber(labeled('Additional Cards (optional)'), 2)
     await typeInto(labeled('Purchase URL (optional)'), ' https://example.test/wild ')
     api.mockClear()
     await click(button('Submit Deck'))
@@ -147,7 +254,7 @@ describe('SubmitDeckView', () => {
     await fillRequired()
     await click(button('Submit Deck'))
 
-    expect(errorBox()?.textContent.trim()).toBe('Too many submissions. Try again later.')
+    expect(alerts()).toEqual(['Too many submissions. Try again later.'])
     expect(hasButton('Submit Deck')).toBe(true)
     expect(toasts()).toEqual([])
   })
@@ -167,6 +274,6 @@ describe('SubmitDeckView', () => {
     await fillRequired()
     await click(button('Submit Deck'))
 
-    expect(errorBox()?.textContent.trim()).toBe(NETWORK_ERROR_MESSAGE)
+    expect(alerts()).toEqual([NETWORK_ERROR_MESSAGE])
   })
 })

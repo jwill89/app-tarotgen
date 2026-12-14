@@ -94,7 +94,12 @@ class StatsService
         ];
     }
 
-    /** @return array{freeDraw:int,spread:int,custom:int} */
+    /**
+     * Readings whose reading_info isn't JSON are in no type, and in neither of
+     * the top lists: json_extract() on one is an error that would fail them all.
+     *
+     * @return array{freeDraw:int,spread:int,custom:int}
+     */
     private function byType(): array
     {
         $row = $this->row(
@@ -102,7 +107,8 @@ class StatsService
                 SUM(CASE WHEN json_extract(reading_info, '$.spread') IS NULL THEN 1 ELSE 0 END) AS free_draw,
                 SUM(CASE WHEN json_extract(reading_info, '$.spread.spread_id') > 0 THEN 1 ELSE 0 END) AS spread,
                 SUM(CASE WHEN json_extract(reading_info, '$.spread.spread_id') = 0 THEN 1 ELSE 0 END) AS custom
-             FROM readings"
+             FROM readings
+             WHERE json_valid(reading_info)"
         );
 
         return [
@@ -118,6 +124,7 @@ class StatsService
         $rows = $this->rows(
             "SELECT json_extract(reading_info, '$.deck_id') AS deck_id, COUNT(*) AS count
              FROM readings
+             WHERE json_valid(reading_info)
              GROUP BY deck_id
              ORDER BY count DESC
              LIMIT 10"
@@ -148,7 +155,7 @@ class StatsService
         $rows = $this->rows(
             "SELECT json_extract(reading_info, '$.spread.name') AS name, COUNT(*) AS count
              FROM readings
-             WHERE json_extract(reading_info, '$.spread.spread_id') > 0
+             WHERE CASE WHEN json_valid(reading_info) THEN json_extract(reading_info, '$.spread.spread_id') > 0 END
              GROUP BY name
              ORDER BY count DESC
              LIMIT 10"

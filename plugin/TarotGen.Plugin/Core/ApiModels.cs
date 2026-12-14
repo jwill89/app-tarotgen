@@ -28,6 +28,10 @@ public sealed class Deck
     /// <summary>The most cards a free draw can take from this deck.</summary>
     public int MaxDrawCount(bool withAdditionalCards)
         => Math.Max(1, this.EffectiveTotalCards + (withAdditionalCards ? this.AdditionalCards : 0));
+
+    /// <summary>A free draw's count brought within what this deck can give.</summary>
+    public int ClampDrawCount(int count, bool withAdditionalCards)
+        => Math.Clamp(count, 1, this.MaxDrawCount(withAdditionalCards));
 }
 
 /// <summary>One position within a spread layout.</summary>
@@ -86,8 +90,9 @@ public sealed class ReadingInfo
 
 /// <summary>
 /// A reading (POST /api/readings/generate, GET /api/readings/{id}). When a
-/// password reading is viewed by a non-owner the API returns only
-/// { locked = true, reading_name } — <see cref="Locked"/> guards that.
+/// password reading is viewed by a non-owner the API returns a stub, whose
+/// <see cref="Locked"/> is true: its name and, from a newer server, its id, so
+/// <see cref="ReadingId"/> can't be counted on there.
 /// </summary>
 public sealed class Reading
 {
@@ -101,6 +106,11 @@ public sealed class Reading
     public bool IsFinal { get; set; }
     public bool CanDrawMore { get; set; }
     public bool Locked { get; set; }
+    /// <summary>"link", "password" or "private".</summary>
+    public string? Visibility { get; set; }
+
+    /// <summary>Only its owner can open it, so its code is no use to anyone else.</summary>
+    public bool IsPrivate => this.Visibility == "private";
 }
 
 /// <summary>

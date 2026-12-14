@@ -172,7 +172,7 @@ class ReadingService
         // The reading's deck has been deleted since it was drawn.
         $deck = $this->decks->get((int) ($info['deck_id'] ?? 0));
         if (!($deck instanceof Deck)) {
-            throw new ApiException('InvalidDeckID', 409);
+            throw new ApiException('The deck this reading was drawn from has been deleted, so no more cards can be drawn.', 409);
         }
 
         $total_cards = $deck->getEffectiveTotalCards();

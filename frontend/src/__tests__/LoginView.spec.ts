@@ -280,6 +280,32 @@ describe('LoginView', () => {
       expect(window.location.href).toBe('/api/auth/google?intent=login')
     })
 
+    it('keeps the page that sent the user here through Google, and through a refusal', async () => {
+      vi.stubGlobal('location', { href: 'https://tarotgen.test/login' })
+      stub()
+      const { router } = await mountWithApp(LoginView, {
+        path: '/login?redirect=/account/readings?page=2&oauth_error=Canceled.',
+      })
+
+      expect(pageText()).toContain('Canceled.')
+      expect(router.currentRoute.value.query).toEqual({ redirect: '/account/readings?page=2' })
+      await click(button('Sign in with Google'))
+
+      expect(window.location.href).toBe(
+        '/api/auth/google?intent=login&redirect=%2Faccount%2Freadings%3Fpage%3D2',
+      )
+    })
+
+    it('carries that page along to Create an Account', async () => {
+      stub()
+      await mountWithApp(LoginView, { path: '/login?redirect=/daily' })
+
+      const link = [...document.body.querySelectorAll('a')].find(
+        (a) => text(a) === 'Create an Account',
+      )
+      expect(link?.getAttribute('href')).toBe('/register?redirect=/daily')
+    })
+
     it('shows the error Google sign-in came back with, and tidies the address', async () => {
       stub()
       const { router } = await mountWithApp(LoginView, {

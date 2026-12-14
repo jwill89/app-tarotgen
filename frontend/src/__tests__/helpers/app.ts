@@ -5,7 +5,7 @@ import { routes } from '@/router/routes'
 import { useUser } from '@/composables/useUser'
 import type { User } from '@/types'
 
-export { problem, problemBody, stubApi } from './api'
+export { holdAnswer, problem, problemBody, stubApi } from './api'
 
 /** A router on the app's real route table (names, meta), without its guards. */
 export function testRouter(): Router {

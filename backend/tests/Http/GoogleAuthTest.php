@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace Tarot\Tests\Http;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Http\Message\ResponseInterface;
 use Routes\Internal\GoogleAuthController;
 use Tarot\Repository\PasskeyRepository;
 use Tarot\Repository\UserRepository;
+use Tarot\Service\AuthService;
+use Tarot\Service\GoogleAccounts;
 use Tarot\Service\GoogleOAuthService;
 use Tarot\Service\SignInMethods;
 use Tarot\Structure\User;
@@ -23,6 +26,7 @@ use Tarot\Data\UserData;
  * with $this->profile.
  */
 #[CoversClass(GoogleAuthController::class)]
+#[CoversClass(GoogleAccounts::class)]
 #[CoversClass(GoogleOAuthService::class)]
 #[CoversClass(SignInMethods::class)]
 #[CoversClass(UserRepository::class)]
@@ -192,16 +196,154 @@ final class GoogleAuthTest extends HttpTestCase
         $this->assertProblem(401, $this->post('/auth/login', ['email' => 'reader@example.test', 'password' => '']));
     }
 
-    public function testSigningInLinksAndActivatesAnExistingAccountWithThatEmail(): void
+    public function testSigningInLinksAnExistingAccountWithThatEmailWhichKeepsItsPassword(): void
     {
-        $reader = $this->createUser('reader@example.test', active: false);
+        $reader = $this->createUser('reader@example.test');
 
         $this->assertRedirect('/', [], $this->completeFlow('login'));
 
         $this->assertSame($reader->user_id, $this->signedInUser()['user_id']);
         $this->assertTrue($this->user($reader->user_id)->google_linked);
-        $this->assertTrue($this->user($reader->user_id)->is_active);
+        $this->assertTrue($this->user($reader->user_id)->has_password);
         $this->assertSame(1, $this->rowCount('users'));
+    }
+
+    public function testAnAccountNobodyActivatedBecomesGooglesAloneWithoutTheSignUpsPasswordOrLinks(): void
+    {
+        // Somebody signs up with an address that isn't theirs and waits for its
+        // owner to come in through Google.
+        $auth = $this->service(AuthService::class);
+        $password = 'test-only-' . bin2hex(random_bytes(8));
+        $registered = $auth->register('reader@example.test', 'Planted', $password);
+        $this->assertTrue($registered['ok']);
+        $activation = $this->tokenIn($registered['activation_link'] ?? '');
+        $reset = $this->tokenIn($auth->requestPasswordReset('reader@example.test')['reset_link'] ?? '');
+
+        $this->assertRedirect('/', [], $this->completeFlow('login'));
+
+        $me = $this->signedInUser();
+        $this->assertSame([true, true, false], [$me['is_active'], $me['google_linked'], $me['has_password']]);
+        $this->assertSame(1, $this->rowCount('users'));
+
+        $this->useSessionCookie(null);
+        $this->assertProblem(401, $this->post('/auth/login', ['email' => 'reader@example.test', 'password' => $password]));
+        $this->assertProblem(422, $this->post('/auth/reset-password', ['token' => $reset, 'password' => $password]));
+        $this->assertProblem(422, $this->post('/auth/activate', ['token' => $activation]));
+        $this->assertProblem(401, $this->post('/auth/login', ['email' => 'reader@example.test', 'password' => $password]));
+    }
+
+    public function testAnotherGoogleAccountWithTheSameEmailDoesNotReplaceTheLinkedOne(): void
+    {
+        $reader = $this->createUser('reader@example.test');
+        $this->service(UserRepository::class)->setGoogleId($reader->user_id, 'google-sub-of-old');
+
+        $this->assertRedirect(
+            '/login',
+            ['oauth_error' => 'The account with that email is linked to a different Google account. Log in with that one, or another way you have set up.'],
+            $this->completeFlow('login')
+        );
+
+        $this->assertSame([['google_id' => 'google-sub-of-old']], $this->rows('SELECT google_id FROM users'));
+        $this->assertProblem(401, $this->get('/auth/me'));
+    }
+
+    public function testComingBackTwiceAtOnceMakesOneAccount(): void
+    {
+        $accounts = $this->service(GoogleAccounts::class);
+        foreach (['login', 'register'] as $i => $intent) {
+            $this->profile = ['sub' => "google-sub-{$i}", 'email' => "{$intent}@example.test"] + self::GOOGLE_USER;
+            $this->interleave('users', static function () use ($accounts, $i, $intent): void {
+                $accounts->signIn("google-sub-{$i}", "{$intent}@example.test", 'Reader');
+            });
+
+            $this->assertRedirect('/', [], $this->completeFlow($intent));
+
+            $this->assertInterleaved();
+            $this->assertSame("{$intent}@example.test", $this->signedInUser()['email']);
+            $this->useSessionCookie(null);
+        }
+        $this->assertSame([['display_name' => 'Reader'], ['display_name' => 'Reader1']], $this->rows('SELECT display_name FROM users ORDER BY user_id'));
+    }
+
+    public function testSigningInGoesOnToThePageThatAskedForIt(): void
+    {
+        $page = '/readings/new?deck=3&spread=2#draw';
+
+        $state = $this->startFlow('login', $page);
+        $approved = $this->returnFromGoogle(['code' => self::CODE, 'state' => $state]);
+
+        $this->assertSame(302, $approved->getStatusCode());
+        $this->assertSame($page, $approved->getHeaderLine('Location'));
+        $this->signedInUser();
+
+        $this->useSessionCookie(null);
+        $state = $this->startFlow('register', $page);
+        $this->assertSame($page, $this->returnFromGoogle(['code' => self::CODE, 'state' => $state])->getHeaderLine('Location'));
+    }
+
+    public function testAFailedSignInKeepsThePageForTheNextTry(): void
+    {
+        $page = '/account?tab=apps';
+
+        $state = $this->startFlow('login', $page);
+        $this->assertRedirect('/login', ['oauth_error' => 'access_denied', 'redirect' => $page], $this->returnFromGoogle(['error' => 'access_denied', 'state' => $state]));
+
+        $this->startFlow('login', $page);
+        $this->assertRedirect('/login', self::BAD_STATE + ['redirect' => $page], $this->returnFromGoogle(['code' => self::CODE, 'state' => 'made-up']));
+
+        $this->createUser('reader@example.test');
+        $state = $this->startFlow('register', $page);
+        $this->assertRedirect(
+            '/register',
+            ['oauth_error' => 'An account with that email already exists. Try logging in with Google instead.', 'redirect' => $page],
+            $this->returnFromGoogle(['code' => self::CODE, 'state' => $state])
+        );
+        // It belonged to that try: the next one starts without it.
+        $this->assertRedirect('/', [], $this->completeFlow('login'));
+
+        $this->setEnv('GOOGLE_CLIENT_SECRET', '');
+        $this->assertRedirect(
+            '/register',
+            ['oauth_error' => 'Google OAuth is not configured.', 'redirect' => $page],
+            $this->get('/auth/google?' . http_build_query(['intent' => 'register', 'redirect' => $page]))
+        );
+    }
+
+    /** @return iterable<string,array{string}> */
+    public static function pagesElsewhere(): iterable
+    {
+        yield 'another site' => ['https://elsewhere.example/'];
+        yield 'another site, without the scheme' => ['//elsewhere.example/'];
+        yield 'another site, as browsers read a backslash' => ['/\\elsewhere.example/'];
+        yield 'another site, behind a tab browsers drop' => ["/\t/elsewhere.example/"];
+        yield 'a script' => ['javascript:alert(1)'];
+        yield 'a path from nowhere' => ['login'];
+        yield 'a header of its own' => ["/readings\r\nSet-Cookie: a=b"];
+        yield 'a line break at the end' => ["/readings\n"];
+        yield 'more than any page needs' => ['/' . str_repeat('a', 2001)];
+        yield 'nothing' => [''];
+    }
+
+    #[DataProvider('pagesElsewhere')]
+    public function testOnlyAPageOfThisSiteIsGoneOnTo(string $page): void
+    {
+        $approved = $this->returnFromGoogle(['code' => self::CODE, 'state' => $this->startFlow('login', $page)]);
+
+        $this->assertSame('/', $approved->getHeaderLine('Location'));
+        $this->assertFalse($approved->hasHeader('Set-Cookie'));
+        $this->signedInUser();
+
+        // The session may hold one an older release, or anything else, put there.
+        $this->assertRedirect('/login', ['oauth_error' => 'access_denied'], $this->returnFromGoogle(['error' => 'access_denied', 'state' => $this->startFlow('login', $page)]));
+    }
+
+    public function testAPageSentAsAListCountsAsNone(): void
+    {
+        $response = $this->get('/auth/google?redirect[]=/account');
+        parse_str((string) parse_url($response->getHeaderLine('Location'), PHP_URL_QUERY), $query);
+        $this->assertIsString($query['state'] ?? null);
+
+        $this->assertRedirect('/', [], $this->returnFromGoogle(['code' => self::CODE, 'state' => $query['state']]));
     }
 
     public function testALinkedGoogleAccountSignsInEvenAfterItsEmailChanges(): void
@@ -303,6 +445,43 @@ final class GoogleAuthTest extends HttpTestCase
 
         $this->assertFalse($this->user($reader->user_id)->google_linked);
         $this->assertSame($owner->user_id, $this->service(UserRepository::class)->findByGoogleId('google-sub-1')?->user_id);
+    }
+
+    public function testLinkingASecondGoogleAccountAsksToUnlinkTheFirst(): void
+    {
+        $reader = $this->createUser('reader@example.test');
+        $this->signInAs($reader->user_id);
+        $this->service(UserRepository::class)->setGoogleId($reader->user_id, 'google-sub-of-old');
+
+        $this->assertRedirect(
+            '/account/settings',
+            ['oauth_error' => 'Another Google account is already linked. Unlink it first.'],
+            $this->completeFlow('link')
+        );
+        $this->assertSame([['google_id' => 'google-sub-of-old']], $this->rows('SELECT google_id FROM users'));
+
+        // The same one again is no change, and no error.
+        $this->service(UserRepository::class)->setGoogleId($reader->user_id, 'google-sub-1');
+        $this->assertRedirect('/account/settings', ['oauth_success' => 'Google account linked successfully!'], $this->completeFlow('link'));
+    }
+
+    public function testAGoogleAccountLinkedToTwoPeopleAtOnceGoesToTheFirst(): void
+    {
+        $users = $this->service(UserRepository::class);
+        $other = $this->createUser('other@example.test');
+        $reader = $this->createUser('reader@example.test');
+        $this->signInAs($reader->user_id);
+        $this->interleave('users', static function () use ($users, $other): void {
+            $users->setGoogleId($other->user_id, 'google-sub-1');
+        });
+
+        $this->assertRedirect(
+            '/account/settings',
+            ['oauth_error' => 'That Google account is already linked to a different user.'],
+            $this->completeFlow('link')
+        );
+        $this->assertInterleaved();
+        $this->assertFalse($this->user($reader->user_id)->google_linked);
     }
 
     public function testSigningOutBeforeGoogleAnswersALinkAsksYouToSignInAgain(): void
@@ -422,13 +601,21 @@ final class GoogleAuthTest extends HttpTestCase
     }
 
     /** GET /auth/google; returns the state Google would echo back to the callback. */
-    private function startFlow(string $intent = 'login'): string
+    private function startFlow(string $intent = 'login', ?string $redirect = null): string
     {
-        $response = $this->get('/auth/google?intent=' . $intent);
+        $response = $this->get('/auth/google?' . http_build_query(['intent' => $intent, 'redirect' => $redirect]));
         $this->assertSame(302, $response->getStatusCode());
         parse_str((string) parse_url($response->getHeaderLine('Location'), PHP_URL_QUERY), $query);
         $this->assertIsString($query['state'] ?? null);
         return $query['state'];
+    }
+
+    /** The token in an emailed link. */
+    private function tokenIn(string $link): string
+    {
+        parse_str((string) parse_url($link, PHP_URL_QUERY), $query);
+        $this->assertIsString($query['token'] ?? null);
+        return $query['token'];
     }
 
     /** The whole round trip, with Google approving. */

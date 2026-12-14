@@ -4,6 +4,11 @@
  * position a title and an optional description (what the position asks about,
  * never what a card means). Admin, Create a Spread and My Spreads all use it;
  * given `categories` (admin), it also picks the library category.
+ *
+ * It asks before unsaved work is lost, whether the page is left or the editor
+ * canceled. The page's `save` sends the spread and answers with the result: the
+ * editor shows a refusal itself, and emits `saved` once it went through. A page
+ * that shows the editor in a dialog closes it with `cancel`.
  */
 import { byPrefixAndName } from '@/fontawesome'
 import { ref, computed, watch, useId } from 'vue'
@@ -11,12 +16,26 @@ import type { SpreadCategory, SpreadDraft, SpreadPosition } from '@/types'
 import { renderMarkdown } from '@/utils/markdown'
 import BaseModal from '@/components/BaseModal.vue'
 import BaseSelect from '@/components/BaseSelect.vue'
+import FieldError from '@/components/FieldError.vue'
+import NumberField from '@/components/NumberField.vue'
 import SpreadCanvasEditor from '@/components/SpreadCanvasEditor.vue'
 import type { SpreadSlotBase } from '@/components/spreadCanvas'
+import type { ApiResult } from '@/composables/useApi'
+import { useFormErrors } from '@/composables/useFormErrors'
+import { useKeptRows } from '@/composables/useKeptRows'
+import { useUnsavedChanges } from '@/composables/useUnsavedChanges'
 
 const props = withDefaults(
   defineProps<{
     spread: SpreadDraft | null
+    /** Send the spread, and say how it went. */
+    save: (spread: {
+      name: string
+      description: string
+      card_count: number
+      positions: SpreadPosition[]
+      category_id?: number
+    }) => Promise<ApiResult<unknown>>
     saveLabel?: string
     /** The library categories, to pick one (admin); none given, no picker. */
     categories?: SpreadCategory[]
@@ -28,15 +47,9 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
-  save: [
-    payload: {
-      name: string
-      description: string
-      card_count: number
-      positions: SpreadPosition[]
-      category_id?: number
-    },
-  ]
+  /** The spread was saved, so nothing is left to lose. */
+  saved: []
+  /** The editor was canceled, with nothing to lose or the person letting it go. */
   cancel: []
 }>()
 
@@ -57,8 +70,25 @@ const cardCount = ref(1)
 // captured reference; the canvas is remounted (via editorKey) on each (re)load.
 const slots = ref<EditorSlot[]>([])
 const editorKey = ref(0)
-const error = ref('')
 const saving = ref(false)
+
+const ids = {
+  name: `${uid}-name`,
+  card_count: `${uid}-count`,
+  category_id: `${uid}-category`,
+  description: `${uid}-description`,
+}
+const { errors, formError, check, showRefusal, control } = useFormErrors(ids)
+
+/** The form as loaded or last saved: anything else is unsaved. */
+let savedForm = ''
+const formState = (): string =>
+  JSON.stringify([name.value, description.value, categoryId.value, slots.value])
+
+const { confirmDiscard } = useUnsavedChanges(
+  () => formState() !== savedForm,
+  "Your changes to this spread haven't been saved and will be lost.",
+)
 
 const previewHtml = computed(() => renderMarkdown(description.value))
 const allPlaced = computed(() => slots.value.every((s) => s.placed))
@@ -70,12 +100,16 @@ function emptySlot(): EditorSlot {
   return { title: '', description: '', x: 50, y: 50, rotation: 0, placed: false }
 }
 
+// A card cut by lowering the count keeps its position, for the count going back up.
+const { resize, forget } = useKeptRows(emptySlot)
+
 // ── Initialize from prop ────────────────────────────────────
 function init() {
   name.value = props.spread?.name ?? ''
   description.value = props.spread?.description ?? ''
   categoryId.value = props.spread?.category_id ?? props.categories?.[0]?.category_id ?? null
   slots.value.length = 0
+  forget()
 
   const positions = props.spread?.positions ?? []
   if (positions.length > 0) {
@@ -96,6 +130,7 @@ function init() {
     slots.value.push(emptySlot())
   }
   cardCount.value = slots.value.length
+  savedForm = formState()
   editorKey.value++ // remount the canvas → fresh history / selection / zoom
 }
 
@@ -107,21 +142,17 @@ watch(
   (list) => {
     const first = list?.[0]
     if (categoryId.value === null && first) {
+      const untouched = formState() === savedForm
       categoryId.value = first.category_id
+      if (untouched) {
+        savedForm = formState()
+      }
     }
   },
 )
 
 // ── Card count → resize slots (in place) ────────────────────
-watch(cardCount, (val) => {
-  const target = Math.max(1, Math.min(78, Math.floor(val || 1)))
-  while (slots.value.length < target) {
-    slots.value.push(emptySlot())
-  }
-  while (slots.value.length > target) {
-    slots.value.pop()
-  }
-})
+watch(cardCount, (count) => resize(slots.value, count))
 
 // Keep the card-count field in sync when an undo/redo changes the slot count.
 function onRestore(length: number) {
@@ -129,14 +160,15 @@ function onRestore(length: number) {
 }
 
 // ── Save ────────────────────────────────────────────────────
-function onSave() {
-  error.value = ''
-  if (!name.value.trim()) {
-    error.value = 'Please enter a spread name.'
+async function onSave(): Promise<void> {
+  if (saving.value) {
     return
   }
+  const named = check({ name: !name.value.trim() && 'Enter a name for the spread.' })
   if (!allPlaced.value) {
-    error.value = 'Every card must be placed on the layout before saving.'
+    formError.value = 'Every card must be placed on the layout before saving.'
+  }
+  if (!named || !allPlaced.value) {
     return
   }
 
@@ -153,24 +185,37 @@ function onSave() {
   })
 
   saving.value = true
-  emit('save', {
-    name: name.value.trim(),
-    description: description.value,
-    card_count: slots.value.length,
-    positions,
-    ...(props.categories && categoryId.value !== null ? { category_id: categoryId.value } : {}),
-  })
+  try {
+    const result = await props.save({
+      name: name.value.trim(),
+      description: description.value,
+      card_count: slots.value.length,
+      positions,
+      ...(props.categories && categoryId.value !== null ? { category_id: categoryId.value } : {}),
+    })
+    if (result.ok) {
+      savedForm = formState()
+      emit('saved')
+    } else {
+      showRefusal(result)
+    }
+  } finally {
+    // Even when `save` throws: while this is set the editor can't be saved or closed.
+    saving.value = false
+  }
 }
 
-defineExpose({
-  finishSaving: () => {
-    saving.value = false
-  },
-  setError: (msg: string) => {
-    saving.value = false
-    error.value = msg
-  },
-})
+/** Close the editor, unless there is unsaved work the person would rather keep. */
+async function cancel(): Promise<void> {
+  if (saving.value || !(await confirmDiscard())) {
+    return
+  }
+  // Let go of: leaving the page now asks nothing more.
+  savedForm = formState()
+  emit('cancel')
+}
+
+defineExpose({ cancel })
 </script>
 
 <template>
@@ -178,38 +223,39 @@ defineExpose({
     <div class="columns">
       <div class="column is-8">
         <div class="field">
-          <label :for="uid + '-name'" class="label">Spread Name</label>
-          <input :id="uid + '-name'" v-model="name" class="input" placeholder="e.g. Celtic Cross" />
+          <label :for="ids.name" class="label">Spread Name</label>
+          <input
+            v-bind="control('name')"
+            v-model="name"
+            class="input"
+            placeholder="e.g. Celtic Cross"
+          />
+          <FieldError :control="ids.name" :message="errors.name" />
         </div>
       </div>
       <div class="column is-4">
         <div class="field">
-          <label :for="uid + '-count'" class="label">Number of Cards</label>
-          <input
-            :id="uid + '-count'"
-            v-model.number="cardCount"
-            class="input"
-            type="number"
-            min="1"
-            max="78"
-          />
+          <label :for="ids.card_count" class="label">Number of Cards</label>
+          <NumberField v-bind="control('card_count')" v-model="cardCount" :min="1" :max="78" />
+          <FieldError :control="ids.card_count" :message="errors.card_count" />
         </div>
       </div>
     </div>
 
     <div v-if="categories" class="field">
-      <label :for="uid + '-category'" class="label">Category</label>
+      <label :for="ids.category_id" class="label">Category</label>
       <BaseSelect
-        :id="uid + '-category'"
+        :id="ids.category_id"
         v-model="categoryId"
         :options="categoryOptions"
         placeholder="Choose a category"
       />
       <p class="help">Where the spread library lists it.</p>
+      <FieldError :control="ids.category_id" :message="errors.category_id" />
     </div>
 
     <div class="field">
-      <label :for="uid + '-description'" class="label">
+      <label :for="ids.description" class="label">
         <span :id="uid + '-description-caption'">Description (Markdown)</span>
         <button
           type="button"
@@ -221,7 +267,7 @@ defineExpose({
       </label>
       <textarea
         v-if="!showPreview"
-        :id="uid + '-description'"
+        v-bind="control('description')"
         v-model="description"
         :aria-labelledby="uid + '-description-caption'"
         class="textarea"
@@ -231,6 +277,7 @@ defineExpose({
       <!-- Sanitized by renderMarkdown() (marked + DOMPurify) — see utils/markdown.ts -->
       <!-- eslint-disable-next-line vue/no-v-html -->
       <div v-else class="content box" v-html="previewHtml"></div>
+      <FieldError :control="ids.description" :message="errors.description" />
     </div>
 
     <SpreadCanvasEditor
@@ -287,7 +334,9 @@ defineExpose({
       </template>
     </SpreadCanvasEditor>
 
-    <div v-if="error" class="notification is-danger is-light">{{ error }}</div>
+    <div v-if="formError" class="notification is-danger is-light" role="alert">
+      {{ formError }}
+    </div>
 
     <div class="field is-grouped mt-4">
       <div class="control">
@@ -295,6 +344,7 @@ defineExpose({
           type="button"
           class="button is-success"
           :class="{ 'is-loading': saving }"
+          :disabled="saving"
           @click="onSave"
         >
           <span class="icon"><FontAwesomeIcon :icon="byPrefixAndName.fas['floppy-disk']" /></span>
@@ -302,7 +352,7 @@ defineExpose({
         </button>
       </div>
       <div class="control">
-        <button type="button" class="button" @click="emit('cancel')">Cancel</button>
+        <button type="button" class="button" :disabled="saving" @click="cancel">Cancel</button>
       </div>
     </div>
   </div>

@@ -31,17 +31,20 @@ describe('useCardReports', () => {
     const { submitCardReport } = useCardReports()
     await submitCardReport(input(1, { reason: 'wrong_card', details: '  Shows The Moon.  ' }))
 
-    expect(fetchMock).toHaveBeenCalledWith('/api/card-reports', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        deck_id: 1,
-        card_id: 1,
-        card_name: 'The Star',
-        reason: 'wrong_card',
-        details: 'Shows The Moon.',
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/card-reports',
+      expect.objectContaining({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          deck_id: 1,
+          card_id: 1,
+          card_name: 'The Star',
+          reason: 'wrong_card',
+          details: 'Shows The Moon.',
+        }),
       }),
-    })
+    )
   })
 
   it('marks the card reported on success', async () => {

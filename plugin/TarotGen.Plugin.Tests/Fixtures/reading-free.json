@@ -11,7 +11,7 @@
       { "card_id": 51, "reversed": false, "card_name": "Ace of Swords" }
     ]
   },
-  "reading_time": "2026-11-13 19:22:10",
+  "reading_time": "2026-11-13T19:22:10Z",
   "reading_name": null,
   "reading_notes": null,
   "reader": "Guest",
@@ -20,5 +20,5 @@
   "can_draw_more": false,
   "locked": false,
   "visibility": "link",
-  "expires_at": "2026-12-13 19:22:10"
+  "expires_at": "2026-12-13T19:22:10Z"
 }

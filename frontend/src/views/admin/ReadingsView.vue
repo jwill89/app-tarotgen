@@ -4,6 +4,8 @@ import AdminSearchField from '@/components/admin/AdminSearchField.vue'
 import { byPrefixAndName } from '@/fontawesome'
 import { ref, computed, watch, onMounted } from 'vue'
 import { useAdminApi } from '@/composables/useApi'
+import { adminListFrom } from '@/composables/useAdminList'
+import { useBusyRows } from '@/composables/useBusyRows'
 import { endpoints } from '@/api/endpoints'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToasts } from '@/composables/useToasts'
@@ -27,8 +29,19 @@ const api = useAdminApi()
 const { confirm } = useConfirm()
 const toasts = useToasts()
 
-const allReadings = ref<ReadingSummary[]>([])
-const loading = ref(true)
+const readings = adminListFrom<ReadingSummary, undefined>(
+  'the readings',
+  async () => {
+    const result = await api.getResult<{ rows: ReadingSummary[]; total: number }>(
+      endpoints.admin.readings.list + '?limit=100000&offset=0',
+    )
+    return result.ok
+      ? { rows: result.data.rows, failure: null }
+      : { rows: null, failure: result.status === 401 ? null : result.error }
+  },
+  undefined,
+)
+const { isBusy, run } = useBusyRows<string>()
 const page = ref(1)
 const perPage = ref(50)
 const perPageOptions = [25, 50, 100, 200]
@@ -39,7 +52,7 @@ const {
   sortDir,
   rows: sortedReadings,
   toggleSort,
-} = useDataTable(allReadings, {
+} = useDataTable(() => readings.rows, {
   searchText: (r) => `${r.reading_id} ${r.deck_name} ${r.spread_name} ${r.display_name}`,
   sortAccessors: {
     reading_time: (r) => r.reading_time,
@@ -67,6 +80,11 @@ watch(totalPages, (tp) => {
   }
 })
 
+// A new search shows its first matches, not whichever page the last one was on.
+watch(search, () => {
+  page.value = 1
+})
+
 const pagedReadings = computed(() => {
   const start = (safePage.value - 1) * perPage.value
   return sortedReadings.value.slice(start, start + perPage.value)
@@ -79,17 +97,6 @@ const cleanBusy = ref(false)
 const cleanOptions = [7, 14, 30, 60, 90, 180, 365]
 const perPageSelectOptions = perPageOptions.map((n) => ({ value: n, label: String(n) }))
 const cleanDaySelectOptions = cleanOptions.map((d) => ({ value: d, label: `${d} days` }))
-
-async function fetchReadings() {
-  loading.value = true
-  const data = await api.get<{ rows: ReadingSummary[]; total: number }>(
-    endpoints.admin.readings.list + '?limit=100000&offset=0',
-  )
-  if (data) {
-    allReadings.value = data.rows
-  }
-  loading.value = false
-}
 
 function scrollToTop() {
   window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -110,34 +117,49 @@ async function deleteReading(reading: ReadingSummary) {
     return
   }
 
-  const result = await api.del(
-    endpoints.admin.readings.byId(reading.reading_id),
-    'Reading deleted.',
-  )
-  if (result) {
-    allReadings.value = allReadings.value.filter((r) => r.reading_id !== reading.reading_id)
-  }
+  await run(reading.reading_id, async () => {
+    const deleted = await api.del(
+      endpoints.admin.readings.byId(reading.reading_id),
+      'Reading deleted.',
+    )
+    if (deleted) {
+      readings.rows = readings.rows.filter((r) => r.reading_id !== reading.reading_id)
+    }
+  })
 }
 
 async function cleanOldReadings() {
+  if (cleanBusy.value) {
+    return
+  }
   cleanBusy.value = true
-  const result = await api.del<{ success: boolean; deleted: number }>(
-    endpoints.admin.readings.clean(cleanDays.value),
-  )
-  cleanBusy.value = false
-
-  if (result) {
-    toasts.success(`Cleaned ${result.deleted} guest reading(s) older than ${cleanDays.value} days.`)
-    cleanModalActive.value = false
-    await fetchReadings()
+  try {
+    const result = await api.del<{ success: boolean; deleted: number }>(
+      endpoints.admin.readings.clean(cleanDays.value),
+    )
+    if (result) {
+      toasts.success(
+        `Cleaned ${result.deleted} guest reading(s) older than ${cleanDays.value} days.`,
+      )
+      cleanModalActive.value = false
+      void readings.load()
+    }
+  } finally {
+    cleanBusy.value = false
   }
 }
 
-onMounted(fetchReadings)
+onMounted(() => {
+  void readings.load()
+})
 </script>
 
 <template>
-  <AdminListPage title="Manage Readings" subtitle="Browse and manage all saved readings.">
+  <AdminListPage
+    title="Manage Readings"
+    subtitle="Browse and manage all saved readings."
+    :list="readings"
+  >
     <template #actions>
       <button type="button" class="button is-danger" @click="cleanModalActive = true">
         <span class="icon"><FontAwesomeIcon :icon="byPrefixAndName.fas['broom']" /></span>
@@ -150,166 +172,156 @@ onMounted(fetchReadings)
       placeholder="Search by reading ID, deck, spread, or user..."
     />
 
-    <p v-if="loading" class="has-text-grey">
-      <span class="icon"><FontAwesomeIcon :icon="byPrefixAndName.fas['spinner']" spin /></span>
-      <span>Loading readings…</span>
-    </p>
-
-    <template v-else>
-      <div class="level mb-4">
-        <div class="level-left">
-          <div class="level-item">
-            <div class="field has-addons">
-              <p class="control">
-                <span class="button is-static">Per page</span>
-              </p>
-              <p class="control">
-                <BaseSelect
-                  v-model="perPage"
-                  :options="perPageSelectOptions"
-                  aria-label="Per page"
-                />
-              </p>
-            </div>
+    <div class="level mb-4">
+      <div class="level-left">
+        <div class="level-item">
+          <div class="field has-addons">
+            <p class="control">
+              <span class="button is-static">Per page</span>
+            </p>
+            <p class="control">
+              <BaseSelect v-model="perPage" :options="perPageSelectOptions" aria-label="Per page" />
+            </p>
           </div>
         </div>
       </div>
+    </div>
 
-      <PaginationRoot
-        v-if="totalPages > 1"
-        v-model:page="page"
-        :total="totalFiltered"
-        :items-per-page="perPage"
-        :sibling-count="1"
-        show-edges
-        :default-page="1"
-        class="mb-4"
-      >
-        <PaginationList v-slot="{ items }" class="pagination-list-reka">
-          <PaginationPrev class="button is-small">‹</PaginationPrev>
-          <template v-for="(item, i) in items" :key="i">
-            <PaginationListItem
-              v-if="item.type === 'page'"
-              :value="item.value"
-              class="button is-small"
-            >
-              {{ item.value }}
-            </PaginationListItem>
-            <PaginationEllipsis v-else :index="i" class="pagination-ellipsis"
-              >&hellip;</PaginationEllipsis
-            >
-          </template>
-          <PaginationNext class="button is-small">›</PaginationNext>
-        </PaginationList>
-      </PaginationRoot>
+    <PaginationRoot
+      v-if="totalPages > 1"
+      v-model:page="page"
+      :total="totalFiltered"
+      :items-per-page="perPage"
+      :sibling-count="1"
+      show-edges
+      :default-page="1"
+      class="mb-4"
+    >
+      <PaginationList v-slot="{ items }" class="pagination-list-reka">
+        <PaginationPrev class="button is-small">‹</PaginationPrev>
+        <template v-for="(item, i) in items" :key="i">
+          <PaginationListItem
+            v-if="item.type === 'page'"
+            :value="item.value"
+            class="button is-small"
+          >
+            {{ item.value }}
+          </PaginationListItem>
+          <PaginationEllipsis v-else :index="i" class="pagination-ellipsis"
+            >&hellip;</PaginationEllipsis
+          >
+        </template>
+        <PaginationNext class="button is-small">›</PaginationNext>
+      </PaginationList>
+    </PaginationRoot>
 
-      <div class="settings-panel">
-        <div class="table-container">
-          <table class="table is-fullwidth is-hoverable is-striped">
-            <thead>
-              <tr>
-                <SortableTh
-                  label="Date"
-                  sort-key="reading_time"
-                  :active-key="sortKey"
-                  :dir="sortDir"
-                  @sort="toggleSort"
-                />
-                <SortableTh
-                  label="Reading ID"
-                  sort-key="reading_id"
-                  :active-key="sortKey"
-                  :dir="sortDir"
-                  @sort="toggleSort"
-                />
-                <SortableTh
-                  label="User"
-                  sort-key="display_name"
-                  :active-key="sortKey"
-                  :dir="sortDir"
-                  @sort="toggleSort"
-                />
-                <SortableTh
-                  label="Spread"
-                  sort-key="spread_name"
-                  :active-key="sortKey"
-                  :dir="sortDir"
-                  @sort="toggleSort"
-                />
-                <SortableTh
-                  label="Deck"
-                  sort-key="deck_name"
-                  :active-key="sortKey"
-                  :dir="sortDir"
-                  @sort="toggleSort"
-                />
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="reading in pagedReadings" :key="reading.reading_id">
-                <td>{{ formatDateTime(reading.reading_time) }}</td>
-                <td>
-                  <code>{{ reading.reading_id }}</code>
-                </td>
-                <td>{{ reading.display_name }}</td>
-                <td>{{ reading.spread_name || '—' }}</td>
-                <td>{{ reading.deck_name }}</td>
-                <td>
-                  <div class="row-actions">
-                    <IconButton
-                      :icon="byPrefixAndName.fas['eye']"
-                      label="View"
-                      @click="viewReading(reading)"
-                    />
-                    <IconButton
-                      :icon="byPrefixAndName.fas['trash']"
-                      label="Delete"
-                      intent="danger"
-                      @click="deleteReading(reading)"
-                    />
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+    <div class="settings-panel">
+      <div class="table-container">
+        <table class="table is-fullwidth is-hoverable is-striped">
+          <thead>
+            <tr>
+              <SortableTh
+                label="Date"
+                sort-key="reading_time"
+                :active-key="sortKey"
+                :dir="sortDir"
+                @sort="toggleSort"
+              />
+              <SortableTh
+                label="Reading ID"
+                sort-key="reading_id"
+                :active-key="sortKey"
+                :dir="sortDir"
+                @sort="toggleSort"
+              />
+              <SortableTh
+                label="User"
+                sort-key="display_name"
+                :active-key="sortKey"
+                :dir="sortDir"
+                @sort="toggleSort"
+              />
+              <SortableTh
+                label="Spread"
+                sort-key="spread_name"
+                :active-key="sortKey"
+                :dir="sortDir"
+                @sort="toggleSort"
+              />
+              <SortableTh
+                label="Deck"
+                sort-key="deck_name"
+                :active-key="sortKey"
+                :dir="sortDir"
+                @sort="toggleSort"
+              />
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="reading in pagedReadings" :key="reading.reading_id">
+              <td>{{ formatDateTime(reading.reading_time) }}</td>
+              <td>
+                <code>{{ reading.reading_id }}</code>
+              </td>
+              <td>{{ reading.display_name }}</td>
+              <td>{{ reading.spread_name || '—' }}</td>
+              <td>{{ reading.deck_name }}</td>
+              <td>
+                <div class="row-actions">
+                  <IconButton
+                    :icon="byPrefixAndName.fas['eye']"
+                    label="View"
+                    @click="viewReading(reading)"
+                  />
+                  <IconButton
+                    :icon="byPrefixAndName.fas['trash']"
+                    label="Delete"
+                    intent="danger"
+                    :loading="isBusy(reading.reading_id)"
+                    @click="deleteReading(reading)"
+                  />
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
+    </div>
 
-      <PaginationRoot
-        v-if="totalPages > 1"
-        v-model:page="page"
-        :total="totalFiltered"
-        :items-per-page="perPage"
-        :sibling-count="1"
-        show-edges
-        :default-page="1"
-        class="mt-4"
-        @update:page="scrollToTop"
-      >
-        <PaginationList v-slot="{ items }" class="pagination-list-reka">
-          <PaginationPrev class="button is-small">‹</PaginationPrev>
-          <template v-for="(item, i) in items" :key="i">
-            <PaginationListItem
-              v-if="item.type === 'page'"
-              :value="item.value"
-              class="button is-small"
-            >
-              {{ item.value }}
-            </PaginationListItem>
-            <PaginationEllipsis v-else :index="i" class="pagination-ellipsis"
-              >&hellip;</PaginationEllipsis
-            >
-          </template>
-          <PaginationNext class="button is-small">›</PaginationNext>
-        </PaginationList>
-      </PaginationRoot>
+    <PaginationRoot
+      v-if="totalPages > 1"
+      v-model:page="page"
+      :total="totalFiltered"
+      :items-per-page="perPage"
+      :sibling-count="1"
+      show-edges
+      :default-page="1"
+      class="mt-4"
+      @update:page="scrollToTop"
+    >
+      <PaginationList v-slot="{ items }" class="pagination-list-reka">
+        <PaginationPrev class="button is-small">‹</PaginationPrev>
+        <template v-for="(item, i) in items" :key="i">
+          <PaginationListItem
+            v-if="item.type === 'page'"
+            :value="item.value"
+            class="button is-small"
+          >
+            {{ item.value }}
+          </PaginationListItem>
+          <PaginationEllipsis v-else :index="i" class="pagination-ellipsis"
+            >&hellip;</PaginationEllipsis
+          >
+        </template>
+        <PaginationNext class="button is-small">›</PaginationNext>
+      </PaginationList>
+    </PaginationRoot>
 
-      <p class="has-text-grey mt-3">
-        Showing {{ pagedReadings.length }} of {{ totalFiltered.toLocaleString() }} readings (page
-        {{ safePage }} of {{ totalPages }}).
-      </p>
-    </template>
+    <p class="has-text-grey mt-3">
+      Showing {{ pagedReadings.length }} of {{ totalFiltered.toLocaleString() }} readings (page
+      {{ safePage }} of {{ totalPages }}).
+    </p>
   </AdminListPage>
 
   <BaseModal

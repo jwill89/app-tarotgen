@@ -16,11 +16,14 @@ describe('useSubmissions', () => {
     const res = await useSubmissions().submitSpread(spread)
 
     expect(res.ok).toBe(true)
-    expect(fetchMock).toHaveBeenCalledWith('/api/spreads', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(spread),
-    })
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/spreads',
+      expect.objectContaining({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(spread),
+      }),
+    )
   })
 
   it("shows the server's rate-limit message as is", async () => {

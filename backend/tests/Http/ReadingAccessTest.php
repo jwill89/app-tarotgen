@@ -82,7 +82,9 @@ final class ReadingAccessTest extends HttpTestCase
         $this->signInAs($this->createUser('stranger@example.test')->user_id);
         $response = $this->get("/readings/{$id}");
 
-        $this->assertSame(['locked' => true, 'reading_name' => 'Private'], $this->assertJsonResponse(200, $response));
+        $stub = $this->assertJsonResponse(200, $response);
+        $this->assertDocumented('get', '/readings/{reading_id}', 200, $stub);
+        $this->assertSame(['locked' => true, 'reading_id' => $id, 'reading_name' => 'Private'], $stub);
         $this->assertSame('private, no-store', $response->getHeaderLine('Cache-Control'));
     }
 
@@ -135,6 +137,25 @@ final class ReadingAccessTest extends HttpTestCase
         // ...but the password unlocks the session, not the reading.
         $this->useSessionCookie(null);
         $this->assertTrue($this->assertJsonResponse(200, $this->get("/readings/{$id}"))['locked']);
+    }
+
+    public function testChangingThePasswordLocksOutWhoeverUnlockedItBefore(): void
+    {
+        $owner = $this->createUser('owner@example.test');
+        $this->signInAs($owner->user_id);
+        $id = $this->generate(['reading_name' => 'Private', 'password' => self::PASSWORD]);
+        $ownersBrowser = $this->sessionCookie();
+        $this->useSessionCookie(null);
+        $this->assertJsonResponse(200, $this->post("/readings/{$id}/unlock", ['password' => self::PASSWORD]));
+        $visitor = $this->sessionCookie();
+
+        $this->useSessionCookie($ownersBrowser);
+        $this->assertJsonResponse(200, $this->request('PATCH', "/account/readings/{$id}", ['visibility' => 'password', 'password' => 'a new one']));
+
+        $this->useSessionCookie($visitor);
+        $this->assertTrue($this->assertJsonResponse(200, $this->get("/readings/{$id}"))['locked']);
+        $this->assertJsonResponse(200, $this->post("/readings/{$id}/unlock", ['password' => 'a new one']));
+        $this->assertFalse($this->assertJsonResponse(200, $this->get("/readings/{$id}"))['locked']);
     }
 
     public function testUnlockingAReadingWithNoPasswordJustReturnsIt(): void

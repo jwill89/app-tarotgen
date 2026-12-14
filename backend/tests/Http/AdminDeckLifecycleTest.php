@@ -5,13 +5,16 @@ declare(strict_types=1);
 namespace Tarot\Tests\Http;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use Routes\Internal\AdminDeckController;
 use Tarot\Data\DeckData;
 use Tarot\Data\DeckSystemData;
 use Tarot\Repository\DeckRepository;
+use Tarot\Exception\UnknownReferenceException;
 use Tarot\Service\CardImageService;
+use Tarot\Service\DeckInput;
 use Tarot\Structure\Deck;
 
 /**
@@ -21,6 +24,8 @@ use Tarot\Structure\Deck;
 #[CoversClass(AdminDeckController::class)]
 #[CoversClass(DeckRepository::class)]
 #[CoversClass(DeckData::class)]
+#[CoversClass(DeckInput::class)]
+#[CoversClass(UnknownReferenceException::class)]
 final class AdminDeckLifecycleTest extends HttpTestCase
 {
     private int $systemId;
@@ -233,12 +238,75 @@ final class AdminDeckLifecycleTest extends HttpTestCase
         $this->assertSame([], $this->rows("SELECT 1 FROM decks WHERE name = 'Ghost'"));
     }
 
-    public function testDeletingADeckThatIsAlreadyGoneStillSucceeds(): void
+    public function testDeletingADeckThatIsAlreadyGoneIsNotFound(): void
     {
         $deck = $this->storeDeck('Thoth');
 
         $this->assertSame(204, $this->request('DELETE', "/admin/decks/{$deck->deck_id}")->getStatusCode());
-        $this->assertSame(204, $this->request('DELETE', "/admin/decks/{$deck->deck_id}")->getStatusCode());
+        $again = $this->request('DELETE', "/admin/decks/{$deck->deck_id}");
+        $this->assertSame('Deck not found', $this->assertDocumentedProblem('delete', '/admin/decks/{deck_id}', 404, $again));
+        $this->assertSame(0, $this->rowCount('decks'));
+    }
+
+    public function testADeckThatCannotBeDeletedIsReportedNotTakenForGone(): void
+    {
+        $deck = $this->storeDeck('Thoth');
+        $this->db->exec("CREATE TRIGGER no_delete BEFORE DELETE ON decks BEGIN SELECT RAISE(ABORT, 'disk error'); END");
+
+        $this->assertProblem(500, $this->request('DELETE', "/admin/decks/{$deck->deck_id}"));
+
+        $this->assertSame(1, $this->rowCount('decks'));
+    }
+
+    /**
+     * @return iterable<string,array{array<string,mixed>,string,non-empty-string}>
+     */
+    public static function refusedDecks(): iterable
+    {
+        $additional = 'Additional cards must be a whole number from 0 to 200.';
+        $system = 'Deck system must be a whole number';
+        yield 'fewer than no additional cards' => [['additional_cards' => -1], 'body.additional_cards', $additional];
+        yield 'too many additional cards' => [['additional_cards' => 201], 'body.additional_cards', $additional];
+        yield 'additional cards in words' => [['additional_cards' => 'two'], 'body.additional_cards', $additional];
+        yield 'a system that does not exist' => [['deck_system_id' => 999], 'body.deck_system_id', 'There is no such deck system.'];
+        yield 'a system that is a word' => [['deck_system_id' => 'RWS'], 'body.deck_system_id', $system];
+        yield 'no system' => [['deck_system_id' => null], 'body.deck_system_id', $system];
+    }
+
+    /**
+     * @param array<string,mixed> $fields
+     * @param non-empty-string $message
+     */
+    #[DataProvider('refusedDecks')]
+    public function testADeckWithACountOrSystemThatCannotBeIsRefused(array $fields, string $location, string $message): void
+    {
+        $deck = $this->storeDeck('Thoth');
+
+        $created = $this->post('/admin/decks', ['name' => 'Marseille'] + $fields);
+        $this->assertDocumentedProblem('post', '/admin/decks', 422, $created);
+        $this->assertSame([$location], array_keys($this->problemErrors($created)));
+        $this->assertStringStartsWith($message, $this->problemErrors($created)[$location]);
+
+        $updated = $this->request('PATCH', "/admin/decks/{$deck->deck_id}", ['name' => 'Renamed'] + $fields);
+        $this->assertDocumentedProblem('patch', '/admin/decks/{deck_id}', 422, $updated);
+        $this->assertSame([$location], array_keys($this->problemErrors($updated)));
+
+        $this->assertSame(
+            [['name' => 'Thoth', 'deck_system_id' => $this->systemId, 'additional_cards' => 0]],
+            $this->rows('SELECT name, deck_system_id, additional_cards FROM decks')
+        );
+    }
+
+    public function testADeckForASystemDeletedMeanwhileIsRefused(): void
+    {
+        $this->interleave('decks', function (): void {
+            $this->db->exec('DELETE FROM deck_systems');
+        });
+
+        $response = $this->post('/admin/decks', ['name' => 'Thoth', 'deck_system_id' => $this->systemId]);
+
+        $this->assertInterleaved();
+        $this->assertSame('There is no such deck system.', $this->assertProblem(422, $response));
         $this->assertSame(0, $this->rowCount('decks'));
     }
 

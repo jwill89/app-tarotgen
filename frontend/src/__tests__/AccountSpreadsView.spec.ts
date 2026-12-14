@@ -7,7 +7,16 @@ import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import { useToasts } from '@/composables/useToasts'
 import { useConfirm } from '@/composables/useConfirm'
 import { useUserSpreads } from '@/composables/useUserSpreads'
-import { mountWithApp, cleanup, stubApi, signIn, testUser, problem } from './helpers/app'
+import {
+  mountWithApp,
+  cleanup,
+  holdAnswer,
+  stubApi,
+  signIn,
+  testUser,
+  problem,
+} from './helpers/app'
+import { soon } from '../../../shared/test/web/wait.js'
 import type { UserSpread } from '@/types'
 
 // The view inside what App.vue gives it: the TooltipProvider its Tooltips need
@@ -89,6 +98,9 @@ describe('AccountSpreadsView', () => {
     useUserSpreads().userSpreads.value = []
     useToasts().toasts.value = []
     useConfirm().settle(false)
+    // Mounted outside a RouterView, so the editor's leave guard has no route to
+    // watch, which vue-router warns about.
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
   afterEach(cleanup)
 
@@ -127,7 +139,74 @@ describe('AccountSpreadsView', () => {
     expect(first?.getAttribute('href')).toBe('/create-spread')
   })
 
+  it("says when the spreads couldn't be loaded, not that there are none, and tries again", async () => {
+    let up = false
+    stubApi({
+      'GET /account/spreads': () =>
+        up ? { body: [spread(1, 'Two Paths')] } : { status: 503, body: problem('Down.') },
+    })
+    await mountWithApp(Page, { path: '/account/spreads' })
+
+    expect(text(document.body.querySelector('[role="alert"]')!)).toContain(
+      "Couldn't load your spreads.",
+    )
+    expect(pageText()).not.toContain("You haven't created any personal spreads yet.")
+
+    up = true
+    await click(button('Try again'))
+
+    expect(names()).toEqual(['Two Paths'])
+    expect(document.body.querySelector('[role="alert"]')).toBeNull()
+  })
+
   describe('editing', () => {
+    it.each([
+      [
+        'Escape',
+        () =>
+          editDialog()!.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+          ),
+      ],
+      ['Cancel', () => button('Cancel', editDialog()!).click()],
+    ])('asks before %s drops an edit', async (_how, close) => {
+      stubApi({ 'GET /account/spreads': { body: [spread(1, 'Two Paths')] } })
+      await mountWithApp(Page, { path: '/account/spreads' })
+      await click(button('Edit', row('Two Paths')))
+      const nameField = field('Spread Name')
+      nameField.value = 'Three Paths'
+      nameField.dispatchEvent(new Event('input'))
+
+      close()
+      await flushPromises()
+      expect(confirmDialog()?.textContent).toContain(
+        "Your changes to this spread haven't been saved and will be lost.",
+      )
+      await answer('Keep Editing')
+      expect(field('Spread Name').value).toBe('Three Paths')
+
+      close()
+      await flushPromises()
+      await answer('Discard Changes')
+      expect(editDialog()).toBeNull()
+      expect(names()).toEqual(['Two Paths'])
+    })
+
+    it('keeps the edit when the session has ended, and says how to save it', async () => {
+      stubApi({
+        'GET /account/spreads': { body: [spread(1, 'Two Paths')] },
+        'PUT /account/spreads/1': { status: 401, body: problem('Not authenticated') },
+      })
+      await mountWithApp(Page, { path: '/account/spreads' })
+      await click(button('Edit', row('Two Paths')))
+
+      await click(button('Save Changes'))
+
+      expect(text(editDialog()!)).toContain(
+        'Your session has ended. Sign in again in another tab, then try again.',
+      )
+    })
+
     it('saves the edited spread and shows its new name', async () => {
       const api = stubApi({
         'GET /account/spreads': { body: [spread(1, 'Two Paths')] },
@@ -246,7 +325,7 @@ describe('AccountSpreadsView', () => {
     it('sends the spread for review once the user confirms', async () => {
       const api = stubApi({
         'GET /account/spreads': { body: [spread(1, 'Two Paths')] },
-        'POST /account/spreads/1/submit': { status: 201 },
+        'POST /account/spreads/1/submit': { status: 201, body: { success: true } },
       })
       await mountWithApp(Page, { path: '/account/spreads' })
 
@@ -256,6 +335,27 @@ describe('AccountSpreadsView', () => {
 
       expect(api).toHaveBeenCalledTimes(2)
       expect(toastMessages()).toEqual(['Spread submitted for review!'])
+    })
+
+    it('can be sent again, or deleted, only once the first answer is in', async () => {
+      const api = stubApi({
+        'GET /account/spreads': { body: [spread(1, 'Two Paths'), spread(2, 'Crossroads')] },
+        'POST /account/spreads/1/submit': { status: 201, body: { success: true } },
+      })
+      await mountWithApp(Page, { path: '/account/spreads' })
+      const release = holdAnswer(api, 'POST /account/spreads/1/submit')
+
+      await click(button('Submit as public spread', row('Two Paths')))
+      await answer('Submit for Review')
+
+      expect(button('Submit as public spread', row('Two Paths')).disabled).toBe(true)
+      expect(button('Delete', row('Two Paths')).disabled).toBe(true)
+      expect(button('Submit as public spread', row('Crossroads')).disabled).toBe(false)
+
+      release()
+      await soon(() =>
+        expect(button('Submit as public spread', row('Two Paths')).disabled).toBe(false),
+      )
     })
 
     it('sends nothing when the user cancels', async () => {

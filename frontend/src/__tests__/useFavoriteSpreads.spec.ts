@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { useFavoriteSpreads } from '@/composables/useFavoriteSpreads'
 import { useToasts } from '@/composables/useToasts'
-import { stubApi, problem } from './helpers/app'
+import { stubApi, problem, signIn, testUser } from './helpers/app'
 
 const toastMessages = () => useToasts().toasts.value.map((t) => t.message)
 
@@ -59,8 +59,30 @@ describe('useFavoriteSpreads', () => {
     expect(toastMessages()).toEqual(["Couldn't load your favorite spreads. Database is locked."])
   })
 
+  it("never shows one reader's favorites to the next at the same browser", async () => {
+    const answers: ((r: Response) => void)[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>((resolve) => answers.push(resolve))),
+    )
+    const { favorites, fetchFavorites } = useFavoriteSpreads()
+    favorites.value = [{ spread_type: 'public', spread_id: 3 }]
+    const first = fetchFavorites()
+
+    signIn(testUser({ user_id: 8 }))
+    expect(favorites.value).toEqual([])
+    const second = fetchFavorites()
+    answers[0]?.(new Response(JSON.stringify([{ spread_type: 'public', spread_id: 3 }])))
+    await first
+    expect(favorites.value).toEqual([])
+
+    answers[1]?.(new Response(JSON.stringify([{ spread_type: 'public', spread_id: 5 }])))
+    await second
+    expect(favorites.value).toEqual([{ spread_type: 'public', spread_id: 5 }])
+  })
+
   it('stars a spread by POSTing its kind and id', async () => {
-    const api = stubApi({ 'POST /account/favorites': { status: 201 } })
+    const api = stubApi({ 'POST /account/favorites': { status: 201, body: { success: true } } })
     const { toggleFavorite, isFavorite } = useFavoriteSpreads()
 
     expect(await toggleFavorite('personal', 8)).toBe(true)

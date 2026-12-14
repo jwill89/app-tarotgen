@@ -182,9 +182,17 @@ describe('AccountSettingsView', () => {
       expect(calledWith(api)).toEqual(['GET /account/tokens'])
     })
 
-    it('changes the password and clears the form', async () => {
-      const api = stub({ 'POST /account/change-password': { body: { message: 'Changed.' } } })
+    it('changes the password, clears the form and shows the apps that unlinked', async () => {
+      let linked = [pluginToken(1, 'FFXIV plugin')]
+      const api = stub({
+        'GET /account/tokens': () => ({ body: linked }),
+        'POST /account/change-password': () => {
+          linked = [pluginToken(1, 'FFXIV plugin', '2026-10-28T10:00:00Z')]
+          return { body: { message: 'Changed.' } }
+        },
+      })
       await mountSettings()
+      expect(button('Revoke')).toBeTruthy()
 
       await type('Current Password', 'old pass')
       await type('New Password', 'a new passphrase')
@@ -199,6 +207,22 @@ describe('AccountSettingsView', () => {
       expect(
         ['Current Password', 'New Password', 'Confirm New Password'].map((f) => field(f).value),
       ).toEqual(['', '', ''])
+      expect(pageText()).toMatch(/FFXIV plugin.*· Revoked/)
+    })
+
+    it('changes it once, however often the form is sent', async () => {
+      const api = stub({ 'POST /account/change-password': { body: { message: 'Changed.' } } })
+      const { wrapper } = await mountSettings()
+      await type('Current Password', 'old pass')
+      await type('New Password', 'a new passphrase')
+      await type('Confirm New Password', 'a new passphrase')
+      const form = wrapper.findAll('form').find((f) => f.find('#cur-pw').exists())
+
+      void form?.trigger('submit')
+      void form?.trigger('submit')
+      await flushPromises()
+
+      expect(calledWith(api).filter((c) => c === 'POST /account/change-password')).toHaveLength(1)
     })
 
     it('keeps what was typed and says why when the change is refused', async () => {
@@ -251,7 +275,10 @@ describe('AccountSettingsView', () => {
       signIn(testUser({ google_linked: true }))
       const refusal =
         'That would leave you no way to sign in. First turn password login back on or add a passkey.'
-      stub({ 'POST /auth/google/unlink': { status: 409, body: problem(refusal) } })
+      stub({
+        'POST /auth/google/unlink': { status: 409, body: problem(refusal) },
+        'GET /auth/me': { body: { user: testUser({ google_linked: true }) } },
+      })
       await mountSettings()
 
       await click(button('Unlink Google'))
@@ -393,6 +420,41 @@ describe('AccountSettingsView', () => {
       expect(pageText()).toContain('Laptop')
       expect(pageText()).toContain(`Added ${formatDate('2026-09-01T10:00:00Z')}`)
       expect(pageText()).not.toContain('No passkeys registered yet.')
+    })
+
+    it("says when they couldn't be loaded, rather than that there are none, and tries again", async () => {
+      supportPasskeys()
+      let down = true
+      stub({
+        'GET /auth/passkeys': () =>
+          down ? { status: 503, body: problem('Down.') } : { body: [passkey(3, 'Phone')] },
+      })
+      await mountSettings()
+
+      expect(pageText()).toContain("Couldn't load your passkeys.")
+      expect(pageText()).not.toContain('No passkeys registered yet.')
+
+      down = false
+      await click(button('Try again'))
+
+      expect(pageText()).toContain('Phone')
+      expect(pageText()).not.toContain("Couldn't load your passkeys.")
+    })
+
+    it('takes a passkey already removed in another tab off the list', async () => {
+      supportPasskeys()
+      stub({
+        'GET /auth/passkeys': { body: [passkey(3, 'Phone'), passkey(4, 'Laptop')] },
+        'DELETE /auth/passkeys/3': { status: 404, body: problem('Passkey not found.') },
+        'GET /auth/me': { body: { user: testUser({ has_passkeys: true }) } },
+      })
+      await mountSettings()
+
+      await click([...document.body.querySelectorAll<HTMLElement>('[aria-label="Remove"]')][0]!)
+      await answer('Remove')
+
+      expect(pageText()).not.toContain('Phone')
+      expect(pageText()).toContain('Laptop')
     })
 
     it('says when there are none yet', async () => {
@@ -662,6 +724,26 @@ describe('AccountSettingsView', () => {
       await mountSettings()
 
       expect(pageText()).toContain('No linked apps.')
+    })
+
+    it("says when they couldn't be loaded, rather than that none are linked, and tries again", async () => {
+      let down = true
+      stub({
+        'GET /account/tokens': () =>
+          down
+            ? { status: 503, body: problem('Down.') }
+            : { body: [pluginToken(1, 'FFXIV plugin')] },
+      })
+      await mountSettings()
+
+      expect(pageText()).toContain("Couldn't load your linked apps.")
+      expect(pageText()).not.toContain('No linked apps.')
+
+      down = false
+      await click(button('Try again'))
+
+      expect(pageText()).toContain('FFXIV plugin')
+      expect(pageText()).not.toContain("Couldn't load your linked apps.")
     })
 
     it('revokes an app once the user confirms, then reloads the list', async () => {

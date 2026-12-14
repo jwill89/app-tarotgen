@@ -24,6 +24,24 @@ watch(
   { deep: true },
 )
 
+/**
+ * Run `forget` whenever the tab's account changes: signed out, expired, or
+ * signed in as someone else. For state kept for the tab's life that belongs to
+ * one reader (their spreads, their favorites), which the next must never see.
+ */
+export function onAccountChange(forget: () => void): void {
+  watch(() => currentUser.value?.user_id, forget, { flush: 'sync' })
+}
+
+/** Long enough for a slow phone, short enough that a page never waits on it for good. */
+const SESSION_CHECK_TIMEOUT = 8_000
+
+/**
+ * Counts session checks, sign-ins and sign-outs, so a check's answer counts only
+ * while it is the latest word: one begun before a sign-in can't undo it.
+ */
+let sessionTurn = 0
+
 export interface RegisterResult {
   ok: boolean
   errors?: string[]
@@ -53,10 +71,35 @@ interface LoginResponse {
 export function useUser() {
   const isLoggedIn = computed(() => currentUser.value !== null)
 
-  /** Revalidate the session against the server. */
-  async function fetchMe(): Promise<void> {
-    const res = await apiRequest<MeResponse>(endpoints.auth.me)
-    currentUser.value = res.ok ? (res.data.user ?? null) : null
+  /**
+   * Revalidate the session against the server. Only its own answer, the user or
+   * "not signed in", changes who the tab believes is signed in: an outage or a
+   * dropped connection says nothing about the session.
+   *
+   * @returns Whether the server answered.
+   */
+  async function fetchMe(): Promise<boolean> {
+    const turn = ++sessionTurn
+    const res = await apiRequest<MeResponse | null>(endpoints.auth.me, {
+      signal: AbortSignal.timeout(SESSION_CHECK_TIMEOUT),
+    })
+    const answered = res.ok ? res.data !== null : res.status === 401
+    if (answered && turn === sessionTurn) {
+      currentUser.value = res.ok ? (res.data?.user ?? null) : null
+    }
+    return answered
+  }
+
+  /**
+   * Whether the reader this tab takes for signed in no longer is: asked after a
+   * refusal, because the server can only say that the thing isn't theirs.
+   */
+  async function sessionEnded(): Promise<boolean> {
+    if (!isLoggedIn.value) {
+      return false
+    }
+    await fetchMe()
+    return !isLoggedIn.value
   }
 
   async function register(
@@ -85,9 +128,10 @@ export function useUser() {
     return { ok: false, errors: errors.length > 0 ? errors : [res.error] }
   }
 
+  /** `refused`: the server turned the link down, so trying the same one again won't help. */
   async function activate(
     token: string,
-  ): Promise<{ ok: boolean; message?: string; error?: string }> {
+  ): Promise<{ ok: boolean; message?: string; error?: string; refused?: boolean }> {
     const res = await apiRequest<MessageResponse>(
       endpoints.auth.activate,
       sendJson('POST', { token }),
@@ -95,7 +139,7 @@ export function useUser() {
     )
     return res.ok
       ? { ok: true, message: typeof res.data.message === 'string' ? res.data.message : undefined }
-      : { ok: false, error: res.error }
+      : { ok: false, error: res.error, refused: res.status === 422 }
   }
 
   async function requestPasswordReset(
@@ -124,6 +168,10 @@ export function useUser() {
       sendJson('POST', { token, password }),
       'Reset failed.',
     )
+    if (res.ok && isLoggedIn.value) {
+      // The reset ended every session of its account, which may be this one.
+      await fetchMe()
+    }
     return res.ok
       ? { ok: true, message: typeof res.data.message === 'string' ? res.data.message : undefined }
       : { ok: false, error: res.error }
@@ -147,27 +195,49 @@ export function useUser() {
     )
 
     if (res.ok) {
+      sessionTurn++
       currentUser.value = res.data.user ?? null
       return { ok: true }
     }
     return { ok: false, error: res.error }
   }
 
-  async function logout(): Promise<void> {
-    // Best-effort: clear local state regardless of the server's response.
-    await apiRequest(endpoints.auth.logout, { method: 'POST' })
+  /** Take the user a sign-in or an account change answered with. */
+  function setUser(user: User): void {
+    sessionTurn++
+    currentUser.value = user
+  }
+
+  /**
+   * End the session. The tab signs out only once the server has: while the
+   * cookie still works, the next person at this browser is signed in with it.
+   * An already expired session counts as ended.
+   */
+  async function logout(): Promise<{ ok: boolean; error?: string }> {
+    const res = await apiRequest(
+      endpoints.auth.logout,
+      { method: 'POST' },
+      "Couldn't sign you out. Please try again.",
+    )
+    if (!res.ok && res.status !== 401) {
+      return { ok: false, error: res.error }
+    }
+    sessionTurn++
     currentUser.value = null
+    return { ok: true }
   }
 
   return {
     currentUser,
     isLoggedIn,
     fetchMe,
+    sessionEnded,
     register,
     activate,
     requestPasswordReset,
     resetPassword,
     login,
+    setUser,
     logout,
   }
 }

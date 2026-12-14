@@ -104,6 +104,7 @@ describe('ResetPasswordView', () => {
     await click(button('Update Password'))
 
     expect(pageText()).toContain('This reset link is invalid or has expired.')
+    expect(link('request a new link')).toBe('/forgot-password')
     expect(field('New Password').value).toBe('a new passphrase')
   })
 

@@ -57,7 +57,7 @@ final class ReadingPayloadsTest extends HttpTestCase
 
         $this->useSessionCookie(null);
         $locked = $this->assertJsonResponse(200, $this->get("/readings/{$id}"));
-        $this->assertSame(['locked' => true, 'reading_name' => 'Private'], $locked);
+        $this->assertSame(['locked' => true, 'reading_id' => $id, 'reading_name' => 'Private'], $locked);
         $this->assertDocumented('get', '/readings/{reading_id}', 200, $locked);
 
         $unlocked = $this->assertJsonResponse(200, $this->post("/readings/{$id}/unlock", ['password' => 'open sesame']));

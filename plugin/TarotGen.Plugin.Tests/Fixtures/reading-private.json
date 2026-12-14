@@ -1,0 +1,25 @@
+{
+  "reading_id": "71d3c09e5a",
+  "reading_info": {
+    "deck_id": 7,
+    "draw": [
+      { "card_id": 1, "reversed": false, "card_name": "Rider" },
+      { "card_id": 2, "reversed": false, "card_name": "Clover" },
+      { "card_id": 3, "reversed": false, "card_name": "Ship" }
+    ]
+  },
+  "reading_time": "2026-11-03T07:02:19Z",
+  "reading_name": null,
+  "reading_notes": null,
+  "reader": "Mira Ashgrove",
+  "is_owner": true,
+  "is_final": true,
+  "can_draw_more": false,
+  "locked": false,
+  "visibility": "private",
+  "expires_at": null,
+  "question": null,
+  "querent": null,
+  "tags": [],
+  "hide_user": false
+}

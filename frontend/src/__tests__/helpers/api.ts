@@ -108,3 +108,24 @@ export function stubApi(handlers: Record<string, ApiHandler>): Mock {
   vi.stubGlobal('fetch', mock)
   return mock
 }
+
+/**
+ * Hold back the next answer to one of `api`'s calls (`'GET /readings/abc123'`,
+ * as stubApi's keys), to see a page while it waits or after it has moved on.
+ * Returns what lets the answer through.
+ */
+export function holdAnswer(api: Mock, call: string): () => void {
+  const answer = api.getMockImplementation()
+  let release = () => {}
+  let held: Promise<void> | null = new Promise((resolve) => (release = resolve))
+  api.mockImplementation(async (input: string, init?: RequestInit) => {
+    const { pathname } = new URL(input, 'https://tarotgen.test')
+    if (held && `${init?.method ?? 'GET'} ${pathname.replace(/^\/api/, '')}` === call) {
+      const waiting = held
+      held = null
+      await waiting
+    }
+    return answer?.(input, init)
+  })
+  return release
+}

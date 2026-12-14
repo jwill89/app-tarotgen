@@ -21,7 +21,8 @@ internal static class Scenes
     private static readonly Vector2 Narrow = new(460, 780);
 
     // The readings the site answers with, besides My Readings.
-    private static readonly string[] Readings = ["reading-spread.json", "reading-celtic-cross.json", "reading-free.json"];
+    private static readonly string[] Readings =
+        ["reading-spread.json", "reading-celtic-cross.json", "reading-free.json", "reading-private.json", "reading-unplaced.json"];
 
     // The Three of Cups, reversed, as the spread reading has it in its second place.
     private static readonly DrawCard ThreeOfCups = new() { CardId = 39, Reversed = true, CardName = "Three of Cups" };
@@ -74,10 +75,67 @@ internal static class Scenes
         yield return Reading("reading-free-draw", Opening, "0c55e8a2d6");
         yield return Reading("reading-locked", Opening, "5e3a0d7c92");
         yield return Reading("reading-not-found", Opening, "deadbeef01");
+        yield return Reading("reading-not-found-after-another", Opening, "4f9c2a7b1e", then: stage => stage.Main.ShowReading("deadbeef01"));
+        yield return Reading("reading-unreadable-code", Opening, "???");
+        yield return Reading("reading-loading", Opening, "4f9c2a7b1e", who: stage =>
+        {
+            Keyed(stage);
+            stage.Site.Hold("GET /readings/4f9c2a7b1e");
+        });
+        yield return Reading("reading-private", Opening, "71d3c09e5a", Linked);
+        yield return Reading("reading-unplaced", Opening, "c81f4e6d20", Linked);
+        yield return Reading("reading-spread-images-failed", Opening, "4f9c2a7b1e", who: stage =>
+        {
+            Keyed(stage);
+            stage.Faces.Failing.Add(CardSize.Small);
+        });
+        yield return Reading("reading-free-draw-images-failed", Opening, "0c55e8a2d6", who: stage =>
+        {
+            Keyed(stage);
+            stage.Faces.Failing.Add(CardSize.Small);
+        });
+
+        // Drawn as the linked account, and the site not locking it.
+        yield return NewReading("reading-not-locked", Opening, stage =>
+        {
+            Linked(stage);
+            stage.Config.DefaultDeckId = 1;
+            stage.Site.Answer("POST /readings/generate", "reading-unfinished.json", HttpStatusCode.Created);
+            stage.Site.Answer("POST /readings/5b0e7d2c94/finalize", "problem-not-finalized.json", HttpStatusCode.Conflict);
+        }, then: stage => stage.Main.StartGenerate());
+        // Drawn with a spread the site no longer has.
+        yield return NewReading("reading-spread-gone", Opening, stage =>
+        {
+            Keyed(stage);
+            stage.Config.DefaultSpreadId = 6;
+            stage.Site.Answer("POST /readings/generate", "reading-free.json", HttpStatusCode.Created);
+        }, then: stage => stage.Main.StartGenerate());
 
         // The lightbox over the spread reading, with its report form, and the site turning a
         // report down.
         yield return Reading("lightbox", Opening, "4f9c2a7b1e", then: stage => stage.Panel.OpenLightbox(1, ThreeOfCups, "Present"));
+        yield return Reading("lightbox-loading", Opening, "4f9c2a7b1e",
+            who: stage =>
+            {
+                Keyed(stage);
+                stage.Faces.Coming.Add(CardSize.Full);
+            },
+            then: stage => stage.Panel.OpenLightbox(1, ThreeOfCups, "Present"));
+        yield return Reading("lightbox-failed", Opening, "4f9c2a7b1e",
+            who: stage =>
+            {
+                Keyed(stage);
+                stage.Faces.Failing.Add(CardSize.Full);
+                stage.Faces.Failing.Add(CardSize.Small);
+            },
+            then: stage => stage.Panel.OpenLightbox(1, ThreeOfCups, "Present"));
+        yield return Reading("lightbox-full-size-failed", Opening, "4f9c2a7b1e",
+            who: stage =>
+            {
+                Keyed(stage);
+                stage.Faces.Failing.Add(CardSize.Full);
+            },
+            then: stage => stage.Panel.OpenLightbox(1, ThreeOfCups, "Present"));
         yield return Reading("lightbox-report", Opening, "4f9c2a7b1e", then: stage =>
         {
             stage.Panel.OpenLightbox(1, ThreeOfCups, "Present");
@@ -123,7 +181,20 @@ internal static class Scenes
         yield return NewReading("new-reading-site-down", Opening, stage =>
         {
             Keyed(stage);
-            stage.Site.Answer("GET /decks", "problem-unavailable.json", HttpStatusCode.ServiceUnavailable);
+            stage.Site.Answer("GET /decks", "problem-server-error.json", HttpStatusCode.InternalServerError);
+        });
+        yield return NewReading("new-reading-default-spread-gone", Opening, stage =>
+        {
+            Keyed(stage);
+            stage.Config.DefaultSpreadId = 404;
+        });
+        // The draw came back after the player had opened another reading.
+        yield return NewReading("new-reading-drawn-meanwhile", Opening, Keyed, then: stage =>
+        {
+            stage.Main.StartGenerate();
+            stage.Main.ShowReading("0c55e8a2d6");
+            stage.Settle();
+            stage.Main.Show(MainWindow.Tab.NewReading);
         });
 
         yield return new("my-readings", Opening, stage =>
@@ -131,6 +202,17 @@ internal static class Scenes
             Linked(stage);
             stage.Main.Show(MainWindow.Tab.MyReadings);
         });
+        // The site no longer takes the account link, on each tab that says so.
+        static void Refused(Stage stage, MainWindow.Tab tab)
+        {
+            stage.Site.Answer("GET /account/readings", "problem-not-authenticated.json", HttpStatusCode.Unauthorized);
+            Linked(stage);
+            stage.Main.Show(tab);
+        }
+
+        yield return new("my-readings-link-lost", Opening, stage => Refused(stage, MainWindow.Tab.MyReadings));
+        yield return new("settings-link-lost", Opening, stage => Refused(stage, MainWindow.Tab.MyReadings),
+            Then: stage => stage.Main.Show(MainWindow.Tab.Settings));
 
         yield return new("settings-linked", Opening, stage =>
         {
@@ -147,6 +229,8 @@ internal static class Scenes
         // The first-run pop-ups: a new install's welcome, and the notice an install from before
         // draw keys gets once.
         yield return new("onboarding", Opening, stage => stage.Config.OnboardingComplete = false);
+        // Connecting from the welcome lands where the link's progress is.
+        yield return new("onboarding-connecting", Opening, _ => { }, Then: stage => stage.Main.StartLink());
         yield return new("draw-key-notice", Opening, stage => stage.Config.DrawKeyNoticeSeen = false);
     }
 }

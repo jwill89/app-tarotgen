@@ -3,6 +3,7 @@
 namespace Tarot\Structure;
 
 use OpenApi\Spec as OAS;
+use Tarot\Utility\Clock;
 
 /**
  * Properties use asymmetric visibility (PHP 8.4): reads are public
@@ -13,6 +14,13 @@ use OpenApi\Spec as OAS;
 #[OAS\Schema(description: 'A saved reading as stored — what the account pages and custom-reading creation return. Viewing a reading returns ReadingView instead.')]
 class Reading extends AbstractStructure
 {
+    /**
+     * A guest reading has no owner to ask, so anyone holding its link may lay out
+     * its cards, but only for this long after the draw: past it, a link shared
+     * for others to read can't be used to rearrange it.
+     */
+    private const int GUEST_ARRANGE_SECONDS = 86400;
+
     #[OAS\Property(schema: new OAS\Schema(type: 'string'))]
     public private(set) string $reading_id = '';
 
@@ -95,6 +103,34 @@ class Reading extends AbstractStructure
     public function isVisibleTo(?int $userId): bool
     {
         return $this->visibility !== 'private' || $this->isOwnedBy($userId);
+    }
+
+    /**
+     * Whether $userId (null for a guest) may lay out its cards: its owner, or
+     * anyone for a guest reading drawn in the last day. Nobody once it's final.
+     */
+    public function isArrangeableBy(?int $userId): bool
+    {
+        if ($this->is_final) {
+            return false;
+        }
+
+        return $this->user_id === null
+            ? $this->reading_time > Clock::in(-self::GUEST_ARRANGE_SECONDS)
+            : $this->isOwnedBy($userId);
+    }
+
+    /**
+     * reading_info decoded. A row that isn't a JSON object reads as a reading
+     * with no cards, so it can't take down a list it appears in.
+     *
+     * @return array<mixed>
+     */
+    public function info(): array
+    {
+        $decoded = json_decode($this->reading_info, true);
+
+        return (is_array($decoded) ? $decoded : []) + ['deck_id' => 0, 'draw' => []];
     }
 
     public function setReadingId(string $reading_id): self
@@ -180,12 +216,6 @@ class Reading extends AbstractStructure
     #[\Override]
     public function jsonSerialize(): array
     {
-        $data = parent::jsonSerialize();
-
-        // Decode the JSON string so it becomes a nested object in the response.
-        $decoded = json_decode($this->reading_info, true, 512, JSON_THROW_ON_ERROR);
-        $data['reading_info'] = is_array($decoded) ? $decoded : [];
-
-        return $data;
+        return array_replace(parent::jsonSerialize(), ['reading_info' => $this->info()]);
     }
 }

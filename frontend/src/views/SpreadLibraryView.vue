@@ -14,22 +14,23 @@ import { useSpreads } from '@/composables/useSpreads'
 import { useUserSpreads } from '@/composables/useUserSpreads'
 import { useUser } from '@/composables/useUser'
 import { useToasts } from '@/composables/useToasts'
+import { countCards } from '@/utils/deck'
 import { renderMarkdown, markdownExcerpt } from '@/utils/markdown'
 import type { Spread } from '@/types'
 import BaseModal from '@/components/BaseModal.vue'
+import LoadFailed from '@/components/LoadFailed.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import SpreadLayoutPreview from '@/components/SpreadLayoutPreview.vue'
 
 const ALL = 'all'
 const EXCERPT_LENGTH = 160
 
-const { spreads, fetchPublicSpreads } = useSpreads()
+const { spreads, spreadsFailed, fetchPublicSpreads } = useSpreads()
 const { copyPublicSpread } = useUserSpreads()
 const { isLoggedIn } = useUser()
 const toasts = useToasts()
 
 const loading = ref(true)
-const loadFailed = ref(false)
 const search = ref('')
 const category = ref<string>(ALL)
 const open = ref<Spread | null>(null)
@@ -37,10 +38,13 @@ const copying = ref(false)
 /** The name the open spread was just copied under, to point at it in My Spreads. */
 const copiedAs = ref<string | null>(null)
 
-onMounted(async () => {
-  loadFailed.value = !(await fetchPublicSpreads())
+async function load(): Promise<void> {
+  loading.value = true
+  await fetchPublicSpreads()
   loading.value = false
-})
+}
+
+onMounted(load)
 
 /**
  * "All", then each category that holds a spread, in the admins' order: every
@@ -86,12 +90,8 @@ const openPositions = computed(() =>
   open.value ? [...open.value.positions].sort((a, b) => a.order - b.order) : [],
 )
 
-function cards(count: number): string {
-  return count === 1 ? '1 card' : `${count} cards`
-}
-
 function meta(spread: Spread): string {
-  return `${spread.category_name} · ${cards(spread.card_count)}`
+  return `${spread.category_name} · ${countCards(spread.card_count)}`
 }
 
 /** Only a search can empty a tab: each lists the category's spreads. */
@@ -110,17 +110,21 @@ function close(): void {
 }
 
 async function copyOpen(): Promise<void> {
-  if (!open.value || copying.value) {
+  const spread = open.value
+  if (!spread || copying.value) {
     return
   }
   copying.value = true
-  const res = await copyPublicSpread(open.value.spread_id)
+  const res = await copyPublicSpread(spread.spread_id)
   copying.value = false
   if (!res.ok) {
     toasts.error(res.error, { detail: res })
     return
   }
-  copiedAs.value = res.data.name
+  // Another may be open by now; the toast names the one copied.
+  if (open.value === spread) {
+    copiedAs.value = res.data.name
+  }
   toasts.success(`Copied to My Spreads as “${res.data.name}”.`)
 }
 </script>
@@ -147,9 +151,11 @@ async function copyOpen(): Promise<void> {
             <span class="visually-hidden">Loading spreads…</span>
           </div>
 
-          <div v-else-if="loadFailed" class="myst-callout">
-            <p>The spreads couldn't be loaded just now. Please try again in a moment.</p>
-          </div>
+          <LoadFailed
+            v-else-if="spreadsFailed"
+            message="Couldn't load the spreads."
+            @retry="load"
+          />
 
           <div v-else-if="spreads.length === 0" class="myst-callout">
             <p>There are no public spreads yet.</p>

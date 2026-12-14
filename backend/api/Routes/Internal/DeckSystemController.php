@@ -7,9 +7,12 @@ use Routes\Problem;
 use Routes\Middleware\AdminAuth;
 use Slim\Http\ServerRequest as Request;
 use Slim\Http\Response;
+use Tarot\Exception\ApiException;
 use Tarot\Repository\DeckSystemRepository;
 use Tarot\Repository\UserRepository;
+use Tarot\Service\DeckInput;
 use Tarot\Structure\DeckSystem;
+use Tarot\Utility\Input;
 use Tarot\Utility\Session;
 use OpenApi\Spec as OAS;
 
@@ -102,10 +105,15 @@ class DeckSystemController extends AbstractController
                 properties: [
                     new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string')),
                     new OAS\Property(property: 'short_name', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'total_cards', schema: new OAS\Schema(type: 'integer')),
+                    new OAS\Property(property: 'total_cards', schema: new OAS\Schema(description: '78 when left out.', type: 'integer', maximum: DeckSystem::MAX_CARDS, minimum: 1)),
                     new OAS\Property(
                         property: 'cards',
-                        schema: new OAS\Schema(type: 'array', items: new OAS\Schema\Items(properties: [new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string'))]))
+                        schema: new OAS\Schema(
+                            description: 'The cards in order, numbered from 1: at least total_cards of them, each with a name.',
+                            type: 'array',
+                            items: new OAS\Schema\Items(required: ['name'], properties: [new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string'))]),
+                            maxItems: DeckSystem::MAX_CARDS
+                        )
                     ),
                 ]
             )
@@ -118,7 +126,7 @@ class DeckSystemController extends AbstractController
             ),
             new OAS\Response(response: 401, description: 'Not authenticated'),
             new OAS\Response(response: 409, description: 'A deck system with that name already exists'),
-            new OAS\Response(response: 422, description: 'Validation failure'),
+            new OAS\Response(response: 422, description: 'A name, short name or card name is missing, a card count is outside 1 to 200, or there are fewer cards than that count'),
         ]
     )]
     /**
@@ -140,9 +148,8 @@ class DeckSystemController extends AbstractController
         $isAdmin = $user->is_admin;
         $params  = $this->parsedBody($request);
 
-        $name      = trim((string) ($params['name'] ?? ''));
-        $shortName = trim((string) ($params['short_name'] ?? ''));
-        $totalCards = (int) ($params['total_cards'] ?? 78);
+        $name      = trim(Input::string($params['name'] ?? null));
+        $shortName = trim(Input::string($params['short_name'] ?? null));
 
         if ($name === '' || $shortName === '') {
             return Problem::respond(
@@ -156,58 +163,44 @@ class DeckSystemController extends AbstractController
             );
         }
 
-        if ($totalCards < 1) {
-            return Problem::invalid($response, 'body.total_cards', 'Total cards must be at least 1.');
+        try {
+            $fields = DeckInput::deckSystem(['name' => $name, 'short_name' => $shortName, 'total_cards' => $params['total_cards'] ?? 78]);
+            $cards  = self::cards($params['cards'] ?? []);
+        } catch (ApiException $e) {
+            return Problem::fromException($response, $e);
         }
 
-        $cards = $params['cards'] ?? [];
-        if (is_string($cards)) {
-            $decoded = json_decode($cards, true);
-            $cards = is_array($decoded) ? $decoded : [];
+        if (count($cards) < $fields['total_cards']) {
+            return Problem::invalid($response, 'body.cards', "At least {$fields['total_cards']} card entries are required (name is mandatory for each).");
         }
 
-        if (!is_array($cards) || count($cards) < $totalCards) {
-            return Problem::invalid($response, 'body.cards', "At least $totalCards card entries are required (name is mandatory for each).");
-        }
-
-        // Validate that each card has at least a name
-        foreach ($cards as $i => $card) {
-            if (!is_array($card) || trim((string) ($card['name'] ?? '')) === '') {
-                return Problem::invalid($response, "body.cards[{$i}].name", "Card #" . ($i + 1) . " requires a name.");
-            }
-        }
-
-        $system = $this->systems->create([
-            'name'         => $name,
-            'short_name'   => $shortName,
-            'total_cards'  => $totalCards,
-            'approved'     => $isAdmin,
-            'submitted_by' => $user->user_id,
-        ]);
+        $system = $this->systems->create($fields + ['approved' => $isAdmin, 'submitted_by' => $user->user_id], $cards);
 
         // Null only when the name is taken (deck_systems.name is UNIQUE; short_name isn't).
         if ($system === null) {
             return Problem::respond($response, 409, 'A deck system with that name already exists.');
         }
 
-        // Store the cards
-        $cardData = [];
-        foreach ($cards as $i => $card) {
-            $cardData[] = [
-                'card_id'           => $i + 1,
-                'name'              => trim((string) ($card['name'] ?? '')),
-                'keywords'          => $card['keywords'] ?? null,
-                'meaning'           => $card['meaning'] ?? null,
-                'advice'            => $card['advice'] ?? null,
-                'reversed_keywords' => $card['reversed_keywords'] ?? null,
-                'reversed_meaning'  => $card['reversed_meaning'] ?? null,
-                'reversed_advice'   => $card['reversed_advice'] ?? null,
-            ];
+        return $response->withJson($system, 201);
+    }
+
+    /**
+     * The submitted cards, which a form may send as JSON text, numbered by their
+     * place in the list whatever ids came with them.
+     *
+     * @return list<array<string,mixed>>
+     * @throws ApiException 422 at the card at fault.
+     */
+    private static function cards(mixed $cards): array
+    {
+        if (is_string($cards)) {
+            $cards = json_decode($cards, true) ?? [];
+        }
+        if (is_array($cards) && array_is_list($cards)) {
+            $cards = array_map(static fn(mixed $card): mixed => is_array($card) ? array_diff_key($card, ['card_id' => true]) : $card, $cards);
         }
 
-        $this->systems->saveCards($system->deck_system_id, $cardData);
-
-        return $response->withJson($system, 201);
+        return DeckInput::deckSystemCards($cards);
     }
 
     /**

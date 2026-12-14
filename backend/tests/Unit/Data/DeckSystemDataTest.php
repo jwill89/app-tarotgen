@@ -15,7 +15,7 @@ use Tarot\Structure\DeckSystemCard;
 
 /**
  * CRUD for deck systems and their per-system card definitions, including the
- * ON DELETE CASCADE from deck_systems → deck_system_cards. In-memory SQLite.
+ * ON DELETE CASCADE from deck_systems to deck_system_cards. In-memory SQLite.
  */
 #[CoversClass(DeckSystemData::class)]
 #[CoversClass(DeckSystem::class)]
@@ -58,6 +58,7 @@ final class DeckSystemDataTest extends TestCase
                 FOREIGN KEY (deck_system_id) REFERENCES deck_systems(deck_system_id) ON DELETE CASCADE
             )"
         );
+        $this->pdo->exec('CREATE TABLE decks (deck_id INTEGER PRIMARY KEY, deck_system_id INTEGER NOT NULL)');
 
         $this->data = new DeckSystemData($this->pdo);
     }
@@ -179,6 +180,16 @@ final class DeckSystemDataTest extends TestCase
         $this->assertTrue($this->data->delete($system->deck_system_id));
         $this->assertFalse($this->data->delete($system->deck_system_id)); // already gone
         $this->assertSame([], $this->data->retrieve($system->deck_system_id));
+    }
+
+    public function testASystemADeckUsesIsNotDeleted(): void
+    {
+        $system = $this->storeSystem(['name' => 'Used', 'short_name' => 'U']);
+        $this->pdo->exec("INSERT INTO decks (deck_system_id) VALUES ({$system->deck_system_id})");
+
+        $this->assertFalse($this->data->delete($system->deck_system_id));
+
+        $this->assertCount(1, $this->data->retrieve($system->deck_system_id));
     }
 
     // ── Cards ────────────────────────────────────────────────────

@@ -9,8 +9,9 @@ use Routes\Internal\UserController;
 use Tarot\Service\AuthService;
 
 /**
- * The emailed activation link: it works once, before it expires, for activation
- * only, and the database never holds a usable copy of it.
+ * The emailed activation link: it works before it expires, for activation only,
+ * says so kindly when it is opened a second time, and the database never holds a
+ * usable copy of it.
  */
 #[CoversClass(UserController::class)]
 #[CoversClass(AuthService::class)]
@@ -18,7 +19,7 @@ final class ActivationTest extends HttpTestCase
 {
     private const string REFUSED = 'This activation link is invalid or has expired.';
 
-    public function testAnActivationLinkWorksOnce(): void
+    public function testAnActivationLinkActivatesAndOpenedAgainSaysSo(): void
     {
         $token = $this->signUp();
 
@@ -27,7 +28,36 @@ final class ActivationTest extends HttpTestCase
         $this->assertSame(['success' => true, 'message' => 'Your account is now active. You can log in.'], $activated);
         $this->assertSame([['is_active' => 1]], $this->rows('SELECT is_active FROM users'));
 
-        $this->assertSame(self::REFUSED, $this->assertProblem(422, $this->post('/auth/activate', ['token' => $token])));
+        // Opened again, or first by a mail scanner, and even long after.
+        $this->db->exec("UPDATE user_tokens SET expires_at = '2000-01-01T00:00:00Z'");
+        $again = $this->assertJsonResponse(200, $this->post('/auth/activate', ['token' => $token]));
+        $this->assertDocumented('post', '/auth/activate', 200, $again);
+        $this->assertSame(['success' => true, 'message' => 'Your account is already active. You can log in.'], $again);
+    }
+
+    public function testTwoTabsOpeningTheLinkAtOnceBothSucceed(): void
+    {
+        $token = $this->signUp();
+        $this->interleave('users', function () use ($token): void {
+            $this->assertSame('activated', $this->service(AuthService::class)->activate($token));
+        });
+
+        $this->assertSame(
+            'Your account is already active. You can log in.',
+            $this->assertJsonResponse(200, $this->post('/auth/activate', ['token' => $token]))['message']
+        );
+        $this->assertInterleaved();
+    }
+
+    public function testALinkIsNotUsedUpByAnActivationThatFails(): void
+    {
+        $token = $this->signUp();
+        $this->db->exec("CREATE TRIGGER no_activation BEFORE UPDATE OF is_active ON users BEGIN SELECT RAISE(ABORT, 'the disk is full'); END");
+        $this->assertProblem(500, $this->post('/auth/activate', ['token' => $token]));
+
+        $this->db->exec('DROP TRIGGER no_activation');
+        $this->assertJsonResponse(200, $this->post('/auth/activate', ['token' => $token]));
+        $this->assertSame([['is_active' => 1]], $this->rows('SELECT is_active FROM users'));
     }
 
     public function testActivatingDoesNotSignYouIn(): void

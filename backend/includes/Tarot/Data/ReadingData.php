@@ -2,7 +2,6 @@
 
 namespace Tarot\Data;
 
-use Closure;
 use Tarot\Structure\Reading;
 use Tarot\Structure\ReadingSpread;
 use Tarot\Structure\ReadingSummary;
@@ -174,14 +173,39 @@ class ReadingData extends AbstractData
         return $this->retrieve($reading->reading_id);
     }
 
-    /** Verify a view password against the stored hash. */
-    public function verifyPassword(string $reading_id, string $password): bool
+    /**
+     * Check a view password. The right one gives a mark to remember the unlock
+     * by (isUnlockedBy()), which stops working when the password is changed;
+     * anything else gives null.
+     */
+    public function unlock(string $reading_id, #[\SensitiveParameter] string $password): ?string
+    {
+        $hash = $this->passwordHash($reading_id);
+
+        return $hash !== null && password_verify($password, $hash) ? self::unlockMark($hash) : null;
+    }
+
+    /** Whether $mark came from unlocking the reading with the password it has now. */
+    public function isUnlockedBy(string $reading_id, string $mark): bool
+    {
+        $hash = $this->passwordHash($reading_id);
+
+        return $hash !== null && hash_equals(self::unlockMark($hash), $mark);
+    }
+
+    private function passwordHash(string $reading_id): ?string
     {
         $stmt = $this->db->prepare('SELECT password_hash FROM readings WHERE reading_id = :id');
         $stmt->execute([':id' => $reading_id]);
         $hash = $stmt->fetchColumn();
 
-        return is_string($hash) && $hash !== '' && password_verify($password, $hash);
+        return is_string($hash) && $hash !== '' ? $hash : null;
+    }
+
+    /** The salted password hash, hashed again: the session that keeps it never holds the hash itself. */
+    private static function unlockMark(string $passwordHash): string
+    {
+        return hash('sha256', $passwordHash);
     }
 
     /**
@@ -219,73 +243,65 @@ class ReadingData extends AbstractData
             return null;
         }
 
-        $owned = $this->db->prepare('SELECT 1 FROM readings WHERE reading_id = :id AND user_id = :uid');
-        $owned->execute([':id' => $reading_id, ':uid' => $userId]);
-        if ($owned->fetchColumn() === false) {
-            return null;
-        }
-
-        $this->atomically(function () use ($set, $params, $tags, $reading_id): void {
-            if ($set !== []) {
-                $this->db->prepare('UPDATE readings SET ' . implode(', ', $set) . ' WHERE reading_id = :id AND user_id = :uid')
-                    ->execute($params);
+        // The UPDATE carries the owner check; with only tags to write, it sets
+        // the owner to who it already is.
+        $written = $this->atomically(function () use ($set, $params, $tags, $reading_id): bool {
+            $stmt = $this->db->prepare(
+                'UPDATE readings SET ' . implode(', ', $set === [] ? ['user_id = user_id'] : $set)
+                . ' WHERE reading_id = :id AND user_id = :uid'
+            );
+            $stmt->execute($params);
+            if ($stmt->rowCount() === 0) {
+                return false;
             }
             if (is_array($tags)) {
                 $this->db->prepare('DELETE FROM reading_tags WHERE reading_id = :id')->execute([':id' => $reading_id]);
                 $this->insertTags($reading_id, array_values(array_filter($tags, is_string(...))));
             }
+
+            return true;
         });
 
-        return $this->retrieve($reading_id);
+        return $written ? $this->retrieve($reading_id) : null;
     }
 
     /**
-     * Update the reading_info JSON blob for a reading. Optionally scoped to a
-     * specific owner (pass null to allow any reading — e.g. guest readings
-     * identified by ID alone).
+     * Replace what a reading holds, worked out from $seen, the reading as it was
+     * read. A draw, a placement or a finalize that landed since then stands:
+     * this one is refused rather than written over it. Scoped to the owner, or
+     * with null to a reading nobody owns.
+     *
+     * @return Reading|null  The updated reading, or null when it has changed, is
+     *                       final, isn't $userId's or is gone.
      */
-    public function updateReadingInfo(string $reading_id, string $readingInfo, ?int $userId = null): ?Reading
+    public function updateReadingInfo(Reading $seen, string $readingInfo, ?int $userId): ?Reading
     {
-        if ($userId !== null) {
-            $stmt = $this->db->prepare(
-                'UPDATE readings SET reading_info = :info WHERE reading_id = :id AND user_id = :uid'
-            );
-            $stmt->execute([':info' => $readingInfo, ':id' => $reading_id, ':uid' => $userId]);
-        } else {
-            $stmt = $this->db->prepare(
-                'UPDATE readings SET reading_info = :info WHERE reading_id = :id'
-            );
-            $stmt->execute([':info' => $readingInfo, ':id' => $reading_id]);
-        }
+        $stmt = $this->db->prepare(
+            'UPDATE readings SET reading_info = :info
+             WHERE reading_id = :id AND user_id IS :uid AND is_final = 0 AND reading_info = :seen'
+        );
+        $stmt->execute([':info' => $readingInfo, ':id' => $seen->reading_id, ':uid' => $userId, ':seen' => $seen->reading_info]);
 
-        if ($stmt->rowCount() === 0) {
-            return null;
-        }
-
-        return $this->retrieve($reading_id);
+        return $stmt->rowCount() > 0 ? $this->retrieve($seen->reading_id) : null;
     }
 
     /**
      * Mark a reading as final (locked against further draws), scoped to its
-     * owner. One-way: the flag is never cleared. Returns the updated reading, or
-     * null when nothing matched (wrong owner / unknown id).
+     * owner, as long as it still holds what $seen does: nobody locks cards they
+     * haven't been shown. One-way: the flag is never cleared, and setting it
+     * again is harmless.
+     *
+     * @return Reading|null  The final reading, or null when it has changed,
+     *                       isn't $userId's or is gone.
      */
-    public function markFinal(string $reading_id, int $userId): ?Reading
+    public function markFinal(Reading $seen, int $userId): ?Reading
     {
         $stmt = $this->db->prepare(
-            'UPDATE readings SET is_final = 1 WHERE reading_id = :id AND user_id = :uid'
+            'UPDATE readings SET is_final = 1 WHERE reading_id = :id AND user_id = :uid AND reading_info = :seen'
         );
-        $stmt->execute([':id' => $reading_id, ':uid' => $userId]);
+        $stmt->execute([':id' => $seen->reading_id, ':uid' => $userId, ':seen' => $seen->reading_info]);
 
-        // rowCount() is 0 when the value was already 1, so re-read rather than
-        // relying on it. Report success only when the row belongs to this owner
-        // (guards against an unknown id or a non-owner caller).
-        $reading = $this->retrieve($reading_id);
-        if ($reading === null || $reading->user_id !== $userId) {
-            return null;
-        }
-
-        return $reading;
+        return $stmt->rowCount() > 0 ? $this->retrieve($seen->reading_id) : null;
     }
 
     /** Delete a reading, scoped to its owner. Returns true when a row was removed. */
@@ -323,8 +339,8 @@ class ReadingData extends AbstractData
              FROM (
                  SELECT r.reading_id, r.reading_time, r.user_id,
                         COALESCE(u.display_name, 'Guest') AS display_name,
-                        CAST(COALESCE(json_extract(r.reading_info, '$.deck_id'), 0) AS INTEGER) AS deck_id,
-                        COALESCE(json_extract(r.reading_info, '$.spread.name'), '') AS spread_name
+                        CAST(COALESCE(" . self::infoValue('$.deck_id') . ", 0) AS INTEGER) AS deck_id,
+                        COALESCE(" . self::infoValue('$.spread.name') . ", '') AS spread_name
                  FROM readings r
                  LEFT JOIN users u ON r.user_id = u.user_id
                  ORDER BY r.reading_time DESC, r.reading_id DESC
@@ -420,7 +436,7 @@ class ReadingData extends AbstractData
             $params[':text'] = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $filter->text) . '%';
         }
         if ($filter->deckId !== null) {
-            $where[] = "CAST(json_extract(reading_info, '$.deck_id') AS INTEGER) = :deck_id";
+            $where[] = 'CAST(' . self::infoValue('$.deck_id') . ' AS INTEGER) = :deck_id';
             $params[':deck_id'] = $filter->deckId;
         }
         if ($filter->spread !== null) {
@@ -446,35 +462,22 @@ class ReadingData extends AbstractData
         return [implode(' AND ', $where), $params];
     }
 
+    /**
+     * One value out of reading_info, or NULL where the column isn't JSON: a bare
+     * json_extract() there is an error, and one such row would fail every
+     * query that reads the table.
+     */
+    private static function infoValue(string $path): string
+    {
+        return "CASE WHEN json_valid(reading_info) THEN json_extract(reading_info, '{$path}') END";
+    }
+
     /** @param list<string> $tags */
     private function insertTags(string $readingId, array $tags): void
     {
         $stmt = $this->db->prepare('INSERT OR IGNORE INTO reading_tags (reading_id, tag) VALUES (:id, :tag)');
         foreach ($tags as $tag) {
             $stmt->execute([':id' => $readingId, ':tag' => $tag]);
-        }
-    }
-
-    /**
-     * Run $work in a transaction of its own, or as part of the caller's when one
-     * is already open (the retention dry run, a test).
-     *
-     * @param Closure(): void $work
-     */
-    private function atomically(Closure $work): void
-    {
-        if ($this->db->inTransaction()) {
-            $work();
-            return;
-        }
-
-        $this->db->beginTransaction();
-        try {
-            $work();
-            $this->db->commit();
-        } catch (Throwable $e) {
-            $this->db->rollBack();
-            throw $e;
         }
     }
 }

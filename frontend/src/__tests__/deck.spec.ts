@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { cardLabel, defaultDeckId } from '@/utils/deck'
+import { countCards, cardLabel, defaultDeckId } from '@/utils/deck'
 import type { Deck } from '@/types'
 
 /** Minimal Deck stub carrying just the fields defaultDeckId reads. */
@@ -39,5 +39,15 @@ describe('defaultDeckId', () => {
 
   it('otherwise takes the first deck', () => {
     expect(defaultDeckId([deck(4, 'Thoth'), deck(7, 'Marseille')])).toBe(4)
+  })
+})
+
+describe('countCards', () => {
+  it('counts one card as one', () => {
+    expect([countCards(0), countCards(1), countCards(78)]).toEqual([
+      '0 cards',
+      '1 card',
+      '78 cards',
+    ])
   })
 })

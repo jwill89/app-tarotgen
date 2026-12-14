@@ -74,6 +74,27 @@
         border-top-color: #e6c47a;
         animation: app-loading-spin 0.9s linear infinite;
       }
+      /* Shown only when the app still hasn't taken over: its own script may never
+           have arrived, so this much has to work without it. */
+      #app-loading .app-loading__slow {
+        position: absolute;
+        top: calc(50% + 4rem);
+        padding: 0 1rem;
+        color: #e8e3d8;
+        font-family: system-ui, sans-serif;
+        text-align: center;
+        visibility: hidden;
+        animation: app-loading-slow 0s 12s forwards;
+      }
+      #app-loading .app-loading__slow a {
+        color: #e6c47a;
+        text-decoration: underline;
+      }
+      @keyframes app-loading-slow {
+        to {
+          visibility: visible;
+        }
+      }
       @keyframes app-loading-spin {
         to {
           transform: rotate(360deg);
@@ -143,6 +164,9 @@
     <div id="app-loading" role="status" aria-label="Loading">
       <span class="app-loading__ring" aria-hidden="true"></span>
       <img class="app-loading__orb" src="/assets/favicon.svg" alt="" aria-hidden="true" />
+      <p class="app-loading__slow">
+        This is taking longer than it should. <a href="">Reload the page</a>
+      </p>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

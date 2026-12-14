@@ -8,6 +8,18 @@ import type { ProblemDetails, ProblemFieldError } from '@/types'
 /** Shown for transport-level failures (fetch rejected: offline, DNS, CORS, …). */
 export const NETWORK_ERROR_MESSAGE = 'Network error. Please check your connection and try again.'
 
+/** Shown when the server said it went well but what it sent can't be read: cut off, or not JSON. */
+const UNREADABLE_MESSAGE = "The server's answer couldn't be read. Please try again."
+
+/**
+ * How long a request may take, answer included, before it counts as failed. A
+ * connection that goes quiet can otherwise keep a page waiting for good. A
+ * change gets longer: the server may be at work on it, as when it makes a
+ * deck's images, and giving up says nothing of whether it was made.
+ */
+const READ_LIMIT_MS = 60_000
+const CHANGE_LIMIT_MS = 180_000
+
 /** Whether an already-parsed body is one of the API's problem details bodies. */
 function isProblem(body: unknown): body is ProblemDetails {
   return (
@@ -84,20 +96,21 @@ function hasNoBody(res: Response): boolean {
   return headers?.get('content-length') === '0'
 }
 
-/** Parse a JSON body, returning `null` for an empty or non-JSON body. */
-async function parseJsonSafe(res: Response): Promise<unknown> {
+/** Parse a JSON body, returning `undefined` when it can't be read: empty, not JSON, or cut off. */
+async function readJson(res: Response): Promise<unknown> {
   try {
     return await res.json()
   } catch {
-    return null
+    return undefined
   }
 }
 
 /**
  * Core fetch wrapper. Always resolves (never throws): a rejected fetch becomes a
- * `networkError` failure, an error status becomes a failure carrying the server's
- * message, and a 2xx becomes a success carrying the parsed JSON body (or `null`
- * for a 204 No Content).
+ * `networkError` failure, as does one that takes too long or whose answer can't
+ * be read; an error status becomes a failure carrying the server's message, and
+ * a 2xx becomes a success carrying the parsed JSON body (or `null` for a 204 No
+ * Content).
  *
  * `apiFetch` and `useAdminApi` are both built on this; prefer it directly when
  * you need the status or error message rather than just the data.
@@ -107,20 +120,26 @@ export async function apiRequest<T>(
   options?: RequestInit,
   fallbackError = 'Request failed. Please try again.',
 ): Promise<ApiResult<T>> {
+  const limit = options?.method === undefined ? READ_LIMIT_MS : CHANGE_LIMIT_MS
   let res: Response
   try {
-    res = await fetch('/api' + path, options)
+    res = await fetch('/api' + path, {
+      ...options,
+      signal: options?.signal ?? AbortSignal.timeout(limit),
+    })
   } catch {
     return { ok: false, status: 0, data: null, error: NETWORK_ERROR_MESSAGE, networkError: true }
   }
 
-  // Parse the body once; tolerate an empty/non-JSON body (e.g. 204, HTML error).
   // Several DELETE/PATCH endpoints answer 204 No Content with no body, so
   // skip parsing entirely when there is provably nothing to read — calling
   // `res.json()` on an empty body throws.
-  const body = hasNoBody(res) ? null : await parseJsonSafe(res)
+  const body = hasNoBody(res) ? null : await readJson(res)
 
   if (res.ok) {
+    if (body === undefined) {
+      return { ok: false, status: 0, data: null, error: UNREADABLE_MESSAGE, networkError: true }
+    }
     return {
       ok: true,
       status: res.status,
@@ -132,7 +151,7 @@ export async function apiRequest<T>(
   return {
     ok: false,
     status: res.status,
-    data: body,
+    data: body ?? null,
     error: messageFromBody(body, fallbackError),
     networkError: false,
   }

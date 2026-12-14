@@ -6,10 +6,13 @@ use Psr\Http\Message\ResponseInterface;
 use Routes\Problem;
 use Slim\Http\ServerRequest as Request;
 use Slim\Http\Response;
+use Tarot\Exception\ApiException;
 use Tarot\Exception\NameTakenException;
+use Tarot\Exception\UnknownReferenceException;
 use Tarot\Repository\DeckRepository;
 use Tarot\Repository\SpecialCardRepository;
 use Tarot\Service\CardImageService;
+use Tarot\Service\DeckInput;
 use Tarot\Structure\Deck;
 use OpenApi\Spec as OAS;
 
@@ -21,10 +24,6 @@ use OpenApi\Spec as OAS;
 class AdminDeckController extends AbstractController
 {
     private const string NAME_TAKEN = 'A deck with that name already exists';
-
-    /** The range a card's width or height, in its aspect ratio, may take. */
-    private const float ASPECT_MIN = 0.1;
-    private const float ASPECT_MAX = 100000.0;
 
     public function __construct(
         private readonly DeckRepository $decks,
@@ -81,8 +80,8 @@ class AdminDeckController extends AbstractController
                     new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string')),
                     new OAS\Property(property: 'artist', schema: new OAS\Schema(type: 'string')),
                     new OAS\Property(property: 'purchase_url', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'deck_system_id', schema: new OAS\Schema(type: 'integer')),
-                    new OAS\Property(property: 'additional_cards', schema: new OAS\Schema(type: 'integer')),
+                    new OAS\Property(property: 'deck_system_id', schema: new OAS\Schema(description: 'The first system (1) when left out.', type: 'integer')),
+                    new OAS\Property(property: 'additional_cards', schema: new OAS\Schema(type: 'integer', maximum: Deck::MAX_ADDITIONAL_CARDS, minimum: 0)),
                 ]
             )
         ),
@@ -93,26 +92,21 @@ class AdminDeckController extends AbstractController
                 content: new OAS\MediaType\Json(ref: '#/components/schemas/Deck')
             ),
             new OAS\Response(response: 409, description: 'A deck with that name already exists'),
-            new OAS\Response(response: 422, description: 'Name is required'),
+            new OAS\Response(response: 422, description: 'Name is required, additional cards or a card aspect are out of range, or there is no such deck system'),
         ]
     )]
     public function createDeck(Request $request, Response $response): Response|ResponseInterface
     {
-        $params = $this->parsedBody($request);
-
-        if (trim((string) ($params['name'] ?? '')) === '') {
-            return Problem::invalid($response, 'body.name', 'Name is required');
+        try {
+            // Admin-created decks are auto-approved but NOT auto-usable.
+            $deck = $this->decks->create(
+                ['approved' => true, 'usable' => false] + DeckInput::deck($this->parsedBody($request) + ['name' => ''])
+            );
+        } catch (ApiException $e) {
+            return Problem::fromException($response, $e);
+        } catch (UnknownReferenceException $e) {
+            return Problem::invalid($response, 'body.deck_system_id', $e->getMessage());
         }
-
-        $refused = $this->refuseAspect($response, $params);
-        if ($refused !== null) {
-            return $refused;
-        }
-
-        // Admin-created decks are auto-approved but NOT auto-usable.
-        $params['approved'] = true;
-        $params['usable']   = false;
-        $deck = $this->decks->create($params);
 
         // Null only when the name is taken (decks.name is UNIQUE).
         if ($deck === null) {
@@ -197,37 +191,6 @@ class AdminDeckController extends AbstractController
         return $response->withJson($this->cardImages->generateForDeck($deck_id));
     }
 
-    #[OAS\Operation\Post(
-        path: '/admin/decks/images',
-        summary: 'Generate missing or stale web images for all decks',
-        tags: ['Admin · Decks'],
-        security: [new OAS\Security\Requirement(scheme: 'sessionCookie')],
-        responses: [
-            new OAS\Response(
-                response: 200,
-                description: 'Per-card totals across decks: generated, skipped (already current), failed',
-                content: new OAS\MediaType\Json(required: ['decks', 'generated', 'skipped', 'failed'], properties: [
-                    new OAS\Property(property: 'decks', schema: new OAS\Schema(type: 'integer')),
-                    new OAS\Property(property: 'generated', schema: new OAS\Schema(type: 'integer')),
-                    new OAS\Property(property: 'skipped', schema: new OAS\Schema(type: 'integer')),
-                    new OAS\Property(property: 'failed', schema: new OAS\Schema(type: 'integer')),
-                ])
-            ),
-        ]
-    )]
-    public function generateAllImages(Request $request, Response $response): Response|ResponseInterface
-    {
-        @set_time_limit(0);
-        ignore_user_abort(true);
-
-        $ids = [];
-        foreach ($this->decks->getAll() as $deck) {
-            $ids[] = $deck->deck_id;
-        }
-
-        return $response->withJson($this->cardImages->generateAll($ids));
-    }
-
     /**
      * @param array<string,string> $args
      */
@@ -246,6 +209,11 @@ class AdminDeckController extends AbstractController
                 properties: [
                     new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string')),
                     new OAS\Property(property: 'artist', schema: new OAS\Schema(type: 'string')),
+                    new OAS\Property(property: 'purchase_url', schema: new OAS\Schema(type: 'string')),
+                    new OAS\Property(property: 'deck_system_id', schema: new OAS\Schema(type: 'integer')),
+                    new OAS\Property(property: 'additional_cards', schema: new OAS\Schema(type: 'integer', maximum: Deck::MAX_ADDITIONAL_CARDS, minimum: 0)),
+                    new OAS\Property(property: 'card_aspect_w', schema: new OAS\Schema(type: 'number')),
+                    new OAS\Property(property: 'card_aspect_h', schema: new OAS\Schema(type: 'number')),
                     new OAS\Property(property: 'usable', schema: new OAS\Schema(type: 'boolean')),
                 ]
             )
@@ -258,26 +226,20 @@ class AdminDeckController extends AbstractController
             ),
             new OAS\Response(response: 404, description: 'Deck not found'),
             new OAS\Response(response: 409, description: 'Another deck already has that name'),
-            new OAS\Response(response: 422, description: 'Name is required (a name sent blank), or no field it can change'),
+            new OAS\Response(response: 422, description: 'Name is required (a name sent blank), additional cards or a card aspect are out of range, there is no such deck system, or no field it can change'),
         ]
     )]
     public function updateDeck(Request $request, Response $response, array $args): Response|ResponseInterface
     {
         $deck_id = (int) ($args['deck_id'] ?? 0);
-        $params = $this->parsedBody($request);
-
-        // A rename may not blank the name, any more than a create may leave it out.
-        if (array_key_exists('name', $params) && trim((string) $params['name']) === '') {
-            return Problem::invalid($response, 'body.name', 'Name is required');
-        }
-
-        $refused = $this->refuseAspect($response, $params);
-        if ($refused !== null) {
-            return $refused;
-        }
 
         try {
-            $deck = $this->decks->update($deck_id, $params);
+            $changes = DeckInput::deck($this->parsedBody($request));
+            $deck    = $this->decks->update($deck_id, $changes);
+        } catch (ApiException $e) {
+            return Problem::fromException($response, $e);
+        } catch (UnknownReferenceException $e) {
+            return Problem::invalid($response, 'body.deck_system_id', $e->getMessage());
         } catch (NameTakenException) {
             return Problem::respond($response, 409, self::NAME_TAKEN);
         }
@@ -290,7 +252,7 @@ class AdminDeckController extends AbstractController
         }
 
         // Enabling a deck (the `usable` field) creates its on-disk image folders.
-        if (array_key_exists('usable', $params) && (bool) $params['usable']) {
+        if (($changes['usable'] ?? false) === true) {
             $this->cardImages->ensureDeckFolders($deck->deck_id);
         }
 
@@ -310,17 +272,15 @@ class AdminDeckController extends AbstractController
         ],
         responses: [
             new OAS\Response(response: 204, description: 'Deleted'),
-            new OAS\Response(response: 500, description: 'Failed to delete deck'),
+            new OAS\Response(response: 404, description: 'Deck not found'),
         ]
     )]
     public function deleteDeck(Request $request, Response $response, array $args): Response|ResponseInterface
     {
         $deck_id = (int) ($args['deck_id'] ?? 0);
 
-        $result = $this->decks->delete($deck_id);
-
-        if (!$result) {
-            return Problem::respond($response, 500, 'Failed to delete deck');
+        if (!$this->decks->delete($deck_id)) {
+            return Problem::respond($response, 404, 'Deck not found');
         }
 
         return $response->withStatus(204);
@@ -368,9 +328,9 @@ class AdminDeckController extends AbstractController
         requestBody: new OAS\RequestBody(
             required: true,
             content: new OAS\MediaType\Json(
-                required: ['card_id'],
+                required: ['card_id', 'name'],
                 properties: [
-                    new OAS\Property(property: 'card_id', schema: new OAS\Schema(type: 'integer')),
+                    new OAS\Property(property: 'card_id', schema: new OAS\Schema(type: 'integer', maximum: Deck::MAX_CARD_ID, minimum: 1)),
                     new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string')),
                 ]
             )
@@ -383,6 +343,7 @@ class AdminDeckController extends AbstractController
             ),
             new OAS\Response(response: 404, description: 'Deck not found'),
             new OAS\Response(response: 409, description: 'The deck already has a special card with that card_id'),
+            new OAS\Response(response: 422, description: 'A card_id from 1 to 400 and a name are required'),
         ]
     )]
     public function createSpecialCard(Request $request, Response $response, array $args): Response|ResponseInterface
@@ -393,11 +354,15 @@ class AdminDeckController extends AbstractController
         }
 
         $params = $this->parsedBody($request);
-        // The deck is identified by the path, not the body.
-        $params['deck_id'] = $deck_id;
+        try {
+            // The deck is identified by the path, not the body.
+            $fields = ['deck_id' => $deck_id, 'card_id' => DeckInput::specialCardId($params)] + DeckInput::specialCard($params);
+        } catch (ApiException $e) {
+            return Problem::fromException($response, $e);
+        }
 
         // Null only when the card_id is taken in this deck (its primary key).
-        $card = $this->specialCards->create($params);
+        $card = $this->specialCards->create($fields);
         if ($card === null) {
             return Problem::respond($response, 409, 'This deck already has a special card with that card ID');
         }
@@ -420,6 +385,7 @@ class AdminDeckController extends AbstractController
         requestBody: new OAS\RequestBody(
             required: true,
             content: new OAS\MediaType\Json(
+                required: ['name'],
                 properties: [
                     new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string')),
                 ]
@@ -432,15 +398,23 @@ class AdminDeckController extends AbstractController
                 content: new OAS\MediaType\Json(ref: '#/components/schemas/SpecialCard')
             ),
             new OAS\Response(response: 404, description: 'Special card not found'),
+            new OAS\Response(response: 422, description: 'Name is required'),
         ]
     )]
     public function updateSpecialCard(Request $request, Response $response, array $args): Response|ResponseInterface
     {
         $deck_id = (int) ($args['deck_id'] ?? 0);
         $card_id = (int) ($args['card_id'] ?? 0);
-        $params = $this->parsedBody($request);
 
-        $card = $this->specialCards->update($deck_id, $card_id, $params);
+        if ($this->specialCards->get($deck_id, $card_id) === null) {
+            return Problem::respond($response, 404, 'Special card not found');
+        }
+
+        try {
+            $card = $this->specialCards->update($deck_id, $card_id, DeckInput::specialCard($this->parsedBody($request)));
+        } catch (ApiException $e) {
+            return Problem::fromException($response, $e);
+        }
 
         if ($card === null) {
             return Problem::respond($response, 404, 'Special card not found');
@@ -463,7 +437,7 @@ class AdminDeckController extends AbstractController
         ],
         responses: [
             new OAS\Response(response: 204, description: 'Deleted'),
-            new OAS\Response(response: 500, description: 'Failed to delete special card'),
+            new OAS\Response(response: 404, description: 'Special card not found'),
         ]
     )]
     public function deleteSpecialCard(Request $request, Response $response, array $args): Response|ResponseInterface
@@ -471,37 +445,10 @@ class AdminDeckController extends AbstractController
         $deck_id = (int) ($args['deck_id'] ?? 0);
         $card_id = (int) ($args['card_id'] ?? 0);
 
-        $result = $this->specialCards->delete($deck_id, $card_id);
-
-        if (!$result) {
-            return Problem::respond($response, 500, 'Failed to delete special card');
+        if (!$this->specialCards->delete($deck_id, $card_id)) {
+            return Problem::respond($response, 404, 'Special card not found');
         }
 
         return $response->withStatus(204);
-    }
-
-    /**
-     * A 422 for a card aspect given outside its range or not as a number, which
-     * is refused rather than moved into the range; null when both are fine or absent.
-     *
-     * @param array<string,mixed> $params
-     */
-    private function refuseAspect(Response $response, array $params): ?ResponseInterface
-    {
-        foreach (['card_aspect_w', 'card_aspect_h'] as $key) {
-            if (!array_key_exists($key, $params)) {
-                continue;
-            }
-            $value = $params[$key];
-            if (!is_int($value) && !is_float($value) && !(is_string($value) && is_numeric($value))) {
-                return Problem::invalid($response, "body.{$key}", 'The card aspect must be a number.');
-            }
-            $number = (float) $value;
-            if ($number < self::ASPECT_MIN || $number > self::ASPECT_MAX) {
-                return Problem::invalid($response, "body.{$key}", 'The card aspect must be between 0.1 and 100000.');
-            }
-        }
-
-        return null;
     }
 }

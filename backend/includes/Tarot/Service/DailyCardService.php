@@ -6,6 +6,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use JsonException;
 use Random\RandomException;
+use Tarot\Database\Transaction;
 use Tarot\Exception\ApiException;
 use Tarot\Exception\DailyCardTakenException;
 use Tarot\Repository\DailyCardRepository;
@@ -35,6 +36,7 @@ class DailyCardService
         private readonly DailyCardRepository $dailyCards,
         private readonly ReadingService $readingService,
         private readonly ReadingRepository $readings,
+        private readonly Transaction $transaction,
     ) {}
 
     /**
@@ -75,31 +77,30 @@ class DailyCardService
             throw new ApiException('Choose a deck to draw from.', 422, location: 'body.deck_id');
         }
 
-        $existing = $this->dailyCards->forDay($userId, $day);
-        if ($existing instanceof DailyCard) {
-            throw new DailyCardTakenException($existing->reading_id);
-        }
+        // The check, the reading and its day are one change: a double submit finds
+        // the day taken, and a draw that fails partway leaves no reading that
+        // belongs to no day.
+        return $this->transaction->run(function () use ($userId, $day, $date, $deckId, $params): DailyCard {
+            $existing = $this->dailyCards->forDay($userId, $day);
+            if ($existing instanceof DailyCard) {
+                throw new DailyCardTakenException($existing->reading_id);
+            }
 
-        $reading = $this->readingService->generate([
-            'deck_id'         => $deckId,
-            'number_of_cards' => 1,
-            'use_reversals'   => Input::bool($params['use_reversals'] ?? null),
-            'reading_name'    => 'Daily card — ' . $date->format('j F Y'),
-        ], $userId);
+            $reading = $this->readingService->generate([
+                'deck_id'         => $deckId,
+                'number_of_cards' => 1,
+                'use_reversals'   => Input::bool($params['use_reversals'] ?? null),
+                'reading_name'    => 'Daily card — ' . $date->format('j F Y'),
+            ], $userId);
+            $this->dailyCards->link($userId, $day, $reading->reading_id);
 
-        if (!$this->dailyCards->link($userId, $day, $reading->reading_id)) {
-            // Another draw for the same day (a double submit) linked first. Its
-            // card is the day's; this reading would only be a stray in My Readings.
-            $this->readings->deleteOwned($reading->reading_id, $userId);
-            throw new DailyCardTakenException($this->dailyCards->forDay($userId, $day)?->reading_id);
-        }
+            // A daily card is one card: locked against drawing more, as the calendar
+            // shows only that card. Its name, notes and sharing stay editable.
+            $this->readings->markFinal($reading, $userId);
 
-        // A daily card is one card: locked against drawing more, as the calendar
-        // shows only that card. Its name, notes and sharing stay editable.
-        $this->readings->markFinal($reading->reading_id, $userId);
-
-        return $this->dailyCards->forDay($userId, $day)
-            ?? throw new ApiException('Could not save your daily card.', 500);
+            return $this->dailyCards->forDay($userId, $day)
+                ?? throw new ApiException('Could not save your daily card.', 500);
+        });
     }
 
     /**

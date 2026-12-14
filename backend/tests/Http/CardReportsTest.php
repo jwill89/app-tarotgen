@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use Routes\Internal\CardReportController;
 use Tarot\Data\DeckData;
 use Tarot\Data\DeckSystemData;
+use Tarot\Structure\Deck;
 
 /**
  * POST /card-reports, the public report button in the card lightbox: what it
@@ -81,6 +82,10 @@ final class CardReportsTest extends HttpTestCase
     {
         $missingCard = $this->post('/card-reports', ['deck_id' => $this->deckId]);
         $this->assertSame('A valid deck and card are required.', $this->assertProblem(422, $missingCard));
+
+        $noSuchCard = $this->post('/card-reports', ['deck_id' => $this->deckId, 'card_id' => Deck::MAX_CARD_ID + 1]);
+        $this->assertSame('A valid deck and card are required.', $this->assertProblem(422, $noSuchCard));
+        $this->assertSame(['body.card_id'], array_keys($this->problemErrors($noSuchCard)));
 
         $missingDeck = $this->post('/card-reports', ['card_id' => 1]);
         $this->assertProblem(422, $missingDeck);

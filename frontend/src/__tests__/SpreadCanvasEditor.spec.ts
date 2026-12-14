@@ -225,6 +225,68 @@ describe('SpreadCanvasEditor', () => {
     expect(canvas.restores).toEqual([2, 2, 2, 2])
   })
 
+  it.each(['pointercancel', 'lostpointercapture'])(
+    'lets go of a card when the browser takes the pointer away (%s)',
+    async (interruption) => {
+      const canvas = await mountCanvas([
+        slot('Past', { placed: true, x: 20, y: 30 }),
+        slot('Future', { placed: true, x: 80, y: 30 }),
+      ])
+      const { card, slots, click, button } = canvas
+
+      await pointer(card(1), 'pointerdown', primary)
+      await pointer(card(1), 'pointermove', { ...primary, clientX: 200, clientY: 100 })
+      card(1).element.dispatchEvent(new PointerEvent(interruption, { bubbles: true }))
+      await flushPromises()
+      const dropped = { x: slots.value[0]!.x, y: slots.value[0]!.y }
+      expect(dropped).toEqual({ x: 50, y: 50 })
+
+      // The next pointer to cross a card moves nothing.
+      await pointer(card(2), 'pointermove', { pointerId: 2, clientX: 40, clientY: 20 })
+      expect(slots.value[0]).toMatchObject(dropped)
+
+      // And the drag that was cut short is one undo step.
+      expect(button('Undo').attributes('disabled')).toBeUndefined()
+      await click('Undo')
+      expect(slots.value[0]).toMatchObject({ x: 20, y: 30 })
+    },
+  )
+
+  it.each(['pointercancel', 'lostpointercapture'])(
+    'stops panning when the browser takes the pointer away (%s)',
+    async (interruption) => {
+      const { wrapper, click } = await mountCanvas([slot('Past', { placed: true })])
+      const viewport = wrapper.get('.spread-canvas-viewport')
+      vi.spyOn(viewport.element, 'clientWidth', 'get').mockReturnValue(400)
+      vi.spyOn(viewport.element, 'clientHeight', 'get').mockReturnValue(200)
+      await click('Zoom in')
+      const place = () => wrapper.get<HTMLElement>('.spread-canvas').element.style.transform
+
+      await pointer(viewport, 'pointerdown', { ...primary, clientX: 100, clientY: 100 })
+      await pointer(viewport, 'pointermove', { ...primary, clientX: 80, clientY: 90 })
+      const panned = place()
+      expect(panned).not.toBe('translate(0px, 0px)')
+      viewport.element.dispatchEvent(new PointerEvent(interruption, { bubbles: true }))
+      await pointer(viewport, 'pointermove', { pointerId: 2, clientX: 60, clientY: 70 })
+
+      expect(place()).toBe(panned)
+    },
+  )
+
+  it('drops a card from the selection when an undo sends it back to the tray', async () => {
+    const { click, tray, selected } = await mountCanvas([
+      slot('Past', { placed: true, x: 20, y: 30 }),
+      slot('Future'),
+    ])
+    await click('Place card 2')
+    expect(selected()).toBe('1 selected')
+
+    await click('Undo')
+
+    expect(tray()).toEqual(['2'])
+    expect(selected()).toBe('0 selected')
+  })
+
   it('adds and removes cards from the selection with shift-click, and clears it on the background', async () => {
     const canvas = await mountCanvas([slot('A'), slot('B'), slot('C')])
     await placeAll(canvas)

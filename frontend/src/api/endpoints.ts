@@ -195,7 +195,6 @@ export const endpoints = {
       byId: (id: string | number) => `/decks/${id}`,
       approve: (id: string | number) => `/decks/${id}/approve`,
       images: (id: string | number) => `/decks/${id}/images`,
-      allImages: '/decks/images',
       specialCards: (deckId: string | number) => `/decks/${deckId}/special-cards`,
       specialCardById: (deckId: string | number, cardId: string | number) =>
         `/decks/${deckId}/special-cards/${cardId}`,

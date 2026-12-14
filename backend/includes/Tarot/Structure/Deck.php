@@ -13,6 +13,12 @@ class Deck extends AbstractStructure
     /** Fallback standard card count when a deck's system is missing/orphaned. */
     public const int DEFAULT_TOTAL_CARDS = 78;
 
+    /** The most cards a deck can have beyond its system's: as many again as the largest system. */
+    public const int MAX_ADDITIONAL_CARDS = DeckSystem::MAX_CARDS;
+
+    /** Cards are numbered from 1, the system's first and then the deck's own. */
+    public const int MAX_CARD_ID = DeckSystem::MAX_CARDS + self::MAX_ADDITIONAL_CARDS;
+
     #[OAS\Property(schema: new OAS\Schema(type: 'integer'))]
     public private(set) int $deck_id = 0;
 
@@ -58,7 +64,7 @@ class Deck extends AbstractStructure
     /**
      * The authoritative standard card count for this deck: its deck system's
      * total, falling back to a standard 78-card tarot deck when the system is
-     * missing (e.g. an orphaned deck whose system was deleted).
+     * missing.
      */
     public function getEffectiveTotalCards(): int
     {

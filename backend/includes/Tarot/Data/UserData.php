@@ -2,6 +2,7 @@
 
 namespace Tarot\Data;
 
+use RuntimeException;
 use Tarot\Structure\User;
 use Tarot\Structure\UserCredentials;
 use Tarot\Utility\Clock;
@@ -62,12 +63,16 @@ class UserData extends AbstractData
         return $this->exists('SELECT 1 FROM users WHERE email = :email', [':email' => $email]);
     }
 
-    public function displayNameExists(string $displayName): bool
+    /** Whether anyone, or anyone but $exceptUserId, has the name (NOCASE, as its unique index). */
+    public function displayNameExists(string $displayName, ?int $exceptUserId = null): bool
     {
-        return $this->exists('SELECT 1 FROM users WHERE display_name = :name', [':name' => $displayName]);
+        return $this->exists(
+            'SELECT 1 FROM users WHERE display_name = :name AND user_id IS NOT :except',
+            [':name' => $displayName, ':except' => $exceptUserId]
+        );
     }
 
-    public function create(string $email, string $displayName, string $passwordHash): ?User
+    public function create(string $email, string $displayName, string $passwordHash): User
     {
         $sql = 'INSERT INTO users (email, password_hash, display_name, is_active, is_admin, registered_at)
                 VALUES (:email, :hash, :name, 0, 0, :now)';
@@ -80,7 +85,7 @@ class UserData extends AbstractData
             ':now'   => Clock::now(),
         ]);
 
-        return $this->findById((int) $this->db->lastInsertId());
+        return $this->justCreated();
     }
 
     public function activate(int $userId): bool
@@ -151,7 +156,7 @@ class UserData extends AbstractData
     /**
      * Create a user account from Google OAuth (no password, already active).
      */
-    public function createFromGoogle(string $email, string $displayName, string $googleId): ?User
+    public function createFromGoogle(string $email, string $displayName, string $googleId): User
     {
         $sql = 'INSERT INTO users (email, password_hash, display_name, is_active, is_admin, registered_at, google_id)
                 VALUES (:email, :hash, :name, 1, 0, :now, :gid)';
@@ -165,7 +170,13 @@ class UserData extends AbstractData
             ':gid'   => $googleId,
         ]);
 
-        return $this->findById((int) $this->db->lastInsertId());
+        return $this->justCreated();
+    }
+
+    private function justCreated(): User
+    {
+        return $this->findById((int) $this->db->lastInsertId())
+            ?? throw new RuntimeException('The new account is not there to be read.');
     }
 
     /**

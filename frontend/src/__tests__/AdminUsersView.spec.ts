@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import UsersView from '@/views/admin/UsersView.vue'
+import { useToasts } from '@/composables/useToasts'
 import { useUser } from '@/composables/useUser'
 import { formatDateTime } from '@/utils/datetime'
 import { cleanup, stubApi, signIn, testUser, lazyLoad, problem } from './helpers/app'
@@ -210,7 +211,7 @@ describe('admin UsersView', () => {
       expect(toasts()).toEqual([`Email not configured. Activation link: ${link}`])
     })
 
-    it('says the link was regenerated when it was neither emailed nor returned', async () => {
+    it('says so when the email could not be sent', async () => {
       stubApi({
         'GET /admin/users': { body: users },
         'POST /admin/users/2/resend-activation': { body: { success: true, emailed: false } },
@@ -219,7 +220,28 @@ describe('admin UsersView', () => {
 
       await click(button('Resend Email', row('Bea')))
 
-      expect(toasts()).toEqual(['Activation link regenerated.'])
+      expect(useToasts().toasts.value).toMatchObject([
+        {
+          type: 'error',
+          message:
+            "The activation email couldn't be sent to bea@example.test. Try again once email is working.",
+        },
+      ])
+    })
+
+    it('sends one email however quickly the button is pressed twice', async () => {
+      const api = stubApi({
+        'GET /admin/users': { body: users },
+        'POST /admin/users/2/resend-activation': { body: { success: true, emailed: true } },
+      })
+      await mountPage(UsersView, { path: '/admin/users' })
+      api.mockClear()
+
+      const resend = button('Resend Email', row('Bea'))
+      resend.click()
+      await click(resend)
+
+      expect(apiCalls(api)).toHaveLength(1)
     })
 
     it("shows the server's reason when resending fails", async () => {
@@ -373,14 +395,14 @@ describe('admin UsersView', () => {
     it('keeps the account listed when the delete fails', async () => {
       stubApi({
         'GET /admin/users': { body: users },
-        'DELETE /admin/users/3': { status: 404, body: problem('User not found.') },
+        'DELETE /admin/users/3': { status: 503, body: problem('Please try again.') },
       })
       await mountPage(UsersView, { path: '/admin/users' })
       await click(button('Delete', row('Cy')))
 
       await answerConfirm('confirm')
 
-      expect(toasts()).toEqual(['User not found.'])
+      expect(toasts()).toEqual(['Please try again.'])
       expect(column(2)).toContain('Cy')
     })
   })

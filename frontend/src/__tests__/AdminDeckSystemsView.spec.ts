@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import DeckSystemsView from '@/views/admin/DeckSystemsView.vue'
+import { SESSION_ENDED } from '@/composables/useApi'
 import { useUser } from '@/composables/useUser'
 import { cleanup, stubApi, signIn, testUser, lazyLoad, problem } from './helpers/app'
 import {
@@ -57,6 +58,15 @@ describe('admin DeckSystemsView', () => {
       ])
     })
 
+    it('says how to add one when there are no deck systems', async () => {
+      stubApi(loads([], []))
+      await mountPage(DeckSystemsView, { path: '/admin/deck-systems' })
+
+      expect(document.body.textContent).toContain(
+        'No deck systems yet. Click "Add Deck System" to create one.',
+      )
+    })
+
     it('filters by name or short name, and says when nothing matches', async () => {
       stubApi(loads())
       await mountPage(DeckSystemsView, { path: '/admin/deck-systems' })
@@ -101,7 +111,7 @@ describe('admin DeckSystemsView', () => {
       // The login route's component loads lazily, so the navigation lands a beat later.
       await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('login'), lazyLoad)
       expect(useUser().currentUser.value).toBeNull()
-      expect(toasts()).toEqual([])
+      expect(toasts()).toEqual([SESSION_ENDED])
     })
   })
 
@@ -157,7 +167,7 @@ describe('admin DeckSystemsView', () => {
 
       await click(button('Delete', row('Thoth')))
       expect(confirmDialog()?.textContent).toContain(
-        'Delete "Thoth"? This will also delete all card data for this system. Decks using this system will need to be reassigned.',
+        `Delete "Thoth" and its card names? A system that decks still use can't be deleted: give those decks another one first.`,
       )
 
       await answerConfirm('cancel')
@@ -190,17 +200,32 @@ describe('admin DeckSystemsView', () => {
       expect(column(1)).toEqual(['Lenormand', 'Rider-Waite-Smith'])
     })
 
-    it('keeps the system listed when the delete fails', async () => {
+    it("keeps a system that decks still use, with the server's reason", async () => {
+      const reason = '2 decks still use this system. Give them another one first.'
       stubApi({
         ...loads(),
-        'DELETE /admin/deck-systems/2': { status: 404, body: problem('Deck system not found.') },
+        'DELETE /admin/deck-systems/2': { status: 409, body: problem(reason) },
       })
       await mountPage(DeckSystemsView, { path: '/admin/deck-systems' })
       await click(button('Delete', row('Thoth')))
 
       await answerConfirm('confirm')
 
-      expect(toasts()).toEqual(['Deck system not found.'])
+      expect(toasts()).toEqual([reason])
+      expect(column(1)).toContain('Thoth')
+    })
+
+    it('keeps the system listed when the delete fails', async () => {
+      stubApi({
+        ...loads(),
+        'DELETE /admin/deck-systems/2': { status: 503, body: problem('Please try again.') },
+      })
+      await mountPage(DeckSystemsView, { path: '/admin/deck-systems' })
+      await click(button('Delete', row('Thoth')))
+
+      await answerConfirm('confirm')
+
+      expect(toasts()).toEqual(['Please try again.'])
       expect(column(1)).toContain('Thoth')
       expect(hasButton('Delete', row('Thoth'))).toBe(true)
     })
