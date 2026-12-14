@@ -11,7 +11,7 @@ namespace TarotGen.Plugin.Tests;
 internal sealed record Sent(string Method, string Path, string? Authorization, string? Body)
 {
     /// <summary>The body's JSON object.</summary>
-    public JsonElement Json => JsonDocument.Parse(this.Body ?? "null").RootElement;
+    public JsonElement Json => JsonElement.Parse(this.Body ?? "null");
 }
 
 /// <summary>A request the server is keeping, which it answers as it would have when the request came in.</summary>

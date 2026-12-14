@@ -70,11 +70,13 @@
   },
   "overrides": {
     "js-beautify": {
+      "editorconfig": "^4.0.3",
       "glob": "^14.0.6"
     }
   },
   "allowScripts": {
     "vue-demi@0.14.10": true,
-    "@parcel/watcher@2.6.0": true
+    "@parcel/watcher@2.6.0": true,
+    "@scarf/scarf": false
   }
 }
