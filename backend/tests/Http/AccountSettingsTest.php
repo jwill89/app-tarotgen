@@ -339,6 +339,48 @@ final class AccountSettingsTest extends HttpTestCase
         $this->assertTrue(password_verify('a brand new passphrase', $this->passwordHash()));
     }
 
+    public function testConfirmingWhoYouAreTakesThePasswordOrARecentSignIn(): void
+    {
+        $this->assertSame(204, $this->post('/account/confirm-identity')->getStatusCode(), 'signed in a moment ago');
+
+        $this->signInAs($this->userId, justNow: false);
+        $this->assertSame("Confirm it's you to go on.", $this->assertDocumentedProblem('post', '/account/confirm-identity', 403, $this->post('/account/confirm-identity')));
+        $this->assertSame('Password is incorrect.', $this->assertProblem(403, $this->post('/account/confirm-identity', ['password' => 'not it'])));
+        $this->assertProblem(403, $this->post('/account/confirm-identity'));
+
+        $this->assertSame(204, $this->post('/account/confirm-identity', ['password' => self::PASSWORD])->getStatusCode());
+        $this->assertSame(204, $this->post('/account/confirm-identity')->getStatusCode(), 'good for ten minutes');
+    }
+
+    public function testAPasswordThatNoLongerSignsInDoesNotConfirmEither(): void
+    {
+        $this->service(UserRepository::class)->setPasswordLoginDisabled($this->userId, true);
+        $this->signInAs($this->userId, justNow: false);
+
+        $this->assertSame(
+            'Password login is off for this account. Sign in again with your passkey or Google instead.',
+            $this->assertProblem(403, $this->post('/account/confirm-identity', ['password' => self::PASSWORD]))
+        );
+        $this->assertProblem(403, $this->post('/account/confirm-identity'));
+    }
+
+    public function testACopiedSessionGetsOnlyAFewGuessesAtThePassword(): void
+    {
+        // Counted together: each asks for the same password.
+        for ($i = 0; $i < 4; $i++) {
+            $this->assertProblem(403, $this->post('/account/confirm-identity', ['password' => "guess {$i}"]));
+            $this->assertProblem(403, $this->post('/account/change-password', ['current_password' => "guess {$i}", 'new_password' => 'a brand new passphrase']));
+        }
+        $this->assertProblem(403, $this->request('DELETE', '/account', ['password' => 'guess 4']));
+        $this->assertProblem(403, $this->request('DELETE', '/account', ['password' => 'guess 5']));
+
+        $tooMany = 'Too many attempts. Please try again later.';
+        $this->assertSame($tooMany, $this->assertDocumentedProblem('post', '/account/confirm-identity', 429, $this->post('/account/confirm-identity', ['password' => self::PASSWORD])));
+        $this->assertSame($tooMany, $this->assertDocumentedProblem('post', '/account/change-password', 429, $this->post('/account/change-password', ['current_password' => self::PASSWORD, 'new_password' => 'a brand new passphrase'])));
+        $this->assertSame($tooMany, $this->assertDocumentedProblem('delete', '/account', 429, $this->request('DELETE', '/account', ['password' => self::PASSWORD])));
+        $this->assertSame(1, $this->rowCount('users'));
+    }
+
     public function testDeletingTheAccountNeedsItsPassword(): void
     {
         $incorrect = 'Password is incorrect.';

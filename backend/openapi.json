@@ -3,7 +3,7 @@
     "info": {
         "title": "TarotGen.io API",
         "description": "The backend for **TarotGen.io** — a PHP 8.5 / Slim 4 hybrid-REST API.\n\n- Resources are plural nouns (`/decks`, `/readings`); items are `/{id}`.\n- `GET` reads, `POST` creates (→`201`) or runs a command, `PUT` replaces,\n  `PATCH` applies a partial update / flag toggle, `DELETE` removes (→`204`).\n- State transitions that aren't a plain field-set are `POST …/{id}/{verb}`\n  (e.g. `…/finalize`, `…/approve`, `…/draw`).\n- Every error is RFC 9457 problem details (`application/problem+json`, the\n  `ProblemDetails` schema), whatever the request's `Accept`: `detail` says\n  why, in words to show the user. A failed validation answers `422` and lists\n  each field it refused in `errors` (`message`, and `location` such as\n  `body.email` or `query.limit`); `400` is only for a body that isn't a JSON\n  object, and for a plugin code exchange's `invalid_grant` (RFC 6749). `401`\n  is not signed in, `403` signed in but not allowed, `404` an\n  unknown id or one the requester may not see, `409` a conflict, and `429` a\n  rate limit, with `Retry-After`.\n- Auth is a session cookie (`__Host-tarotgen`) set by the `/auth/*` endpoints —\n  there are no API keys or bearer tokens for first-party calls.",
-        "version": "2.1.0"
+        "version": "3.0.0"
     },
     "servers": [
         {
@@ -557,6 +557,90 @@
                                 }
                             }
                         }
+                    },
+                    "429": {
+                        "description": "Rate limit exceeded: 10 wrong passwords/account/15 minutes",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Seconds until the limit lets the caller in again.",
+                                "schema": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                }
+                            }
+                        },
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetails"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "sessionCookie": []
+                    }
+                ]
+            }
+        },
+        "/account/confirm-identity": {
+            "post": {
+                "tags": [
+                    "Account"
+                ],
+                "summary": "Confirm it's the account's owner at the browser, before giving the account another way in",
+                "description": "Adding a passkey and linking a Google account need the session to have signed in, or confirmed the password here, in the last ten minutes. Without a `password` this only says whether it has. An account with no password, or with password login off, signs in again instead (with its passkey or Google).",
+                "operationId": "ec7b60d0bbc9e6a41db0c070e5859c82",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "password": {
+                                        "type": "string",
+                                        "format": "password"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "required": false
+                },
+                "responses": {
+                    "204": {
+                        "description": "Confirmed, now or in the last ten minutes"
+                    },
+                    "403": {
+                        "description": "Not confirmed: no password was given and the session is older than that, the password is wrong, or password login is off",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetails"
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "Rate limit exceeded: 10 wrong passwords/account/15 minutes",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Seconds until the limit lets the caller in again.",
+                                "schema": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                }
+                            }
+                        },
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetails"
+                                }
+                            }
+                        }
                     }
                 },
                 "security": [
@@ -634,6 +718,25 @@
                     },
                     "422": {
                         "description": "The new password is too weak",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetails"
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "Rate limit exceeded: 10 wrong passwords/account/15 minutes",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Seconds until the limit lets the caller in again.",
+                                "schema": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                }
+                            }
+                        },
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -4953,6 +5056,16 @@
                                 }
                             }
                         }
+                    },
+                    "403": {
+                        "description": "Neither signed in nor confirmed in the last ten minutes: POST /account/confirm-identity first",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetails"
+                                }
+                            }
+                        }
                     }
                 },
                 "security": [
@@ -6479,7 +6592,7 @@
                     "Authentication"
                 ],
                 "summary": "Create an account (inactive until email activation). Rate-limited: 5/IP/hour.",
-                "description": "An email that already has an account gets the same 201 and message as a new one (no account enumeration): nothing is created or changed, and that address is emailed a new activation link if the account was never activated, or else a notice that someone tried to sign up with it. A display name that is taken is still refused (names are public), the account's own included, with the email sent all the same.",
+                "description": "An email that already has an account gets the same 201 and message as a new one (no account enumeration): nothing is created or changed, and that address is emailed a new activation link if the account was never activated, or else a notice that someone tried to sign up with it. A display name that is taken is still refused (names are public), the account's own included, with the email sent all the same. The password is chosen when the emailed link is opened (POST /auth/activate), so nobody can set one on an address that isn't theirs.",
                 "operationId": "ad99e4939452f71308786370a3ed004a",
                 "requestBody": {
                     "content": {
@@ -6493,17 +6606,11 @@
                                     },
                                     "display_name": {
                                         "type": "string"
-                                    },
-                                    "password": {
-                                        "type": "string",
-                                        "format": "password",
-                                        "minLength": 12
                                     }
                                 },
                                 "required": [
                                     "email",
-                                    "display_name",
-                                    "password"
+                                    "display_name"
                                 ]
                             }
                         }
@@ -6585,7 +6692,8 @@
                 "tags": [
                     "Authentication"
                 ],
-                "summary": "Activate an account from the emailed token",
+                "summary": "Activate an account from the emailed token, setting its password",
+                "description": "The password is chosen here, by whoever has the inbox. A password that is refused leaves the link working.",
                 "operationId": "d075a756fc5035127185002a45e641da",
                 "requestBody": {
                     "content": {
@@ -6595,10 +6703,16 @@
                                 "properties": {
                                     "token": {
                                         "type": "string"
+                                    },
+                                    "password": {
+                                        "type": "string",
+                                        "format": "password",
+                                        "minLength": 12
                                     }
                                 },
                                 "required": [
-                                    "token"
+                                    "token",
+                                    "password"
                                 ]
                             }
                         }
@@ -6607,7 +6721,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "Account activated, by this request or (the link opened twice) an earlier one; the message says which",
+                        "description": "Account activated, by this request or (the link opened twice) an earlier one, whose password stays; the message says which",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -6630,7 +6744,7 @@
                         }
                     },
                     "422": {
-                        "description": "Invalid/expired token, or a used one whose account is not active",
+                        "description": "Invalid/expired token, or a used one whose account is not active (body.token); or a password too weak (body.password, the token is then not consumed)",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -6724,7 +6838,7 @@
                     "Authentication"
                 ],
                 "summary": "Complete a password reset",
-                "description": "Sets the new password, turns password login back on if it was off, marks the account active, and ends every session of the account, so whoever knew the old password is signed out everywhere. Every linked plugin's token is revoked too: link the plugin again afterwards.",
+                "description": "Sets the new password, turns password login back on if it was off, marks the account active, and ends every session of the account, so whoever knew the old password is signed out everywhere. Every linked plugin's token is revoked too: link the plugin again afterwards. With `remove_other_sign_ins` the account's passkeys and linked Google account are removed as well, leaving the new password as the only way in.",
                 "operationId": "1fb4bc9555f6546ebf8546a28aa1c9d3",
                 "requestBody": {
                     "content": {
@@ -6738,6 +6852,11 @@
                                     "password": {
                                         "type": "string",
                                         "format": "password"
+                                    },
+                                    "remove_other_sign_ins": {
+                                        "type": "boolean",
+                                        "description": "Also remove every passkey and unlink Google, for an owner who thinks someone else got into the account.",
+                                        "default": false
                                     }
                                 },
                                 "required": [
@@ -6791,7 +6910,7 @@
                 "tags": [
                     "Authentication"
                 ],
-                "summary": "Password sign-in. Rate-limited: 10 failed attempts/IP/15 min.",
+                "summary": "Password sign-in. Rate-limited: 10 failed attempts/IP/15 min, and 50/account/hour.",
                 "operationId": "ba29841b2cc01b0ea43c8ad6b1b529b3",
                 "requestBody": {
                     "content": {
@@ -6878,7 +6997,7 @@
                         }
                     },
                     "429": {
-                        "description": "Rate limit exceeded: 10 failed attempts/IP/15 minutes",
+                        "description": "Rate limit exceeded: 10 failed attempts/IP/15 minutes, or 50 an hour against one account (whether or not the email has one)",
                         "headers": {
                             "Retry-After": {
                                 "description": "Seconds until the limit lets the caller in again.",

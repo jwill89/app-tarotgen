@@ -1,36 +1,51 @@
 <script setup lang="ts">
 import { byPrefixAndName } from '@/fontawesome'
-import { ref, onMounted } from 'vue'
+import { ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useUser } from '@/composables/useUser'
-import LoadFailed from '@/components/LoadFailed.vue'
+import NewPasswordFields from '@/components/NewPasswordFields.vue'
 import PageHeader from '@/components/PageHeader.vue'
 
 const route = useRoute()
 const { activate } = useUser()
 
-// 'refused' is a link the server turned down; 'failed' a request worth repeating.
-const state = ref<'working' | 'success' | 'refused' | 'failed'>('working')
-const message = ref('')
+const token = typeof route.query.token === 'string' ? route.query.token : ''
 
-onMounted(run)
+// The password is chosen here rather than at sign-up: opening the emailed link is
+// what shows the address is theirs. 'refused' is a link the server turned down;
+// anything else leaves the form for another try.
+const state = ref<'form' | 'success' | 'refused'>(token === '' ? 'refused' : 'form')
+const message = ref(token === '' ? 'No activation token was provided.' : '')
 
-async function run(): Promise<void> {
-  const token = typeof route.query.token === 'string' ? route.query.token : ''
-  if (token === '') {
-    state.value = 'refused'
-    message.value = 'No activation token was provided.'
+const password = ref('')
+const confirm = ref('')
+const loading = ref(false)
+const error = ref('')
+
+async function submit(): Promise<void> {
+  if (loading.value) {
+    return
+  }
+  error.value = ''
+  if (password.value !== confirm.value) {
+    error.value = 'Passwords do not match.'
     return
   }
 
-  state.value = 'working'
-  const res = await activate(token)
-  if (res.ok) {
-    state.value = 'success'
-    message.value = res.message ?? 'Your account is now active.'
-  } else {
-    state.value = res.refused ? 'refused' : 'failed'
-    message.value = res.error ?? 'This activation link is invalid or has expired.'
+  loading.value = true
+  try {
+    const res = await activate(token, password.value)
+    if (res.ok) {
+      state.value = 'success'
+      message.value = res.message ?? 'Your account is now active.'
+    } else if (res.refused) {
+      state.value = 'refused'
+      message.value = res.error ?? 'This activation link is invalid or has expired.'
+    } else {
+      error.value = res.error ?? "Couldn't activate your account. Please try again."
+    }
+  } finally {
+    loading.value = false
   }
 }
 </script>
@@ -42,18 +57,35 @@ async function run(): Promise<void> {
         <div class="column is-5-desktop is-7-tablet">
           <PageHeader
             title="Account Activation"
-            subtitle="Confirming your account so you can sign in."
+            subtitle="Choose a password to finish setting up your account."
           />
 
-          <div class="settings-panel has-text-centered">
-            <template v-if="state === 'working'">
-              <span class="icon is-large has-text-grey-light">
-                <FontAwesomeIcon :icon="byPrefixAndName.fas['spinner']" spin size="2x" />
-              </span>
-              <p class="mt-3">Activating your account…</p>
-            </template>
+          <div v-if="state === 'form'" class="settings-panel">
+            <form @submit.prevent="submit">
+              <NewPasswordFields v-model="password" v-model:confirm="confirm" label="Password" />
 
-            <template v-else-if="state === 'success'">
+              <div v-if="error" class="notification is-danger is-light" role="alert">
+                {{ error }}
+              </div>
+
+              <div class="field mt-4">
+                <button
+                  class="button is-primary is-fullwidth"
+                  type="submit"
+                  :class="{ 'is-loading': loading }"
+                  :disabled="loading"
+                >
+                  <span class="icon"
+                    ><FontAwesomeIcon :icon="byPrefixAndName.fas['circle-check']"
+                  /></span>
+                  <span>Activate Account</span>
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <div v-else class="settings-panel has-text-centered">
+            <template v-if="state === 'success'">
               <span class="icon is-large has-text-success">
                 <FontAwesomeIcon :icon="byPrefixAndName.fad['circle-check']" size="2x" />
               </span>
@@ -67,12 +99,6 @@ async function run(): Promise<void> {
                 </router-link>
               </div>
             </template>
-
-            <LoadFailed
-              v-else-if="state === 'failed'"
-              :message="`Couldn't activate your account. ${message}`"
-              @retry="run"
-            />
 
             <template v-else>
               <span class="icon is-large has-text-danger">

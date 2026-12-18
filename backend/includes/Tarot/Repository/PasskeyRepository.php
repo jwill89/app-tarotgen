@@ -48,6 +48,11 @@ readonly class PasskeyRepository
         return $this->data->delete($passkeyId, $userId);
     }
 
+    public function deleteAllForUser(int $userId): void
+    {
+        $this->data->deleteAllForUser($userId);
+    }
+
     public function countByUser(int $userId): int
     {
         return $this->data->countByUser($userId);

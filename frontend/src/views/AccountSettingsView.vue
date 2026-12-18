@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { byPrefixAndName } from '@/fontawesome'
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, type Ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAccount } from '@/composables/useAccount'
 import { useUser } from '@/composables/useUser'
@@ -8,6 +8,7 @@ import { usePasskeys } from '@/composables/usePasskeys'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToasts } from '@/composables/useToasts'
 import { usePluginLink } from '@/composables/usePluginLink'
+import ConfirmIdentityDialog from '@/components/ConfirmIdentityDialog.vue'
 import LoadFailed from '@/components/LoadFailed.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import Tooltip from '@/components/Tooltip.vue'
@@ -20,6 +21,7 @@ const route = useRoute()
 const {
   changeDisplayName,
   changePassword,
+  confirmIdentity,
   endOtherSessions,
   journalExportUrl,
   deleteAccount,
@@ -246,7 +248,35 @@ onMounted(() => {
   void loadPluginTokens()
 })
 
-function linkGoogle() {
+// A passkey or a linked Google account is another way into the account, so the
+// server wants a recent sign-in, or the password again, before adding one.
+/** What to go on with once the dialog has confirmed who it is; null while it's shut. */
+const afterConfirming = ref<(() => Promise<void>) | null>(null)
+
+/** Whether the server knows who is here. If not, the dialog asks, then runs `retry`. */
+async function isConfirmed(retry: () => Promise<void>, error: Ref<string>): Promise<boolean> {
+  const res = await confirmIdentity()
+  if (!res.ok) {
+    if (res.refused) {
+      afterConfirming.value = retry
+    } else {
+      error.value = res.error
+    }
+  }
+  return res.ok
+}
+
+function confirmed() {
+  const retry = afterConfirming.value
+  afterConfirming.value = null
+  void retry?.()
+}
+
+async function linkGoogle() {
+  googleError.value = ''
+  if (!(await isConfirmed(linkGoogle, googleError))) {
+    return
+  }
   window.location.href = '/api' + endpoints.authGoogle.start + '?intent=link'
 }
 
@@ -275,6 +305,9 @@ async function addPasskey() {
   const name = passkeyName.value.trim() || 'My Passkey'
   passkeyRegistering.value = true
   try {
+    if (!(await isConfirmed(addPasskey, passkeyError))) {
+      return
+    }
     const res = await registerPasskey(name)
     if (res.ok) {
       toasts.success('Passkey registered!')
@@ -822,6 +855,12 @@ async function revokePluginToken(token: PluginToken) {
         </div>
       </div>
     </div>
+
+    <ConfirmIdentityDialog
+      :active="afterConfirming !== null"
+      @close="afterConfirming = null"
+      @confirmed="confirmed"
+    />
   </section>
 </template>
 

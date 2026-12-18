@@ -154,6 +154,7 @@ return function (ContainerInterface $container, bool $is_production): App {
         $group->delete('/favorites/{spread_type}/{spread_id}[/]', AccountController::class . ':removeFavorite');
         $group->post('/favorite-decks[/]', AccountController::class . ':addFavoriteDeck');
         $group->delete('/favorite-decks/{deck_id}[/]', AccountController::class . ':removeFavoriteDeck');
+        $group->post('/confirm-identity[/]', AccountController::class . ':confirmIdentity');
         $group->post('/change-password[/]', AccountController::class . ':changePassword');
         $group->post('/sessions/end-others[/]', AccountController::class . ':endOtherSessions');
         $group->patch('[/]', AccountController::class . ':updateProfile');

@@ -29,6 +29,12 @@ class UserController extends AbstractController
     private const int LOGIN_MAX    = 10;
     private const int LOGIN_WINDOW = 900;
 
+    // And 50 per account per hour, from every address together: more than one
+    // address gets through on its own (40), so no single visitor can keep an
+    // account's owner out. Passkeys, Google and a reset link aren't held up.
+    private const int LOGIN_ACCOUNT_MAX    = 50;
+    private const int LOGIN_ACCOUNT_WINDOW = 3600;
+
     // Forgot-password requests: max 5 per IP per hour (anti email-bombing).
     private const int FORGOT_MAX    = 5;
     private const int FORGOT_WINDOW = 3600;
@@ -42,16 +48,15 @@ class UserController extends AbstractController
     #[OAS\Operation\Post(
         path: '/auth/register',
         summary: 'Create an account (inactive until email activation). Rate-limited: 5/IP/hour.',
-        description: 'An email that already has an account gets the same 201 and message as a new one (no account enumeration): nothing is created or changed, and that address is emailed a new activation link if the account was never activated, or else a notice that someone tried to sign up with it. A display name that is taken is still refused (names are public), the account\'s own included, with the email sent all the same.',
+        description: 'An email that already has an account gets the same 201 and message as a new one (no account enumeration): nothing is created or changed, and that address is emailed a new activation link if the account was never activated, or else a notice that someone tried to sign up with it. A display name that is taken is still refused (names are public), the account\'s own included, with the email sent all the same. The password is chosen when the emailed link is opened (POST /auth/activate), so nobody can set one on an address that isn\'t theirs.',
         tags: ['Authentication'],
         requestBody: new OAS\RequestBody(
             required: true,
             content: new OAS\MediaType\Json(
-                required: ['email', 'display_name', 'password'],
+                required: ['email', 'display_name'],
                 properties: [
                     new OAS\Property(property: 'email', schema: new OAS\Schema(type: 'string', format: 'email')),
                     new OAS\Property(property: 'display_name', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'password', schema: new OAS\Schema(type: 'string', format: 'password', minLength: 12)),
                 ]
             )
         ),
@@ -78,19 +83,18 @@ class UserController extends AbstractController
         $limiter = new RateLimiter('user_register', self::REGISTER_MAX, self::REGISTER_WINDOW);
         $ip      = $this->clientIp($request);
 
-        if ($limiter->isLimited($ip)) {
+        // Every sign-up counts, refused ones too.
+        if (!$limiter->take($ip)) {
             return Problem::tooManyRequests($response, 'Too many sign-up attempts. Please try again later.', $limiter->retryAfter($ip));
         }
 
         $params      = $this->parsedBody($request);
         $email       = Input::string($params['email'] ?? null);
         $displayName = Input::string($params['display_name'] ?? null);
-        $password    = Input::string($params['password'] ?? null);
 
-        $result = $this->auth->register($email, $displayName, $password);
+        $result = $this->auth->register($email, $displayName);
 
         if (!$result['ok']) {
-            $limiter->hit($ip);
             $errors = $result['errors'] ?? [];
             // Each message is a sentence, so together they say everything that's wrong.
             $detail = $errors === [] ? 'Registration failed.' : implode(' ', $errors);
@@ -101,11 +105,9 @@ class UserController extends AbstractController
             };
         }
 
-        $limiter->hit($ip);
-
         $payload = [
             'success' => true,
-            'message' => 'Account created. Check your email for an activation link to finish signing up.',
+            'message' => 'Account created. Check your email for a link to choose your password and finish signing up.',
         ];
 
         // In non-production, when no SMTP is configured the email can't be sent,
@@ -121,16 +123,23 @@ class UserController extends AbstractController
 
     #[OAS\Operation\Post(
         path: '/auth/activate',
-        summary: 'Activate an account from the emailed token',
+        summary: 'Activate an account from the emailed token, setting its password',
+        description: 'The password is chosen here, by whoever has the inbox. A password that is refused leaves the link working.',
         tags: ['Authentication'],
         requestBody: new OAS\RequestBody(
             required: true,
-            content: new OAS\MediaType\Json(required: ['token'], properties: [new OAS\Property(property: 'token', schema: new OAS\Schema(type: 'string'))])
+            content: new OAS\MediaType\Json(
+                required: ['token', 'password'],
+                properties: [
+                    new OAS\Property(property: 'token', schema: new OAS\Schema(type: 'string')),
+                    new OAS\Property(property: 'password', schema: new OAS\Schema(type: 'string', format: 'password', minLength: 12)),
+                ]
+            )
         ),
         responses: [
             new OAS\Response(
                 response: 200,
-                description: 'Account activated, by this request or (the link opened twice) an earlier one; the message says which',
+                description: 'Account activated, by this request or (the link opened twice) an earlier one, whose password stays; the message says which',
                 content: new OAS\MediaType\Json(
                     required: ['success', 'message'],
                     properties: [
@@ -139,23 +148,27 @@ class UserController extends AbstractController
                     ]
                 )
             ),
-            new OAS\Response(response: 422, description: 'Invalid/expired token, or a used one whose account is not active'),
+            new OAS\Response(response: 422, description: 'Invalid/expired token, or a used one whose account is not active (body.token); or a password too weak (body.password, the token is then not consumed)'),
         ]
     )]
     public function activate(Request $request, Response $response): Response|ResponseInterface
     {
-        $params = $this->parsedBody($request);
-        $token  = Input::string($params['token'] ?? null);
+        $params   = $this->parsedBody($request);
+        $token    = Input::string($params['token'] ?? null);
+        $password = Input::string($params['password'] ?? null);
 
-        return match ($this->auth->activate($token)) {
+        $result = $this->auth->activate($token, $password);
+
+        return match ($result['status']) {
             'activated' => $response->withJson([
                 'success' => true,
                 'message' => 'Your account is now active. You can log in.',
             ]),
             'already_active' => $response->withJson([
                 'success' => true,
-                'message' => 'Your account is already active. You can log in.',
+                'message' => 'Your account is already active, with the password you chose before. If you have forgotten it, use Forgot Password.',
             ]),
+            'weak' => Problem::invalid($response, 'body.password', $result['error'] ?? 'Password is too weak.'),
             'invalid' => Problem::invalid($response, 'body.token', 'This activation link is invalid or has expired.'),
         };
     }
@@ -189,7 +202,7 @@ class UserController extends AbstractController
         $limiter = new RateLimiter('user_forgot', self::FORGOT_MAX, self::FORGOT_WINDOW);
         $ip      = $this->clientIp($request);
 
-        if ($limiter->isLimited($ip)) {
+        if (!$limiter->take($ip)) {
             return Problem::tooManyRequests($response, 'Too many requests. Please try again later.', $limiter->retryAfter($ip));
         }
 
@@ -197,7 +210,6 @@ class UserController extends AbstractController
         $email  = Input::string($params['email'] ?? null);
 
         $result = $this->auth->requestPasswordReset($email);
-        $limiter->hit($ip);
 
         // Identical response whether or not the account exists (no enumeration).
         $payload = [
@@ -221,7 +233,7 @@ class UserController extends AbstractController
     #[OAS\Operation\Post(
         path: '/auth/reset-password',
         summary: 'Complete a password reset',
-        description: "Sets the new password, turns password login back on if it was off, marks the account active, and ends every session of the account, so whoever knew the old password is signed out everywhere. Every linked plugin's token is revoked too: link the plugin again afterwards.",
+        description: "Sets the new password, turns password login back on if it was off, marks the account active, and ends every session of the account, so whoever knew the old password is signed out everywhere. Every linked plugin's token is revoked too: link the plugin again afterwards. With `remove_other_sign_ins` the account's passkeys and linked Google account are removed as well, leaving the new password as the only way in.",
         tags: ['Authentication'],
         requestBody: new OAS\RequestBody(
             required: true,
@@ -230,6 +242,7 @@ class UserController extends AbstractController
                 properties: [
                     new OAS\Property(property: 'token', schema: new OAS\Schema(type: 'string')),
                     new OAS\Property(property: 'password', schema: new OAS\Schema(type: 'string', format: 'password')),
+                    new OAS\Property(property: 'remove_other_sign_ins', schema: new OAS\Schema(description: 'Also remove every passkey and unlink Google, for an owner who thinks someone else got into the account.', type: 'boolean', default: false)),
                 ]
             )
         ),
@@ -254,7 +267,7 @@ class UserController extends AbstractController
         $token    = Input::string($params['token'] ?? null);
         $password = Input::string($params['password'] ?? null);
 
-        $result = $this->auth->resetPassword($token, $password);
+        $result = $this->auth->resetPassword($token, $password, Input::bool($params['remove_other_sign_ins'] ?? null));
 
         if ($result['status'] === 'weak') {
             return Problem::invalid($response, 'body.password', $result['error'] ?? 'Password is too weak.');
@@ -272,7 +285,7 @@ class UserController extends AbstractController
 
     #[OAS\Operation\Post(
         path: '/auth/login',
-        summary: 'Password sign-in. Rate-limited: 10 failed attempts/IP/15 min.',
+        summary: 'Password sign-in. Rate-limited: 10 failed attempts/IP/15 min, and 50/account/hour.',
         tags: ['Authentication'],
         requestBody: new OAS\RequestBody(
             required: true,
@@ -298,16 +311,19 @@ class UserController extends AbstractController
             new OAS\Response(response: 401, description: 'Invalid credentials (an unknown email, or an account without a password, takes as long to answer as a wrong password)'),
             new OAS\Response(response: 403, description: 'Inactive or password-login disabled'),
             new OAS\Response(response: 422, description: 'Captcha failed'),
-            new OAS\Response(response: 429, description: 'Rate limit exceeded: 10 failed attempts/IP/15 minutes'),
+            new OAS\Response(response: 429, description: 'Rate limit exceeded: 10 failed attempts/IP/15 minutes, or 50 an hour against one account (whether or not the email has one)'),
         ]
     )]
     public function login(Request $request, Response $response): Response|ResponseInterface
     {
-        $limiter = new RateLimiter('user_login', self::LOGIN_MAX, self::LOGIN_WINDOW);
-        $ip      = $this->clientIp($request);
+        $perIp = new RateLimiter('user_login', self::LOGIN_MAX, self::LOGIN_WINDOW);
+        $ip    = $this->clientIp($request);
 
-        if ($limiter->isLimited($ip)) {
-            return Problem::tooManyRequests($response, 'Too many attempts. Please try again later.', $limiter->retryAfter($ip));
+        // Counted before the password is checked, and given back only by a sign-in
+        // that works. It isn't wiped then: someone guessing at one account could
+        // start afresh by signing in to their own.
+        if (!$perIp->take($ip)) {
+            return Problem::tooManyRequests($response, 'Too many attempts. Please try again later.', $perIp->retryAfter($ip));
         }
 
         $params     = $this->parsedBody($request);
@@ -320,34 +336,40 @@ class UserController extends AbstractController
         if ($this->turnstile->isConfigured()) {
             $token = Input::string($params['turnstile_token'] ?? null);
             if (!$this->turnstile->verify($token, $ip)) {
-                $limiter->hit($ip);
                 return Problem::invalid($response, 'body.turnstile_token', 'Captcha verification failed. Please try again.');
             }
+        }
+
+        // An email nobody has counts the same, so the limit doesn't say who has
+        // an account; hashed, since the counts sit in the server's temp folder.
+        $perAccount = new RateLimiter('user_login_account', self::LOGIN_ACCOUNT_MAX, self::LOGIN_ACCOUNT_WINDOW);
+        $account    = hash('sha256', strtolower(trim($email)));
+        if (!$perAccount->take($account)) {
+            return Problem::tooManyRequests($response, 'Too many attempts. Please try again later.', $perAccount->retryAfter($account));
         }
 
         $result = $this->auth->authenticate($email, $password);
 
         if ($result['status'] === 'inactive') {
-            $limiter->hit($ip);
             return Problem::respond($response, 403, 'Your account is not activated yet. Use the activation link we emailed you, or Forgot Password: setting a new password activates it too.');
         }
 
         if ($result['status'] === 'password_disabled') {
-            $limiter->hit($ip);
             return Problem::respond($response, 403, 'Password login is disabled for this account. Please sign in with your passkey or Google.');
         }
 
         if ($result['status'] !== 'ok' || !isset($result['user'])) {
-            $limiter->hit($ip);
             return Problem::respond($response, 401, 'Invalid email or password.');
         }
 
-        $limiter->clear($ip);
+        $perIp->giveBack($ip);
+        $perAccount->giveBack($account);
 
         $this->startSessionWithPersistence();
         // Rotate the session ID on privilege change to prevent fixation.
         Session::regenerate(persistent: $rememberMe);
         $_SESSION['user_id'] = $result['user']->user_id;
+        Session::confirmIdentity();
 
         // Extend session cookie lifetime when "Remember Me" is checked.
         if ($rememberMe) {

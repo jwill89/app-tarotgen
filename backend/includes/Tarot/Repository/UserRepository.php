@@ -42,9 +42,9 @@ readonly class UserRepository
         return $this->data->displayNameExists($displayName, $exceptUserId);
     }
 
-    public function create(string $email, string $displayName, string $passwordHash): User
+    public function create(string $email, string $displayName): User
     {
-        return $this->data->create($email, $displayName, $passwordHash);
+        return $this->data->create($email, $displayName);
     }
 
     public function activate(int $userId): bool

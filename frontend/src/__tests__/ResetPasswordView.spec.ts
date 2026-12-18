@@ -70,9 +70,24 @@ describe('ResetPasswordView', () => {
     expect(JSON.parse(String(api.mock.calls[0]?.[1]?.body))).toEqual({
       token: 'tok123',
       password: 'a new passphrase',
+      remove_other_sign_ins: false,
     })
     expect(pageText()).toContain('Your password has been updated. You can now log in.')
     expect(link('Log In')).toBe('/login')
+  })
+
+  it('removes the other ways to sign in when someone else may have got in', async () => {
+    const api = stubApi({ 'POST /auth/reset-password': { body: { message: 'Password updated.' } } })
+    await mountWithApp(ResetPasswordView, { path: '/reset-password?token=tok123' })
+
+    await type('New Password', 'a new passphrase')
+    await type('Confirm New Password', 'a new passphrase')
+    await click(labeled('Someone else may have been in my account'))
+    await click(button('Update Password'))
+
+    expect(JSON.parse(String(api.mock.calls[0]?.[1]?.body))).toMatchObject({
+      remove_other_sign_ins: true,
+    })
   })
 
   it('catches mismatched passwords before sending', async () => {

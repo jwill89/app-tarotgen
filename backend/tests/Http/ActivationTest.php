@@ -17,34 +17,61 @@ use Tarot\Service\AuthService;
 #[CoversClass(AuthService::class)]
 final class ActivationTest extends HttpTestCase
 {
+    private const string PASSWORD = 'test only passphrase';
     private const string REFUSED = 'This activation link is invalid or has expired.';
 
     public function testAnActivationLinkActivatesAndOpenedAgainSaysSo(): void
     {
         $token = $this->signUp();
 
-        $activated = $this->assertJsonResponse(200, $this->post('/auth/activate', ['token' => $token]));
+        $activated = $this->assertJsonResponse(200, $this->post('/auth/activate', ['token' => $token, 'password' => self::PASSWORD]));
         $this->assertDocumented('post', '/auth/activate', 200, $activated);
         $this->assertSame(['success' => true, 'message' => 'Your account is now active. You can log in.'], $activated);
         $this->assertSame([['is_active' => 1]], $this->rows('SELECT is_active FROM users'));
 
         // Opened again, or first by a mail scanner, and even long after.
         $this->db->exec("UPDATE user_tokens SET expires_at = '2000-01-01T00:00:00Z'");
-        $again = $this->assertJsonResponse(200, $this->post('/auth/activate', ['token' => $token]));
+        $again = $this->assertJsonResponse(200, $this->post('/auth/activate', ['token' => $token, 'password' => self::PASSWORD]));
         $this->assertDocumented('post', '/auth/activate', 200, $again);
-        $this->assertSame(['success' => true, 'message' => 'Your account is already active. You can log in.'], $again);
+        $this->assertSame(['success' => true, 'message' => 'Your account is already active, with the password you chose before. If you have forgotten it, use Forgot Password.'], $again);
+    }
+
+    public function testOpeningTheLinkAgainDoesNotChangeThePassword(): void
+    {
+        $token = $this->signUp();
+        $this->assertJsonResponse(200, $this->post('/auth/activate', ['token' => $token, 'password' => self::PASSWORD]));
+
+        $this->assertJsonResponse(200, $this->post('/auth/activate', ['token' => $token, 'password' => 'somebody elses passphrase']));
+
+        $this->assertProblem(401, $this->post('/auth/login', ['email' => 'reader@example.test', 'password' => 'somebody elses passphrase']));
+        $this->assertJsonResponse(200, $this->post('/auth/login', ['email' => 'reader@example.test', 'password' => self::PASSWORD]));
+    }
+
+    public function testAPasswordTooWeakOrMissingIsRefusedAndTheLinkStillWorks(): void
+    {
+        $token = $this->signUp();
+
+        // A page from before an update sends the token alone.
+        foreach ([['token' => $token], ['token' => $token, 'password' => 'short']] as $body) {
+            $refused = $this->post('/auth/activate', $body);
+            $this->assertDocumentedProblem('post', '/auth/activate', 422, $refused);
+            $this->assertSame(['body.password'], array_keys($this->problemErrors($refused)));
+        }
+        $this->assertSame([['is_active' => 0, 'password_hash' => '']], $this->rows('SELECT is_active, password_hash FROM users'));
+
+        $this->assertJsonResponse(200, $this->post('/auth/activate', ['token' => $token, 'password' => self::PASSWORD]));
     }
 
     public function testTwoTabsOpeningTheLinkAtOnceBothSucceed(): void
     {
         $token = $this->signUp();
         $this->interleave('users', function () use ($token): void {
-            $this->assertSame('activated', $this->service(AuthService::class)->activate($token));
+            $this->assertSame('activated', $this->service(AuthService::class)->activate($token, 'the first tab passphrase')['status']);
         });
 
         $this->assertSame(
-            'Your account is already active. You can log in.',
-            $this->assertJsonResponse(200, $this->post('/auth/activate', ['token' => $token]))['message']
+            'Your account is already active, with the password you chose before. If you have forgotten it, use Forgot Password.',
+            $this->assertJsonResponse(200, $this->post('/auth/activate', ['token' => $token, 'password' => self::PASSWORD]))['message']
         );
         $this->assertInterleaved();
     }
@@ -53,16 +80,16 @@ final class ActivationTest extends HttpTestCase
     {
         $token = $this->signUp();
         $this->db->exec("CREATE TRIGGER no_activation BEFORE UPDATE OF is_active ON users BEGIN SELECT RAISE(ABORT, 'the disk is full'); END");
-        $this->assertProblem(500, $this->post('/auth/activate', ['token' => $token]));
+        $this->assertProblem(500, $this->post('/auth/activate', ['token' => $token, 'password' => self::PASSWORD]));
 
         $this->db->exec('DROP TRIGGER no_activation');
-        $this->assertJsonResponse(200, $this->post('/auth/activate', ['token' => $token]));
+        $this->assertJsonResponse(200, $this->post('/auth/activate', ['token' => $token, 'password' => self::PASSWORD]));
         $this->assertSame([['is_active' => 1]], $this->rows('SELECT is_active FROM users'));
     }
 
     public function testActivatingDoesNotSignYouIn(): void
     {
-        $this->assertJsonResponse(200, $this->post('/auth/activate', ['token' => $this->signUp()]));
+        $this->assertJsonResponse(200, $this->post('/auth/activate', ['token' => $this->signUp(), 'password' => self::PASSWORD]));
 
         $this->assertProblem(401, $this->get('/auth/me'));
     }
@@ -82,7 +109,7 @@ final class ActivationTest extends HttpTestCase
         $token = $this->signUp();
         $this->db->exec("UPDATE user_tokens SET expires_at = '2000-01-01T00:00:00Z'");
 
-        $this->assertSame(self::REFUSED, $this->assertProblem(422, $this->post('/auth/activate', ['token' => $token])));
+        $this->assertSame(self::REFUSED, $this->assertProblem(422, $this->post('/auth/activate', ['token' => $token, 'password' => self::PASSWORD])));
         $this->assertSame([['is_active' => 0]], $this->rows('SELECT is_active FROM users'));
     }
 
@@ -110,7 +137,7 @@ final class ActivationTest extends HttpTestCase
     private function signUp(): string
     {
         $registered = $this->assertJsonResponse(201, $this->post('/auth/register', [
-            'email' => 'reader@example.test', 'display_name' => 'Reader', 'password' => 'test-only-' . bin2hex(random_bytes(8)),
+            'email' => 'reader@example.test', 'display_name' => 'Reader',
         ]));
 
         return $this->tokenFrom($registered['activation_link'] ?? null);

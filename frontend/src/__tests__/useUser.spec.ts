@@ -205,12 +205,11 @@ describe('useUser.register', () => {
       },
     })
 
-    const res = await useUser().register('new@example.test', 'Newcomer', 'a long passphrase')
+    const res = await useUser().register('new@example.test', 'Newcomer')
 
     expect(sentBody(api)).toEqual({
       email: 'new@example.test',
       display_name: 'Newcomer',
-      password: 'a long passphrase',
     })
     expect(res).toEqual({
       ok: true,
@@ -227,7 +226,7 @@ describe('useUser.register', () => {
       },
     })
 
-    const res = await useUser().register('new@example.test', 'Newcomer', 'a long passphrase')
+    const res = await useUser().register('new@example.test', 'Newcomer')
 
     expect(res.activationLink).toBe('http://localhost/activate?token=t')
   })
@@ -237,20 +236,26 @@ describe('useUser.register', () => {
       'POST /auth/register': {
         status: 422,
         body: problem(
-          'Please enter a valid email address. Password must be at least 12 characters.',
+          'Please enter a valid email address. Display name must be between 3 and 30 characters.',
           {
             errors: [
               { message: 'Please enter a valid email address.', location: 'body.email' },
-              { message: 'Password must be at least 12 characters.', location: 'body.password' },
+              {
+                message: 'Display name must be between 3 and 30 characters.',
+                location: 'body.display_name',
+              },
             ],
           },
         ),
       },
     })
 
-    expect(await useUser().register('not-an-email', 'X', 'short')).toEqual({
+    expect(await useUser().register('not-an-email', 'X')).toEqual({
       ok: false,
-      errors: ['Please enter a valid email address.', 'Password must be at least 12 characters.'],
+      errors: [
+        'Please enter a valid email address.',
+        'Display name must be between 3 and 30 characters.',
+      ],
     })
   })
 
@@ -259,7 +264,7 @@ describe('useUser.register', () => {
       'POST /auth/register': { status: 409, body: problem('That display name is already taken.') },
     })
 
-    expect(await useUser().register('new@example.test', 'Reader', 'a long passphrase')).toEqual({
+    expect(await useUser().register('new@example.test', 'Reader')).toEqual({
       ok: false,
       errors: ['That display name is already taken.'],
     })
@@ -268,7 +273,7 @@ describe('useUser.register', () => {
   it('falls back to the single error when there is no list', async () => {
     stubApi({ 'POST /auth/register': { status: 429, body: problem('Too many attempts.') } })
 
-    expect(await useUser().register('a@b.test', 'X', 'pw')).toEqual({
+    expect(await useUser().register('a@b.test', 'X')).toEqual({
       ok: false,
       errors: ['Too many attempts.'],
     })
@@ -277,7 +282,7 @@ describe('useUser.register', () => {
   it('explains a failure with no body in its own words', async () => {
     stubApi({ 'POST /auth/register': { status: 500 } })
 
-    expect(await useUser().register('a@b.test', 'X', 'pw')).toEqual({
+    expect(await useUser().register('a@b.test', 'X')).toEqual({
       ok: false,
       errors: ['Registration failed.'],
     })
@@ -290,27 +295,54 @@ describe('useUser account recovery', () => {
       'POST /auth/activate': { body: { message: 'Your account is now active.' } },
     })
 
-    expect(await useUser().activate('tok')).toEqual({
+    expect(await useUser().activate('tok', 'a long passphrase')).toEqual({
       ok: true,
       message: 'Your account is now active.',
     })
-    expect(sentBody(api)).toEqual({ token: 'tok' })
+    expect(sentBody(api)).toEqual({ token: 'tok', password: 'a long passphrase' })
   })
 
   it('says why an activation link was refused', async () => {
-    stubApi({ 'POST /auth/activate': { status: 422, body: problem('Link expired.') } })
+    stubApi({
+      'POST /auth/activate': {
+        status: 422,
+        body: problem('Link expired.', {
+          errors: [{ message: 'Link expired.', location: 'body.token' }],
+        }),
+      },
+    })
 
-    expect(await useUser().activate('old')).toEqual({
+    expect(await useUser().activate('old', 'a long passphrase')).toEqual({
       ok: false,
       error: 'Link expired.',
       refused: true,
     })
   })
 
+  it("doesn't take a refused password for a refused link", async () => {
+    stubApi({
+      'POST /auth/activate': {
+        status: 422,
+        body: problem('Too short.', {
+          errors: [{ message: 'Too short.', location: 'body.password' }],
+        }),
+      },
+    })
+
+    expect(await useUser().activate('tok', 'short')).toEqual({
+      ok: false,
+      error: 'Too short.',
+      refused: false,
+    })
+  })
+
   it("doesn't take an outage for a refused activation link", async () => {
     offline()
 
-    expect(await useUser().activate('tok')).toMatchObject({ ok: false, refused: false })
+    expect(await useUser().activate('tok', 'a long passphrase')).toMatchObject({
+      ok: false,
+      refused: false,
+    })
   })
 
   it('asks for a reset email and passes on a dev reset link', async () => {
@@ -357,7 +389,11 @@ describe('useUser account recovery', () => {
       ok: true,
       message: 'Password updated.',
     })
-    expect(sentBody(api)).toEqual({ token: 'tok', password: 'a new passphrase' })
+    expect(sentBody(api)).toEqual({
+      token: 'tok',
+      password: 'a new passphrase',
+      remove_other_sign_ins: false,
+    })
   })
 
   it('says why a new password was refused', async () => {

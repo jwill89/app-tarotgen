@@ -10,6 +10,7 @@ use Psr\Http\Message\ResponseInterface;
 use Routes\Internal\UserController;
 use Tarot\Data\PluginAuthCodeData;
 use Tarot\Data\UserTokenData;
+use Tarot\Repository\PasskeyRepository;
 use Tarot\Repository\UserRepository;
 use Tarot\Service\AuthService;
 use Tarot\Service\Mailer;
@@ -302,6 +303,24 @@ final class PasswordResetTest extends HttpTestCase
             $this->assertProblem(429, $this->forgot(self::EMAIL))
         );
         $this->assertSame(0, $this->rowCount('user_tokens'));
+    }
+
+    public function testAResetCanAlsoRemoveEveryOtherWayIn(): void
+    {
+        $this->createUserWithPassword();
+        $userId = (int) $this->rows('SELECT user_id FROM users')[0]['user_id'];
+        $this->service(PasskeyRepository::class)->create($userId, 'not-the-owners', 'pem', 'Phone', 0);
+        $this->service(UserRepository::class)->setGoogleId($userId, 'google-sub-of-someone');
+
+        $this->assertJsonResponse(200, $this->reset($this->resetToken(), 'a brand new passphrase'));
+        $this->assertSame(1, $this->rowCount('user_passkeys'), 'kept unless asked');
+
+        $this->assertJsonResponse(200, $this->post('/auth/reset-password', [
+            'token' => $this->resetToken(), 'password' => 'another new passphrase', 'remove_other_sign_ins' => true,
+        ]));
+        $this->assertSame(0, $this->rowCount('user_passkeys'));
+        $this->assertSame([['google_id' => null]], $this->rows('SELECT google_id FROM users'));
+        $this->assertJsonResponse(200, $this->signIn('another new passphrase'));
     }
 
     private function createUserWithPassword(bool $active = true): void

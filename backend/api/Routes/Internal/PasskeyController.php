@@ -39,6 +39,14 @@ class PasskeyController extends AbstractController
     /** The longest name a passkey can be given. */
     private const int NAME_MAX = 50;
 
+    /**
+     * The session keys the two ceremonies keep their challenge under. Apart, so
+     * one asked for to sign in (open to anyone) can't be used to add a passkey
+     * (which needs registerOptions() and its check).
+     */
+    private const string REGISTER_CHALLENGE = 'webauthn_register_challenge';
+    private const string LOGIN_CHALLENGE = 'webauthn_login_challenge';
+
     public function __construct(
         private readonly PasskeyRepository $passkeys,
         private readonly UserRepository $users,
@@ -69,6 +77,7 @@ class PasskeyController extends AbstractController
                 )
             ),
             new OAS\Response(response: 401, description: 'Not authenticated'),
+            new OAS\Response(response: 403, description: 'Neither signed in nor confirmed in the last ten minutes: POST /account/confirm-identity first'),
         ]
     )]
     /**
@@ -82,6 +91,10 @@ class PasskeyController extends AbstractController
         if ($user === null) {
             // UserAuth found the account a moment ago, so it was deleted since.
             return Problem::respond($response, 401, 'Not authenticated');
+        }
+
+        if (!Session::isIdentityConfirmed()) {
+            return Problem::respond($response, 403, "Confirm it's you before adding a passkey.");
         }
 
         $webAuthn = $this->createWebAuthn();
@@ -99,13 +112,13 @@ class PasskeyController extends AbstractController
             $user->display_name,
             60, // timeout seconds
             'preferred', // resident key
-            'preferred', // user verification
+            'required', // user verification: the fingerprint, face or PIN, not just a touch
             null, // cross-platform (allow both)
             $excludeCredentials
         );
 
         // Store challenge in session for verification.
-        $_SESSION['webauthn_challenge'] = $webAuthn->getChallenge()->getBinaryString();
+        $_SESSION[self::REGISTER_CHALLENGE] = $webAuthn->getChallenge()->getBinaryString();
 
         return $response->withJson($createArgs);
     }
@@ -150,8 +163,8 @@ class PasskeyController extends AbstractController
     {
         $userId = $this->authUserId($request);
 
-        $challenge = $_SESSION['webauthn_challenge'] ?? null;
-        unset($_SESSION['webauthn_challenge']);
+        $challenge = $_SESSION[self::REGISTER_CHALLENGE] ?? null;
+        unset($_SESSION[self::REGISTER_CHALLENGE]);
 
         if ($challenge === null) {
             return Problem::respond($response, 409, 'No pending registration challenge.');
@@ -182,7 +195,7 @@ class PasskeyController extends AbstractController
                 $clientDataJSON,
                 $attestationObject,
                 new ByteBuffer($challenge),
-                false, // requireUserVerification
+                true,  // requireUserVerification
                 true,  // requireUserPresent
                 false  // failIfRootMismatch
             );
@@ -286,10 +299,10 @@ class PasskeyController extends AbstractController
             true, // BLE
             true, // Hybrid
             true, // Internal
-            'preferred' // user verification
+            'required' // user verification
         );
 
-        $_SESSION['webauthn_challenge'] = $webAuthn->getChallenge()->getBinaryString();
+        $_SESSION[self::LOGIN_CHALLENGE] = $webAuthn->getChallenge()->getBinaryString();
 
         return $response->withJson($getArgs);
     }
@@ -332,8 +345,8 @@ class PasskeyController extends AbstractController
     {
         $this->startSession();
 
-        $challenge = $_SESSION['webauthn_challenge'] ?? null;
-        unset($_SESSION['webauthn_challenge']);
+        $challenge = $_SESSION[self::LOGIN_CHALLENGE] ?? null;
+        unset($_SESSION[self::LOGIN_CHALLENGE]);
 
         if ($challenge === null) {
             return Problem::respond($response, 409, 'No pending authentication challenge.');
@@ -370,8 +383,8 @@ class PasskeyController extends AbstractController
                 $passkey->public_key_pem,
                 new ByteBuffer($challenge),
                 $passkey->sign_count > 0 ? $passkey->sign_count : null,
-                false, // requireUserVerification
-                true   // requireUserPresent
+                true, // requireUserVerification
+                true  // requireUserPresent
             );
         } catch (WebAuthnException $e) {
             return Problem::respond($response, 401, 'Passkey authentication failed: ' . $e->getMessage());
@@ -397,6 +410,7 @@ class PasskeyController extends AbstractController
 
         Session::regenerate(persistent: true);
         $_SESSION['user_id'] = $user->user_id;
+        Session::confirmIdentity();
 
         // Passkey login implies strong intent — always persist the session.
         $this->persistSession();

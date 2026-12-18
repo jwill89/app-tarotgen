@@ -124,6 +124,8 @@ export const endpoints = {
     root: '/account',
     /** `PATCH /api/account` — update profile fields (e.g. display_name). */
     profile: '/account',
+    /** `POST` — prove who is at the keyboard (or ask whether a recent sign-in did). */
+    confirmIdentity: '/account/confirm-identity',
     /** `POST` — change password. */
     changePassword: '/account/change-password',
     /** `POST` — sign out every other session of the account (→ `{ success, ended }`). */

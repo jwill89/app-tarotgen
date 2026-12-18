@@ -11,6 +11,7 @@ use Tarot\Repository\UserRepository;
 use Tarot\Service\AuthService;
 use Tarot\Service\TurnstileService;
 use Tarot\Structure\User;
+use Tarot\Utility\RateLimiter;
 use Tarot\Utility\Session;
 use Tarot\Structure\UserCredentials;
 
@@ -143,19 +144,39 @@ final class AuthLoginTest extends HttpTestCase
         $this->assertProblem(401, $this->get('/auth/me'));
     }
 
-    public function testASuccessfulSignInResetsTheFailureCount(): void
+    public function testASuccessfulSignInNeitherCountsNorWipesTheFailures(): void
     {
         $this->createUserWithPassword(self::EMAIL);
 
         for ($i = 0; $i < 9; $i++) {
-            $this->signIn("guess{$i}@example.test", $this->password);
-        }
-        $this->assertJsonResponse(200, $this->signIn(self::EMAIL, $this->password));
-
-        // Without the reset this would be the 19th failure, well past the limit.
-        for ($i = 0; $i < 10; $i++) {
             $this->assertProblem(401, $this->signIn("guess{$i}@example.test", $this->password));
         }
+        // Signing in to an account of one's own, as often as one likes, is no way
+        // to go on guessing at somebody else's.
+        $this->assertJsonResponse(200, $this->signIn(self::EMAIL, $this->password));
+        $this->assertJsonResponse(200, $this->signIn(self::EMAIL, $this->password));
+
+        $this->assertProblem(401, $this->signIn('guess9@example.test', $this->password));
+        $this->assertProblem(429, $this->signIn('guess10@example.test', $this->password));
+    }
+
+    public function testGuessesAtOneAccountAreLimitedWhateverAddressTheyComeFrom(): void
+    {
+        $this->createUserWithPassword(self::EMAIL);
+        $other = $this->createUserWithPassword('other@example.test');
+        $byAccount = new RateLimiter('user_login_account', 50, 3600);
+        for ($i = 0; $i < 49; $i++) {
+            // From 49 other addresses, as far as this one knows.
+            $byAccount->take(hash('sha256', self::EMAIL));
+        }
+
+        $this->assertProblem(401, $this->signIn('  READER@example.test ', 'not-' . $this->password));
+
+        $refused = $this->signIn(self::EMAIL, $this->password);
+        $this->assertSame('Too many attempts. Please try again later.', $this->assertDocumentedProblem('post', '/auth/login', 429, $refused));
+        $this->assertGreaterThan(3500, (int) $refused->getHeaderLine('Retry-After'));
+        // Everyone else signs in as ever.
+        $this->assertJsonResponse(200, $this->signIn($other->email, $this->password));
     }
 
     public function testRememberMeKeepsTheSessionForThirtyDaysInsteadOfOne(): void

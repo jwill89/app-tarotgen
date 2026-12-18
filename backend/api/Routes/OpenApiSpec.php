@@ -18,7 +18,7 @@ use Psr\Log\LoggerInterface;
  * response/request schemas are the `#[OA\Schema]`-annotated Structure classes.
  */
 #[OAS\Info(
-    version: '2.1.0',
+    version: '3.0.0',
     title: 'TarotGen.io API',
     description: <<<'MD'
         The backend for **TarotGen.io** — a PHP 8.5 / Slim 4 hybrid-REST API.

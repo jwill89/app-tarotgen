@@ -164,7 +164,9 @@ describe('admin UsersView', () => {
         ['POST', '/api/admin/users/2/activate', {}],
         ['GET', '/api/admin/users'],
       ])
-      expect(toasts()).toEqual(['Bea activated.'])
+      expect(toasts()).toEqual([
+        'Bea activated. They still need to set a password, with their emailed link or Forgot Password.',
+      ])
       expect(row('Bea').cells[3]!.textContent.trim()).toBe('Active')
     })
 

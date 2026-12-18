@@ -8,8 +8,22 @@ Releases before 5.0.0 were reconstructed from the Git history; their dates are t
 
 ## [Unreleased]
 
+### Changed
+
+- Signing up asks for an email and a display name. The password is chosen when you open the link you are emailed.
+- Adding a passkey or linking a Google account asks for your password again, unless you signed in within the last ten minutes. An account that can't sign in with a password signs in again with its passkey or Google.
+- Passkeys always ask for your fingerprint, face or PIN. A security key with no PIN set needs one first.
+- Too many wrong passwords for one account hold up password sign-in to it for up to an hour, wherever they came from. A passkey, Google and a reset link still work.
+
+### Added
+
+- Resetting a password can also remove every passkey and unlink Google, for when someone else may have been in the account.
+
 ### Security
 
+- Someone could sign up with your email address and a password of their own, and have it work once you activated the account. Accounts waiting to be activated lose the password typed at sign-up; their link asks for a new one.
+- A copied session could be turned into a lasting way into an account, by adding a passkey or linking a Google account.
+- Signing in to your own account wiped the count of wrong passwords tried on others. Sign-in, changing the password and deleting the account now count every wrong one.
 - A deploy installs the PHP packages without running any package's own code, plugins and scripts included.
 
 ## [6.2.1] - 2026-12-13

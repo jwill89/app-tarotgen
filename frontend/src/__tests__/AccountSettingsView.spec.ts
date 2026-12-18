@@ -109,7 +109,26 @@ const pluginToken = (id: number, label: string, revoked_at: string | null = null
 
 /** Every call the page makes on load, plus the test's own. */
 function stub(handlers: Parameters<typeof stubApi>[0] = {}) {
-  return stubApi({ 'GET /account/tokens': { body: [] }, ...handlers })
+  return stubApi({
+    'GET /account/tokens': { body: [] },
+    // Signed in a moment ago, so nothing more to confirm.
+    'POST /account/confirm-identity': { status: 204 },
+    ...handlers,
+  })
+}
+
+/** The server's check of who is there, for a sign-in too long ago: this password answers it. */
+function confirmsWith(password: string) {
+  let known = false
+  return (body: unknown) => {
+    const given = (body as { password: string }).password
+    known ||= given === password
+    if (known) {
+      return { status: 204 }
+    }
+    const reason = given === '' ? "Confirm it's you to go on." : 'Password is incorrect.'
+    return { status: 403, body: problem(reason) }
+  }
 }
 
 /**
@@ -251,6 +270,20 @@ describe('AccountSettingsView', () => {
       await mountSettings()
 
       await click(button('Link Google Account'))
+
+      expect(window.location.href).toBe('/api/auth/google?intent=link')
+    })
+
+    it("asks for the password first when the sign-in wasn't recent", async () => {
+      vi.stubGlobal('location', { href: 'https://tarotgen.test/account/settings' })
+      stub({ 'POST /account/confirm-identity': confirmsWith('my passphrase') })
+      await mountSettings()
+
+      await click(button('Link Google Account'))
+      expect(window.location.href).toBe('https://tarotgen.test/account/settings')
+
+      await type('Your password', 'my passphrase')
+      await click(button('Confirm'))
 
       expect(window.location.href).toBe('/api/auth/google?intent=link')
     })
@@ -502,6 +535,49 @@ describe('AccountSettingsView', () => {
       expect(toastMessages()).toEqual(['Passkey registered!'])
       expect(pageText()).toContain('MacBook')
       expect(field('Passkey name').value).toBe('')
+    })
+
+    it("asks for the password first when the sign-in wasn't recent", async () => {
+      const create = vi.fn().mockResolvedValue(attestation)
+      supportPasskeys(create)
+      stub({
+        ...registration('MacBook'),
+        'POST /account/confirm-identity': confirmsWith('my passphrase'),
+      })
+      await mountSettings()
+      await type('Passkey name', 'MacBook')
+      await click(button('Add Passkey'))
+
+      await type('Your password', 'not it')
+      await click(button('Confirm'))
+      expect(pageText()).toContain('Password is incorrect.')
+      expect(create).not.toHaveBeenCalled()
+
+      await type('Your password', 'my passphrase')
+      await click(button('Confirm'))
+      expect(create).toHaveBeenCalledTimes(1)
+      expect(toastMessages()).toEqual(['Passkey registered!'])
+      expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    })
+
+    it('has an account without a password sign in again with Google', async () => {
+      vi.stubGlobal('location', { href: 'https://tarotgen.test/account/settings' })
+      signIn(testUser({ has_password: false, google_linked: true }))
+      const create = vi.fn()
+      supportPasskeys(create)
+      stub({
+        'GET /auth/passkeys': { body: [] },
+        'POST /account/confirm-identity': confirmsWith('there is none'),
+      })
+      await mountSettings()
+
+      await click(button('Add Passkey'))
+      await click(button('Sign in with Google'))
+
+      expect(create).not.toHaveBeenCalled()
+      expect(window.location.href).toBe(
+        '/api/auth/google?intent=login&redirect=%2Faccount%2Fsettings',
+      )
     })
 
     it('names an unnamed passkey for the user', async () => {

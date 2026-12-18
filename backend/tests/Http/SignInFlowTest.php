@@ -6,6 +6,7 @@ namespace Tarot\Tests\Http;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use Routes\Internal\UserController;
+use Tarot\Service\AuthService;
 use Tarot\Utility\DbSessionHandler;
 use Tarot\Utility\Session;
 
@@ -32,17 +33,13 @@ final class SignInFlowTest extends HttpTestCase
     public function testRegisterActivateSignInAndOut(): void
     {
         $registered = $this->assertJsonResponse(201, $this->post('/auth/register', [
-            'email' => self::EMAIL, 'display_name' => 'Reader', 'password' => $this->password,
+            'email' => self::EMAIL, 'display_name' => 'Reader',
         ]));
         $this->assertIsString($registered['activation_link']);
-
-        $this->assertSame(
-            'Your account is not activated yet. Use the activation link we emailed you, or Forgot Password: setting a new password activates it too.',
-            $this->assertProblem(403, $this->signIn($this->password))
-        );
+        $this->assertProblem(401, $this->signIn($this->password));
 
         parse_str((string) parse_url($registered['activation_link'], PHP_URL_QUERY), $query);
-        $this->assertJsonResponse(200, $this->post('/auth/activate', ['token' => $query['token'] ?? '']));
+        $this->assertJsonResponse(200, $this->post('/auth/activate', ['token' => $query['token'] ?? '', 'password' => $this->password]));
 
         $this->assertSame(
             'Invalid email or password.',
@@ -65,8 +62,7 @@ final class SignInFlowTest extends HttpTestCase
 
     public function testSigningInIssuesANewSessionId(): void
     {
-        $this->post('/auth/register', ['email' => self::EMAIL, 'display_name' => 'Reader', 'password' => $this->password]);
-        $this->db->exec('UPDATE users SET is_active = 1');
+        $this->signUpAndActivate();
 
         // A visitor's session from before signing in, e.g. one an attacker planted.
         $this->assertProblem(401, $this->get('/auth/me'));
@@ -83,7 +79,7 @@ final class SignInFlowTest extends HttpTestCase
 
     public function testADuplicateAccountIsRefusedForItsDisplayNameOnly(): void
     {
-        $account = ['email' => self::EMAIL, 'display_name' => 'Reader', 'password' => $this->password];
+        $account = ['email' => self::EMAIL, 'display_name' => 'Reader'];
         $this->assertJsonResponse(201, $this->post('/auth/register', $account));
 
         $again = $this->post('/auth/register', $account);
@@ -95,8 +91,7 @@ final class SignInFlowTest extends HttpTestCase
 
     public function testEachSessionRowRecordsWhoIsSignedIn(): void
     {
-        $this->post('/auth/register', ['email' => self::EMAIL, 'display_name' => 'Reader', 'password' => $this->password]);
-        $this->db->exec('UPDATE users SET is_active = 1');
+        $this->signUpAndActivate();
         $this->assertProblem(401, $this->get('/auth/me'));
         $this->assertSame([['user_id' => null]], $this->rows('SELECT user_id FROM sessions'));
 
@@ -111,6 +106,14 @@ final class SignInFlowTest extends HttpTestCase
 
         $this->assertJsonResponse(200, $this->post('/auth/logout'));
         $this->assertSame([['user_id' => null]], $this->rows('SELECT user_id FROM sessions'));
+    }
+
+    private function signUpAndActivate(): void
+    {
+        $registered = $this->service(AuthService::class)->register(self::EMAIL, 'Reader');
+        parse_str((string) parse_url($registered['activation_link'] ?? '', PHP_URL_QUERY), $query);
+        $this->assertJsonResponse(200, $this->post('/auth/activate', ['token' => $query['token'] ?? '', 'password' => $this->password]));
+        $this->useSessionCookie(null);
     }
 
     private function signIn(string $password): \Psr\Http\Message\ResponseInterface

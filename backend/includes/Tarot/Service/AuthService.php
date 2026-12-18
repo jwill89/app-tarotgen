@@ -7,6 +7,7 @@ use Tarot\Database\Transaction;
 use Tarot\Repository\UserRepository;
 use Tarot\Repository\UserTokenRepository;
 use Tarot\Structure\User;
+use Tarot\Structure\UserToken;
 use Tarot\Utility\AfterResponse;
 use Tarot\Utility\Clock;
 use Tarot\Utility\DbSessionHandler;
@@ -61,6 +62,7 @@ class AuthService
         private readonly AccountProtection $protection,
         private readonly AfterResponse $afterResponse,
         private readonly Transaction $transaction,
+        private readonly SignInMethods $signInMethods,
     ) {}
 
     /**
@@ -84,14 +86,16 @@ class AuthService
 
     /**
      * Register a new account. On success a user is created (inactive) and an
-     * activation email is sent.
+     * activation email is sent. It has no password until that email's link is
+     * opened: one typed here could be anybody's, waiting for the address's real
+     * owner to activate the account around it.
      *
      * An email that already has an account succeeds too, as far as the caller
      * can tell, so sign-up can't be used to find out who has one: nothing is
      * created or changed, and the address's owner is emailed. An account never
      * activated is sent a new activation link, so a lost or expired one is no dead
-     * end; its password and name stay the first sign-up's, since whoever is asking
-     * hasn't shown that the address is theirs. An active one is told that someone
+     * end; its name stays the first sign-up's, since whoever is asking hasn't
+     * shown that the address is theirs. An active one is told that someone
      * tried. Only a new account comes back with `user`.
      *
      * A taken display name is still an error (`reason` taken): names are public
@@ -109,24 +113,19 @@ class AuthService
      *   activation_link?: string
      * }
      */
-    public function register(string $email, string $displayName, #[\SensitiveParameter] string $password): array
+    public function register(string $email, string $displayName): array
     {
         $email       = strtolower(trim($email));
         $displayName = trim($displayName);
 
-        $errors = $this->validateRegistration($email, $displayName, $password);
+        $errors = $this->validateRegistration($email, $displayName);
         if ($errors !== []) {
             return ['ok' => false, 'reason' => 'invalid', 'errors' => $errors];
         }
 
-        // Hashed whether or not the account gets made, so a taken email takes as
-        // long to answer as a new one; and before the write lock is taken, which a
-        // hash would hold for a tenth of a second.
-        $hash = password_hash($password, self::passwordAlgo());
-
         // The checks and the account are one change, so of two sign-ups at once
         // with the same email or name the second finds the first's account.
-        [$account, $isNew, $nameTaken, $link] = $this->transaction->run(function () use ($email, $displayName, $hash): array {
+        [$account, $isNew, $nameTaken, $link] = $this->transaction->run(function () use ($email, $displayName): array {
             $account   = $this->users->findByEmail($email);
             $nameTaken = $this->users->displayNameExists($displayName);
             if ($nameTaken && strcasecmp($account->display_name ?? '', $displayName) !== 0) {
@@ -134,7 +133,7 @@ class AuthService
             }
 
             $isNew = $account === null;
-            $account ??= $this->users->create($email, $displayName, $hash);
+            $account ??= $this->users->create($email, $displayName);
 
             return [$account, $isNew, $nameTaken, $account->is_active ? null : $this->issueActivationLink($account->user_id)];
         });
@@ -158,31 +157,68 @@ class AuthService
     }
 
     /**
-     * Activate an account from a raw token: `activated` when a matching, unused,
-     * unexpired activation token was found and consumed; `already_active` when the
-     * link has done that before (opened twice, or first by a mail scanner).
+     * Activate an account from a raw token, with the password its owner chooses
+     * now: whoever holds the link has the inbox. `activated` when a matching,
+     * unused, unexpired activation token was found and consumed; `weak` when the
+     * password is refused, with the token kept for another go; `already_active`
+     * when the account is set up (the link opened twice, or the password set
+     * through a reset link instead), and its password stays what it was.
      *
-     * @return 'activated'|'already_active'|'invalid'
+     * @return array{status:'activated'|'already_active'|'invalid'|'weak', error?:string}
      */
-    public function activate(#[\SensitiveParameter] string $rawToken): string
-    {
-        $hash = self::hashToken(trim($rawToken));
+    public function activate(
+        #[\SensitiveParameter]
+        string $rawToken,
+        #[\SensitiveParameter]
+        string $password,
+    ): array {
+        $tokenHash = self::hashToken(trim($rawToken));
 
-        return $this->transaction->run(function () use ($hash): string {
-            $token = $this->tokens->findValid($hash, self::TOKEN_ACTIVATION);
-            if ($token === null) {
-                $owner = $this->tokens->findUsed($hash, self::TOKEN_ACTIVATION);
+        $token = $this->activationToken($tokenHash);
+        if (is_string($token)) {
+            return ['status' => $token];
+        }
 
-                return $owner !== null && $this->users->findById($owner->user_id)?->is_active === true
-                    ? 'already_active'
-                    : 'invalid';
+        $pwError = PasswordPolicy::validate($password);
+        if ($pwError !== null) {
+            return ['status' => 'weak', 'error' => $pwError];
+        }
+
+        // Before the write lock is taken, which a hash would hold for a tenth of a second.
+        $hash = password_hash($password, self::passwordAlgo());
+
+        return $this->transaction->run(function () use ($tokenHash, $hash): array {
+            $token = $this->activationToken($tokenHash);
+            if (is_string($token)) {
+                return ['status' => $token];
             }
 
             $this->tokens->markUsed($token->token_id);
+            $this->users->updatePasswordHash($token->user_id, $hash);
             $this->users->activate($token->user_id);
 
-            return 'activated';
+            return ['status' => 'activated'];
         });
+    }
+
+    /**
+     * The token an activation link stands for, while it can still set its account
+     * up; otherwise why it can't. An active account without a password is one an
+     * admin activated by hand: its link still sets the password.
+     *
+     * @return UserToken|'already_active'|'invalid'
+     */
+    private function activationToken(string $tokenHash): UserToken|string
+    {
+        $token = $this->tokens->findValid($tokenHash, self::TOKEN_ACTIVATION);
+        $owner = $token ?? $this->tokens->findUsed($tokenHash, self::TOKEN_ACTIVATION);
+        $user  = $owner === null ? null : $this->users->findById($owner->user_id);
+
+        if ($user !== null && $user->is_active && ($token === null || $user->has_password)) {
+            return 'already_active';
+        }
+
+        return $token ?? 'invalid';
     }
 
     /**
@@ -295,6 +331,10 @@ class AuthService
      * off and then lost their passkey. And since opening the emailed link proves
      * control of the inbox, the account is also marked active.
      *
+     * With $removeOtherSignIns its passkeys and linked Google account go too, for
+     * an owner who thinks someone else got in: whoever did may have added one of
+     * their own, which a new password alone would leave working.
+     *
      * @return array{status:'ok'|'invalid'|'weak', error?:string}
      */
     public function resetPassword(
@@ -302,6 +342,7 @@ class AuthService
         string $rawToken,
         #[\SensitiveParameter]
         string $newPassword,
+        bool $removeOtherSignIns = false,
     ): array {
         $rawToken = trim($rawToken);
         if ($rawToken === '') {
@@ -321,12 +362,15 @@ class AuthService
         $userId = $token->user_id;
         $hash   = password_hash($newPassword, self::passwordAlgo());
 
-        $done = $this->transaction->run(function () use ($token, $userId, $hash): bool {
+        $done = $this->transaction->run(function () use ($token, $userId, $hash, $removeOtherSignIns): bool {
             if (!$this->tokens->markUsed($token->token_id)) {
                 return false;
             }
             $this->users->updatePasswordHash($userId, $hash);
             $this->users->setPasswordLoginDisabled($userId, false);
+            if ($removeOtherSignIns) {
+                $this->signInMethods->removeAllButPassword($userId);
+            }
             $this->users->activate($userId);
             $this->pluginTokens->revokeAllForUser($userId);
             $this->sessions->destroyForUser($userId);
@@ -412,6 +456,14 @@ class AuthService
         return $changed ? ['ok' => true] : $wrongPassword;
     }
 
+    /** Whether $password is the account's: for a signed-in visitor proving who they are. */
+    public function isPassword(int $userId, #[\SensitiveParameter] string $password): bool
+    {
+        $hash = $this->users->getPasswordHash($userId);
+
+        return $hash !== null && password_verify($password, $hash);
+    }
+
     /**
      * Sign the account out everywhere but the browser asking (the session whose id
      * is $keepSessionId). Returns how many sessions that ended. Linked plugins keep
@@ -436,8 +488,7 @@ class AuthService
             return ['ok' => false, 'error' => $refusal];
         }
 
-        $hash = $this->users->getPasswordHash($userId);
-        if ($hash === null || !password_verify($password, $hash)) {
+        if (!$this->isPassword($userId, $password)) {
             return ['ok' => false, 'error' => 'Password is incorrect.'];
         }
 
@@ -532,7 +583,7 @@ class AuthService
     }
 
     /** @return array<string,string> Each refused field's message, keyed by the field's name. */
-    private function validateRegistration(string $email, string $displayName, string $password): array
+    private function validateRegistration(string $email, string $displayName): array
     {
         $errors = [];
 
@@ -543,11 +594,6 @@ class AuthService
         $nameError = $this->validateDisplayName($displayName);
         if ($nameError !== null) {
             $errors['display_name'] = $nameError;
-        }
-
-        $pwError = PasswordPolicy::validate($password);
-        if ($pwError !== null) {
-            $errors['password'] = $pwError;
         }
 
         return $errors;

@@ -115,16 +115,30 @@ final class RateLimiterTest extends TestCase
         $this->assertFalse($limiter->isLimited('10.0.0.2'));
     }
 
-    public function testClearResetsAKey(): void
+    public function testTakeAllowsTheLimitAndCountsNoFurther(): void
     {
         $limiter = new RateLimiter($this->namespace, 2, 3600);
         $ip = '1.2.3.4';
-        $limiter->hit($ip);
-        $limiter->hit($ip);
-        $this->assertTrue($limiter->isLimited($ip));
 
-        $limiter->clear($ip);
-        $this->assertFalse($limiter->isLimited($ip));
+        $this->assertTrue($limiter->take($ip));
+        $this->assertTrue($limiter->take($ip));
+        $this->assertFalse($limiter->take($ip));
+        $this->assertFalse($limiter->take($ip));
+        $this->assertTrue($limiter->take('5.6.7.8'), 'another key has its own count');
+
+        // Two refused tries didn't count, so giving one back makes room for one.
+        $limiter->giveBack($ip);
+        $this->assertTrue($limiter->take($ip));
+        $this->assertFalse($limiter->take($ip));
+    }
+
+    public function testGivingBackATryNobodyTookLeavesTheLimitAsItWas(): void
+    {
+        $limiter = new RateLimiter($this->namespace, 1, 3600);
+        $limiter->giveBack('1.2.3.4');
+
+        $this->assertTrue($limiter->take('1.2.3.4'));
+        $this->assertFalse($limiter->take('1.2.3.4'));
     }
 
     public function testWindowExpiryResetsTheCount(): void

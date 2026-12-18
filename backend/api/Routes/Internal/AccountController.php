@@ -21,6 +21,7 @@ use Tarot\Service\SpreadInput;
 use Tarot\Structure\Deck;
 use Tarot\Utility\Clock;
 use Tarot\Utility\Input;
+use Tarot\Utility\RateLimiter;
 use Tarot\Utility\Session;
 use OpenApi\Spec as OAS;
 
@@ -32,6 +33,12 @@ class AccountController extends AbstractController
 {
     /** Largest page GET /account/readings serves when ?limit is given. */
     private const int READINGS_PAGE_MAX = 100;
+
+    // Wrong passwords given while signed in (confirming, changing, deleting): max
+    // 10 per account per 15 minutes, all three together. Without a limit, a copied
+    // session could try passwords here that the sign-in page would have stopped.
+    private const int PASSWORD_MAX    = 10;
+    private const int PASSWORD_WINDOW = 900;
 
     public function __construct(
         private readonly ReadingRepository $readings,
@@ -388,6 +395,51 @@ class AccountController extends AbstractController
     }
 
     #[OAS\Operation\Post(
+        path: '/account/confirm-identity',
+        summary: "Confirm it's the account's owner at the browser, before giving the account another way in",
+        description: 'Adding a passkey and linking a Google account need the session to have signed in, or confirmed the password here, in the last ten minutes. Without a `password` this only says whether it has. An account with no password, or with password login off, signs in again instead (with its passkey or Google).',
+        tags: ['Account'],
+        security: [new OAS\Security\Requirement(scheme: 'sessionCookie')],
+        requestBody: new OAS\RequestBody(
+            required: false,
+            content: new OAS\MediaType\Json(properties: [new OAS\Property(property: 'password', schema: new OAS\Schema(type: 'string', format: 'password'))])
+        ),
+        responses: [
+            new OAS\Response(response: 204, description: 'Confirmed, now or in the last ten minutes'),
+            new OAS\Response(response: 403, description: 'Not confirmed: no password was given and the session is older than that, the password is wrong, or password login is off'),
+            new OAS\Response(response: 429, description: 'Rate limit exceeded: 10 wrong passwords/account/15 minutes'),
+        ]
+    )]
+    public function confirmIdentity(Request $request, Response $response): Response|ResponseInterface
+    {
+        $password = Input::string(($this->parsedBody($request))['password'] ?? null);
+
+        if ($password === '') {
+            return Session::isIdentityConfirmed()
+                ? $response->withStatus(204)
+                : Problem::respond($response, 403, "Confirm it's you to go on.");
+        }
+
+        $userId = $this->userId($request);
+        if ($this->users->isPasswordLoginDisabled($userId)) {
+            return Problem::respond($response, 403, 'Password login is off for this account. Sign in again with your passkey or Google instead.');
+        }
+
+        $tries = self::passwordTries();
+        if (!$tries->take((string) $userId)) {
+            return self::tooManyPasswords($response, $tries, $userId);
+        }
+        if (!$this->auth->isPassword($userId, $password)) {
+            return Problem::respond($response, 403, 'Password is incorrect.');
+        }
+        $tries->giveBack((string) $userId);
+
+        Session::confirmIdentity();
+
+        return $response->withStatus(204);
+    }
+
+    #[OAS\Operation\Post(
         path: '/account/change-password',
         summary: 'Change the account password',
         description: "Ends every other session of the account; the browser making the change stays signed in, under a new session id. Every linked plugin's token is revoked too: link the plugin again afterwards.",
@@ -417,6 +469,7 @@ class AccountController extends AbstractController
             ),
             new OAS\Response(response: 403, description: 'The current password is wrong'),
             new OAS\Response(response: 422, description: 'The new password is too weak'),
+            new OAS\Response(response: 429, description: 'Rate limit exceeded: 10 wrong passwords/account/15 minutes'),
         ]
     )]
     public function changePassword(Request $request, Response $response): Response|ResponseInterface
@@ -425,13 +478,19 @@ class AccountController extends AbstractController
         $current = Input::string($body['current_password'] ?? null);
         $new     = Input::string($body['new_password'] ?? null);
 
-        $result = $this->auth->changePassword($this->userId($request), $current, $new, Session::id());
-        if (!$result['ok']) {
-            $error = $result['error'] ?? 'Could not change password.';
+        $userId = $this->userId($request);
+        $tries  = self::passwordTries();
+        if (!$tries->take((string) $userId)) {
+            return self::tooManyPasswords($response, $tries, $userId);
+        }
 
-            return ($result['reason'] ?? null) === 'wrong_password'
-                ? Problem::respond($response, 403, $error)
-                : Problem::invalid($response, 'body.new_password', $error);
+        $result = $this->auth->changePassword($userId, $current, $new, Session::id());
+        if (!$result['ok'] && ($result['reason'] ?? null) === 'wrong_password') {
+            return Problem::respond($response, 403, $result['error'] ?? 'Could not change password.');
+        }
+        $tries->giveBack((string) $userId);
+        if (!$result['ok']) {
+            return Problem::invalid($response, 'body.new_password', $result['error'] ?? 'Could not change password.');
         }
 
         // Every other session just ended; this one carries on under a new id, so
@@ -485,13 +544,20 @@ class AccountController extends AbstractController
         responses: [
             new OAS\Response(response: 204, description: 'Account deleted'),
             new OAS\Response(response: 403, description: 'Wrong password, or a protected account'),
+            new OAS\Response(response: 429, description: 'Rate limit exceeded: 10 wrong passwords/account/15 minutes'),
         ]
     )]
     public function deleteAccount(Request $request, Response $response): Response|ResponseInterface
     {
-        $password = (string) (($this->parsedBody($request))['password'] ?? '');
+        $password = Input::string(($this->parsedBody($request))['password'] ?? null);
 
-        $result = $this->auth->deleteAccount($this->userId($request), $password);
+        $userId = $this->userId($request);
+        $tries  = self::passwordTries();
+        if (!$tries->take((string) $userId)) {
+            return self::tooManyPasswords($response, $tries, $userId);
+        }
+
+        $result = $this->auth->deleteAccount($userId, $password);
         if (!$result['ok']) {
             return Problem::respond($response, 403, $result['error'] ?? 'Could not delete account.');
         }
@@ -879,6 +945,16 @@ class AccountController extends AbstractController
         $this->favoriteDecks->remove($this->userId($request), $deckId);
 
         return $response->withStatus(204);
+    }
+
+    private static function passwordTries(): RateLimiter
+    {
+        return new RateLimiter('account_password', self::PASSWORD_MAX, self::PASSWORD_WINDOW);
+    }
+
+    private static function tooManyPasswords(Response $response, RateLimiter $tries, int $userId): ResponseInterface
+    {
+        return Problem::tooManyRequests($response, 'Too many attempts. Please try again later.', $tries->retryAfter((string) $userId));
     }
 
     private function userId(Request $request): int

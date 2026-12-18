@@ -73,10 +73,37 @@ readonly class RateLimiter
         });
     }
 
-    public function clear(string $key): void
+    /**
+     * Count one try against $key and say whether it may go ahead; one over the
+     * limit isn't counted. Asking and counting are one step, so a burst of
+     * requests at once gets no more tries than the same ones in a row.
+     */
+    public function take(string $key): bool
+    {
+        $allowed = true;
+        $this->mutate(function (array $all) use ($key, &$allowed): array {
+            $entry = $all[$key] ?? ['count' => 0, 'first' => time()];
+            if ($entry['count'] >= $this->maxHits) {
+                $allowed = false;
+                return $all;
+            }
+            $entry['count']++;
+
+            return [$key => $entry] + $all;
+        });
+
+        return $allowed;
+    }
+
+    /** Uncount a try take() allowed that turned out not to be one to limit (a sign-in that worked). */
+    public function giveBack(string $key): void
     {
         $this->mutate(static function (array $all) use ($key): array {
-            unset($all[$key]);
+            if (($all[$key]['count'] ?? 0) > 1) {
+                $all[$key]['count']--;
+            } else {
+                unset($all[$key]);
+            }
             return $all;
         });
     }

@@ -105,6 +105,11 @@ class PasskeyData extends AbstractData
         return $stmt->rowCount() > 0;
     }
 
+    public function deleteAllForUser(int $userId): void
+    {
+        $this->db->prepare('DELETE FROM user_passkeys WHERE user_id = :uid')->execute([':uid' => $userId]);
+    }
+
     /**
      * Count passkeys for a user.
      */

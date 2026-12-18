@@ -9,6 +9,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use Psr\Http\Message\ResponseInterface;
 use Routes\Internal\PasskeyController;
 use Tarot\Repository\PasskeyRepository;
+use Tarot\Repository\UserRepository;
 use Tarot\Structure\User;
 use Tarot\Utility\Session;
 
@@ -25,8 +26,9 @@ final class PasskeyCeremonyTest extends HttpTestCase
 {
     private const string ORIGIN = 'https://' . self::HOST;
 
-    /** Authenticator flags: user present, and attested credential data included. */
+    /** Authenticator flags: user present, user verified (fingerprint, face or PIN), and attested credential data included. */
     private const int FLAG_USER_PRESENT = 0x01;
+    private const int FLAG_USER_VERIFIED = 0x04;
     private const int FLAG_ATTESTED_DATA = 0x40;
 
     private OpenSSLAsymmetricKey $key;
@@ -98,6 +100,55 @@ final class PasskeyCeremonyTest extends HttpTestCase
             $this->assertProblem(422, $this->post('/auth/passkeys/register', $this->attestation(self::base64Url(random_bytes(32)))))
         );
         $this->assertSame(0, $this->rowCount('user_passkeys'));
+    }
+
+    public function testAddingAPasskeyNeedsARecentSignInOrThePassword(): void
+    {
+        $password = 'test-only-' . bin2hex(random_bytes(8));
+        $this->service(UserRepository::class)->updatePasswordHash($this->reader->user_id, password_hash($password, PASSWORD_BCRYPT, ['cost' => 4]));
+        $this->signInAs($this->reader->user_id, justNow: false);
+
+        // A copied cookie, or a browser left open, gets no further than this.
+        $refused = $this->post('/auth/passkeys/register/options');
+        $this->assertSame("Confirm it's you before adding a passkey.", $this->assertDocumentedProblem('post', '/auth/passkeys/register/options', 403, $refused));
+
+        $this->assertSame(204, $this->post('/account/confirm-identity', ['password' => $password])->getStatusCode());
+        $this->assertJsonResponse(201, $this->post('/auth/passkeys/register', $this->attestation($this->registrationChallenge())));
+    }
+
+    public function testAChallengeToSignInCannotBeUsedToAddAPasskey(): void
+    {
+        $this->signInAs($this->reader->user_id, justNow: false);
+
+        // Anyone may ask to sign in, so its challenge must not stand in for the check above.
+        $challenge = $this->signInChallenge();
+
+        $this->assertSame(
+            'No pending registration challenge.',
+            $this->assertProblem(409, $this->post('/auth/passkeys/register', $this->attestation($challenge)))
+        );
+        $this->assertSame(0, $this->rowCount('user_passkeys'));
+    }
+
+    public function testATouchAloneNeitherAddsAPasskeyNorSignsIn(): void
+    {
+        $this->signInAs($this->reader->user_id);
+        $options = $this->assertJsonResponse(200, $this->post('/auth/passkeys/register/options'));
+        $this->assertIsArray($options['publicKey']);
+        $this->assertIsArray($options['publicKey']['authenticatorSelection']);
+        $this->assertSame('required', $options['publicKey']['authenticatorSelection']['userVerification']);
+        $this->assertIsString($options['publicKey']['challenge']);
+        $this->assertProblem(422, $this->post('/auth/passkeys/register', $this->attestation($options['publicKey']['challenge'], ['unverified' => 'yes'])));
+        $this->assertSame(0, $this->rowCount('user_passkeys'));
+
+        $this->createPasskey();
+        $this->useSessionCookie(null);
+        $options = $this->assertJsonResponse(200, $this->post('/auth/passkeys/login/options'));
+        $this->assertIsArray($options['publicKey']);
+        $this->assertSame('required', $options['publicKey']['userVerification']);
+        $this->assertIsString($options['publicKey']['challenge']);
+        $this->assertProblem(401, $this->post('/auth/passkeys/login', $this->assertion($options['publicKey']['challenge'], 1, verified: false)));
+        $this->assertProblem(401, $this->get('/auth/me'));
     }
 
     public function testAChallengeIsSpentByAFailedAttempt(): void
@@ -329,7 +380,8 @@ final class PasskeyCeremonyTest extends HttpTestCase
     /**
      * What the browser posts after navigator.credentials.create(): "none"
      * attestation over this test's key. $tamper may set 'origin' or 'rpId' to
-     * forge the response for another site, and 'name' to name the passkey.
+     * forge the response for another site, 'unverified' to answer with a touch
+     * alone, and 'name' to name the passkey.
      *
      * @param array<string,string> $tamper
      * @return array<string,string>
@@ -351,7 +403,7 @@ final class PasskeyCeremonyTest extends HttpTestCase
         ]);
 
         $authData = hash('sha256', $tamper['rpId'] ?? self::HOST, true)
-            . chr(self::FLAG_USER_PRESENT | self::FLAG_ATTESTED_DATA)
+            . chr(self::FLAG_USER_PRESENT | self::FLAG_ATTESTED_DATA | (isset($tamper['unverified']) ? 0 : self::FLAG_USER_VERIFIED))
             . pack('N', 0)
             . str_repeat("\0", 16) // AAGUID: none given
             . pack('n', strlen($this->credentialId)) . $this->credentialId
@@ -372,14 +424,15 @@ final class PasskeyCeremonyTest extends HttpTestCase
 
     /**
      * What the browser posts after navigator.credentials.get(): the authenticator
-     * data and client data, signed by $key (this test's own unless given).
+     * data and client data, signed by $key (this test's own unless given), and
+     * $verified unless the authenticator only checked for a touch.
      *
      * @return array<string,string>
      */
-    private function assertion(string $challenge, int $signCount, ?OpenSSLAsymmetricKey $key = null): array
+    private function assertion(string $challenge, int $signCount, ?OpenSSLAsymmetricKey $key = null, bool $verified = true): array
     {
         $clientData = json_encode(['type' => 'webauthn.get', 'challenge' => $challenge, 'origin' => self::ORIGIN], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
-        $authData = hash('sha256', self::HOST, true) . chr(self::FLAG_USER_PRESENT) . pack('N', $signCount);
+        $authData = hash('sha256', self::HOST, true) . chr(self::FLAG_USER_PRESENT | ($verified ? self::FLAG_USER_VERIFIED : 0)) . pack('N', $signCount);
 
         $this->assertTrue(openssl_sign($authData . hash('sha256', $clientData, true), $signature, $key ?? $this->key, OPENSSL_ALGO_SHA256));
         $this->assertIsString($signature);

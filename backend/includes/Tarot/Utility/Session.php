@@ -18,6 +18,9 @@ use Tarot\Database\Connection;
  */
 final class Session
 {
+    /** How long a sign-in, or confirming the password, proves who is at the keyboard. */
+    private const int CONFIRMED_FOR = 600;
+
     /** 30-day lifetime for "remember me" sessions. */
     public const int REMEMBER_ME_LIFETIME = 60 * 60 * 24 * 30;
 
@@ -176,12 +179,32 @@ final class Session
     }
 
     /**
+     * Note that whoever is at the browser has just shown they are the account's
+     * owner: by signing in, or by confirming the password.
+     */
+    public static function confirmIdentity(): void
+    {
+        $_SESSION['confirmed_at'] = time();
+    }
+
+    /**
+     * Whether they showed it in the last ten minutes. A change that gives the
+     * account another way in (a passkey, a linked Google account) needs it: a
+     * session alone may be a copied cookie or a browser left open, and a new way
+     * in would outlast signing it out.
+     */
+    public static function isIdentityConfirmed(): bool
+    {
+        return time() - (int) ($_SESSION['confirmed_at'] ?? 0) <= self::CONFIRMED_FOR;
+    }
+
+    /**
      * Destroy the user authentication state without ending the entire session
      * (preserves any other session data like admin flags if needed).
      */
     public static function clearUser(): void
     {
-        unset($_SESSION['user_id'], $_SESSION['remember_me']);
+        unset($_SESSION['user_id'], $_SESSION['remember_me'], $_SESSION['confirmed_at']);
     }
 
     /**

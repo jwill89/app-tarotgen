@@ -96,10 +96,9 @@ final readonly class GoogleAccounts
         }
 
         if (!$user->is_active) {
-            // Nobody has shown they own the address until now, so the password
-            // belongs to whoever typed it in at sign-up: it and any link sent since
-            // stop working, and the account is the Google account's alone.
-            $this->users->updatePasswordHash($user->user_id, '');
+            // Nobody has shown they own the address until now. The links emailed
+            // since the sign-up stop working, and the account is the Google
+            // account's alone (one never activated has no password).
             $this->tokens->deleteAllForUser($user->user_id);
             $this->users->activate($user->user_id);
         }

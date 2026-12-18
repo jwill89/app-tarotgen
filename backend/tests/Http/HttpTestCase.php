@@ -112,6 +112,10 @@ abstract class HttpTestCase extends TestCase
 
         // A /64 of its own: the limiters count an IPv6 client by its /64.
         $this->clientIp = '2001:db8:' . bin2hex(random_bytes(2)) . ':' . bin2hex(random_bytes(2)) . '::1';
+        // These two count by account, and every test makes the same few.
+        foreach (['user_login_account', 'account_password'] as $limiter) {
+            @unlink(sys_get_temp_dir() . "/tarot_rl_{$limiter}.json");
+        }
     }
 
     protected function tearDown(): void
@@ -384,7 +388,8 @@ abstract class HttpTestCase extends TestCase
     {
         $users = $this->service(UserRepository::class);
         $local = strstr($email, '@', true);
-        $user = $users->create($email, $local === false ? $email : $local, 'not-a-password-hash');
+        $user = $users->create($email, $local === false ? $email : $local);
+        $users->updatePasswordHash($user->user_id, 'not-a-password-hash');
 
         if ($active) {
             $users->activate($user->user_id);
@@ -398,13 +403,22 @@ abstract class HttpTestCase extends TestCase
         return $fresh;
     }
 
-    /** Leave the browser signed in as $userId, as a successful login would. */
-    protected function signInAs(int $userId): void
+    /**
+     * Leave the browser signed in as $userId, as a successful login would; or
+     * ($justNow false) as one from longer ago, which has to confirm who it is
+     * before giving the account another way in.
+     */
+    protected function signInAs(int $userId, bool $justNow = true): void
     {
         session_id($this->sessionId ?? '');
         Session::start();
         Session::regenerate();
         $_SESSION['user_id'] = $userId;
+        if ($justNow) {
+            Session::confirmIdentity();
+        } else {
+            $_SESSION['confirmed_at'] = time() - 601;
+        }
         $this->endRequest();
     }
 
@@ -538,6 +552,23 @@ abstract class HttpTestCase extends TestCase
     private function app(): App
     {
         return $this->app ??= (require dirname(__DIR__, 2) . '/api/app.php')($this->container, Env::isProduction());
+    }
+
+    /**
+     * Every route the app answers, as "METHOD /path" without the optional trailing slash.
+     *
+     * @return list<string>
+     */
+    protected function appRoutes(): array
+    {
+        $routes = [];
+        foreach ($this->app()->getRouteCollector()->getRoutes() as $route) {
+            foreach ($route->getMethods() as $method) {
+                $routes[] = $method . ' ' . str_replace('[/]', '', $route->getPattern());
+            }
+        }
+
+        return $routes;
     }
 
     /**

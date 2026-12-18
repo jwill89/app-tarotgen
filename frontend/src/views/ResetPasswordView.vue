@@ -3,6 +3,7 @@ import { byPrefixAndName } from '@/fontawesome'
 import { ref, computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useUser } from '@/composables/useUser'
+import NewPasswordFields from '@/components/NewPasswordFields.vue'
 import ToggleSwitch from '@/components/ToggleSwitch.vue'
 import PageHeader from '@/components/PageHeader.vue'
 
@@ -13,14 +14,13 @@ const token = typeof route.query.token === 'string' ? route.query.token : ''
 
 const password = ref('')
 const confirm = ref('')
-const showPassword = ref(false)
+const removeOtherSignIns = ref(false)
 const loading = ref(false)
 const error = ref('')
 /** Whether the server turned the reset down: a used or expired link needs a new one. */
 const refused = ref(false)
 const done = ref(false)
 
-const passwordsMatch = computed(() => confirm.value === '' || password.value === confirm.value)
 const missingToken = computed(() => token === '')
 
 async function submit() {
@@ -34,7 +34,7 @@ async function submit() {
 
   loading.value = true
   try {
-    const res = await resetPassword(token, password.value)
+    const res = await resetPassword(token, password.value, removeOtherSignIns.value)
     if (res.ok) {
       done.value = true
     } else {
@@ -70,53 +70,20 @@ async function submit() {
 
           <div v-else-if="!done" class="settings-panel">
             <form @submit.prevent="submit">
-              <div class="field">
-                <label class="label" for="rp-password">New Password</label>
-                <div class="control has-icons-left">
-                  <!-- eslint-disable vuejs-accessibility/no-autofocus -- the new password is the page's first field -->
-                  <input
-                    id="rp-password"
-                    v-model="password"
-                    class="input"
-                    :type="showPassword ? 'text' : 'password'"
-                    autocomplete="new-password"
-                    placeholder="At least 12 characters"
-                    required
-                    autofocus
-                  />
-                  <!-- eslint-enable vuejs-accessibility/no-autofocus -->
-                  <span class="icon is-small is-left"
-                    ><FontAwesomeIcon :icon="byPrefixAndName.fas['lock']"
-                  /></span>
-                </div>
-                <p class="help">
-                  Use at least 12 characters. A memorable passphrase is strong and easy to recall.
-                </p>
-              </div>
+              <NewPasswordFields
+                v-model="password"
+                v-model:confirm="confirm"
+                label="New Password"
+              />
 
               <div class="field">
-                <label class="label" for="rp-confirm">Confirm New Password</label>
-                <div class="control has-icons-left">
-                  <input
-                    id="rp-confirm"
-                    v-model="confirm"
-                    class="input"
-                    :class="{ 'is-danger': !passwordsMatch }"
-                    :type="showPassword ? 'text' : 'password'"
-                    autocomplete="new-password"
-                    required
-                  />
-                  <span class="icon is-small is-left"
-                    ><FontAwesomeIcon :icon="byPrefixAndName.fas['lock']"
-                  /></span>
-                </div>
-                <p v-if="!passwordsMatch" class="help is-danger">Passwords do not match.</p>
-              </div>
-
-              <div class="field">
-                <ToggleSwitch v-model="showPassword" class="checkbox-inline"
-                  >Show password</ToggleSwitch
+                <ToggleSwitch v-model="removeOtherSignIns" class="checkbox-inline"
+                  >Someone else may have been in my account</ToggleSwitch
                 >
+                <p class="help">
+                  Also removes every passkey and unlinks Google, in case one of them isn't yours.
+                  You can add your own again afterwards.
+                </p>
               </div>
 
               <div v-if="error" class="notification is-danger is-light" role="alert">

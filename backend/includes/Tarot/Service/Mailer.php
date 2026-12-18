@@ -48,15 +48,16 @@ class Mailer
         $subject = 'Activate your TarotGen.io account';
 
         $textBody = "Welcome to TarotGen.io!\n\n"
-            . "Activate your account by opening this link:\n{$activationLink}\n\n"
-            . "This link expires in 24 hours. If you didn't create an account, you can ignore this email.";
+            . "Open this link to choose your password and activate your account:\n{$activationLink}\n\n"
+            . "This link expires in 24 hours. If you didn't create an account, you can ignore this email: "
+            . "nobody can use it without this link.";
 
         $safeLink = htmlspecialchars($activationLink, ENT_QUOTES, 'UTF-8');
         $htmlBody = '<p>Welcome to <strong>TarotGen.io</strong>!</p>'
-            . '<p>Activate your account by clicking the link below:</p>'
+            . '<p>Click the link below to choose your password and activate your account:</p>'
             . '<p><a href="' . $safeLink . '">Activate my account</a></p>'
             . '<p style="color:#666;font-size:13px">This link expires in 24 hours. '
-            . "If you didn't create an account, you can ignore this email.</p>";
+            . "If you didn't create an account, you can ignore this email: nobody can use it without this link.</p>";
 
         return $this->send($toEmail, $toName, $subject, $htmlBody, $textBody);
     }

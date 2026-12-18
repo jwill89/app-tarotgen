@@ -59,7 +59,7 @@ function activate(user: AdminUser): Promise<void> {
     const activated = await api.post(
       endpoints.admin.users.activate(user.user_id),
       {},
-      `${user.display_name} activated.`,
+      `${user.display_name} activated. They still need to set a password, with their emailed link or Forgot Password.`,
     )
     if (activated) {
       await users.load()

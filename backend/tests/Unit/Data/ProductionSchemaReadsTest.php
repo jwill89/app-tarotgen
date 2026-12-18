@@ -72,7 +72,7 @@ final class ProductionSchemaReadsTest extends TestCase
     public function testUserAndUserSpreadReads(): void
     {
         $users = new UserData($this->db);
-        $user = $users->create('reader@example.test', 'Reader', 'not-a-real-hash');
+        $user = $users->create('reader@example.test', 'Reader');
         $users->setGoogleId($user->user_id, 'google-123');
 
         $this->assertCount(1, $users->getAll());

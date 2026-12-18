@@ -72,15 +72,15 @@ class UserData extends AbstractData
         );
     }
 
-    public function create(string $email, string $displayName, string $passwordHash): User
+    /** An account not active yet, without a password: activating it sets one. */
+    public function create(string $email, string $displayName): User
     {
-        $sql = 'INSERT INTO users (email, password_hash, display_name, is_active, is_admin, registered_at)
-                VALUES (:email, :hash, :name, 0, 0, :now)';
+        $sql = "INSERT INTO users (email, password_hash, display_name, is_active, is_admin, registered_at)
+                VALUES (:email, '', :name, 0, 0, :now)";
 
         $stmt = $this->db->prepare($sql);
         $stmt->execute([
             ':email' => $email,
-            ':hash'  => $passwordHash,
             ':name'  => $displayName,
             ':now'   => Clock::now(),
         ]);

@@ -28,24 +28,15 @@ final class AuthRegistrationTest extends HttpTestCase
     private const string NAME_TAKEN = 'That display name is already taken.'
         . ' If you chose it in an earlier sign-up with this email, check your inbox for a link.';
 
-    private string $password;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->password = 'test-only-' . bin2hex(random_bytes(8));
-    }
-
     public function testEveryProblemWithTheFormIsReportedAtOnce(): void
     {
         $refused = $this->post('/auth/register', [
-            'email' => 'not-an-email', 'display_name' => 'ab', 'password' => 'short',
+            'email' => 'not-an-email', 'display_name' => 'ab',
         ]);
 
         $errors = [
             'body.email'        => 'Please enter a valid email address.',
             'body.display_name' => 'Display name must be between 3 and 30 characters.',
-            'body.password'     => 'Password must be at least 12 characters long. A memorable passphrase works well.',
         ];
         $this->assertSame(implode(' ', $errors), $this->assertDocumentedProblem('post', '/auth/register', 422, $refused));
         $this->assertSame($errors, $this->problemErrors($refused));
@@ -57,13 +48,13 @@ final class AuthRegistrationTest extends HttpTestCase
         $refused = $this->post('/auth/register', []);
 
         $this->assertProblem(422, $refused);
-        $this->assertSame(['body.email', 'body.display_name', 'body.password'], array_keys($this->problemErrors($refused)));
+        $this->assertSame(['body.email', 'body.display_name'], array_keys($this->problemErrors($refused)));
     }
 
     public function testAFieldThatIsNotTextIsAMissingOne(): void
     {
         // PHP would turn a list into the text "Array", a name like any other.
-        $refused = $this->post('/auth/register', ['email' => 'reader@example.test', 'display_name' => ['Reader'], 'password' => $this->password]);
+        $refused = $this->post('/auth/register', ['email' => 'reader@example.test', 'display_name' => ['Reader']]);
 
         $this->assertProblem(422, $refused);
         $this->assertSame(['body.display_name'], array_keys($this->problemErrors($refused)));
@@ -154,13 +145,13 @@ final class AuthRegistrationTest extends HttpTestCase
     {
         $service = $this->service(AuthService::class);
         $this->interleave('users', function () use ($service): void {
-            $this->assertTrue($service->register('reader@example.test', 'Reader', $this->password)['ok']);
+            $this->assertTrue($service->register('reader@example.test', 'Reader')['ok']);
         });
         $this->assertSame(self::NAME_TAKEN, $this->assertProblem(409, $this->register('reader@example.test', 'Reader')));
         $this->assertInterleaved();
 
         $this->interleave('users', function () use ($service): void {
-            $this->assertTrue($service->register('other@example.test', 'Other', $this->password)['ok']);
+            $this->assertTrue($service->register('other@example.test', 'Other')['ok']);
         });
         $this->assertJsonResponse(201, $this->register('other@example.test', 'Another'));
         $this->assertInterleaved();
@@ -187,8 +178,27 @@ final class AuthRegistrationTest extends HttpTestCase
 
         $this->assertSame([
             'success' => true,
-            'message' => 'Account created. Check your email for an activation link to finish signing up.',
+            'message' => 'Account created. Check your email for a link to choose your password and finish signing up.',
         ], $taken);
+    }
+
+    public function testAPasswordSentWithASignUpIsNotTheAccounts(): void
+    {
+        // Someone signs up with an address that isn't theirs, and keeps a password
+        // ready for when its real owner activates the account.
+        $planted = 'planted-' . bin2hex(random_bytes(8));
+        $registered = $this->assertJsonResponse(201, $this->post('/auth/register', [
+            'email' => 'owner@example.test', 'display_name' => 'Owner', 'password' => $planted,
+        ]));
+        $this->assertSame([['password_hash' => '']], $this->rows('SELECT password_hash FROM users'));
+
+        $this->assertIsString($registered['activation_link']);
+        parse_str((string) parse_url($registered['activation_link'], PHP_URL_QUERY), $query);
+        $chosen = 'chosen-' . bin2hex(random_bytes(8));
+        $this->assertJsonResponse(200, $this->post('/auth/activate', ['token' => $query['token'] ?? '', 'password' => $chosen]));
+
+        $this->assertProblem(401, $this->post('/auth/login', ['email' => 'owner@example.test', 'password' => $planted]));
+        $this->assertJsonResponse(200, $this->post('/auth/login', ['email' => 'owner@example.test', 'password' => $chosen]));
     }
 
     public function testSigningUpLeavesTheAccountInactiveAndSignedOut(): void
@@ -219,7 +229,7 @@ final class AuthRegistrationTest extends HttpTestCase
         $this->assertDocumented('post', '/auth/register', 201, $registered);
         $this->assertSame([
             'success' => true,
-            'message' => 'Account created. Check your email for an activation link to finish signing up.',
+            'message' => 'Account created. Check your email for a link to choose your password and finish signing up.',
         ], $registered);
     }
 
@@ -314,7 +324,7 @@ final class AuthRegistrationTest extends HttpTestCase
 
     private function register(string $email, string $displayName): ResponseInterface
     {
-        return $this->post('/auth/register', ['email' => $email, 'display_name' => $displayName, 'password' => $this->password]);
+        return $this->post('/auth/register', ['email' => $email, 'display_name' => $displayName]);
     }
 
     /**

@@ -133,6 +133,26 @@ export interface paths {
         patch: operations["54aecbcbefb600912a309f51b00f7e75"];
         trace?: never;
     };
+    "/account/confirm-identity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm it's the account's owner at the browser, before giving the account another way in
+         * @description Adding a passkey and linking a Google account need the session to have signed in, or confirmed the password here, in the last ten minutes. Without a `password` this only says whether it has. An account with no password, or with password login off, signs in again instead (with its passkey or Google).
+         */
+        post: operations["ec7b60d0bbc9e6a41db0c070e5859c82"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/account/change-password": {
         parameters: {
             query?: never;
@@ -1652,7 +1672,7 @@ export interface paths {
         put?: never;
         /**
          * Create an account (inactive until email activation). Rate-limited: 5/IP/hour.
-         * @description An email that already has an account gets the same 201 and message as a new one (no account enumeration): nothing is created or changed, and that address is emailed a new activation link if the account was never activated, or else a notice that someone tried to sign up with it. A display name that is taken is still refused (names are public), the account's own included, with the email sent all the same.
+         * @description An email that already has an account gets the same 201 and message as a new one (no account enumeration): nothing is created or changed, and that address is emailed a new activation link if the account was never activated, or else a notice that someone tried to sign up with it. A display name that is taken is still refused (names are public), the account's own included, with the email sent all the same. The password is chosen when the emailed link is opened (POST /auth/activate), so nobody can set one on an address that isn't theirs.
          */
         post: operations["ad99e4939452f71308786370a3ed004a"];
         delete?: never;
@@ -1670,7 +1690,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Activate an account from the emailed token */
+        /**
+         * Activate an account from the emailed token, setting its password
+         * @description The password is chosen here, by whoever has the inbox. A password that is refused leaves the link working.
+         */
         post: operations["d075a756fc5035127185002a45e641da"];
         delete?: never;
         options?: never;
@@ -1706,7 +1729,7 @@ export interface paths {
         put?: never;
         /**
          * Complete a password reset
-         * @description Sets the new password, turns password login back on if it was off, marks the account active, and ends every session of the account, so whoever knew the old password is signed out everywhere. Every linked plugin's token is revoked too: link the plugin again afterwards.
+         * @description Sets the new password, turns password login back on if it was off, marks the account active, and ends every session of the account, so whoever knew the old password is signed out everywhere. Every linked plugin's token is revoked too: link the plugin again afterwards. With `remove_other_sign_ins` the account's passkeys and linked Google account are removed as well, leaving the new password as the only way in.
          */
         post: operations["1fb4bc9555f6546ebf8546a28aa1c9d3"];
         delete?: never;
@@ -1724,7 +1747,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Password sign-in. Rate-limited: 10 failed attempts/IP/15 min. */
+        /** Password sign-in. Rate-limited: 10 failed attempts/IP/15 min, and 50/account/hour. */
         post: operations["ba29841b2cc01b0ea43c8ad6b1b529b3"];
         delete?: never;
         options?: never;
@@ -2707,6 +2730,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Rate limit exceeded: 10 wrong passwords/account/15 minutes */
+            429: {
+                headers: {
+                    /** @description Seconds until the limit lets the caller in again. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
     "54aecbcbefb600912a309f51b00f7e75": {
@@ -2748,6 +2782,51 @@ export interface operations {
             /** @description A display name the rules refuse */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ec7b60d0bbc9e6a41db0c070e5859c82: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** Format: password */
+                    password?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Confirmed, now or in the last ten minutes */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not confirmed: no password was given and the session is older than that, the password is wrong, or password login is off */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Rate limit exceeded: 10 wrong passwords/account/15 minutes */
+            429: {
+                headers: {
+                    /** @description Seconds until the limit lets the caller in again. */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -2799,6 +2878,17 @@ export interface operations {
             /** @description The new password is too weak */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Rate limit exceeded: 10 wrong passwords/account/15 minutes */
+            429: {
+                headers: {
+                    /** @description Seconds until the limit lets the caller in again. */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -5553,6 +5643,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Neither signed in nor confirmed in the last ten minutes: POST /account/confirm-identity first */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
     f1ab928d4d3d8324cb34b6f8d1f58ae6: {
@@ -6580,8 +6679,6 @@ export interface operations {
                     /** Format: email */
                     email: string;
                     display_name: string;
-                    /** Format: password */
-                    password: string;
                 };
             };
         };
@@ -6643,11 +6740,13 @@ export interface operations {
             content: {
                 "application/json": {
                     token: string;
+                    /** Format: password */
+                    password: string;
                 };
             };
         };
         responses: {
-            /** @description Account activated, by this request or (the link opened twice) an earlier one; the message says which */
+            /** @description Account activated, by this request or (the link opened twice) an earlier one, whose password stays; the message says which */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6660,7 +6759,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description Invalid/expired token, or a used one whose account is not active */
+            /** @description Invalid/expired token, or a used one whose account is not active (body.token); or a password too weak (body.password, the token is then not consumed) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6728,6 +6827,11 @@ export interface operations {
                     token: string;
                     /** Format: password */
                     password: string;
+                    /**
+                     * @description Also remove every passkey and unlink Google, for an owner who thinks someone else got into the account.
+                     * @default false
+                     */
+                    remove_other_sign_ins?: boolean;
                 };
             };
         };
@@ -6816,7 +6920,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Rate limit exceeded: 10 failed attempts/IP/15 minutes */
+            /** @description Rate limit exceeded: 10 failed attempts/IP/15 minutes, or 50 an hour against one account (whether or not the email has one) */
             429: {
                 headers: {
                     /** @description Seconds until the limit lets the caller in again. */

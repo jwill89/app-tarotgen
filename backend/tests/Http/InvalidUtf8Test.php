@@ -56,7 +56,7 @@ final class InvalidUtf8Test extends HttpTestCase
         yield 'a position inside it' => ['/spreads', ['name' => 'Fine', 'positions' => [['order' => 1, 'title' => self::BAD]]], 'pending_spreads'];
         yield 'a field name' => ['/spreads', ['name' => 'Fine', 'positions' => [['order' => 1]], self::BAD => 'x'], 'pending_spreads'];
         yield 'a reading name' => ['/readings/generate', ['deck_id' => 1, 'number_of_cards' => 1, 'reading_name' => self::BAD], 'readings'];
-        yield 'a sign-up' => ['/auth/register', ['email' => 'new@example.test', 'display_name' => self::BAD, 'password' => 'a long enough passphrase'], 'users'];
+        yield 'a sign-up' => ['/auth/register', ['email' => 'new@example.test', 'display_name' => self::BAD], 'users'];
     }
 
     /** @param array<string,mixed> $fields */

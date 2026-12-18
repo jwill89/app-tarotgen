@@ -80,7 +80,7 @@ final class AdminUsersTest extends HttpTestCase
 
         parse_str((string) parse_url($body['activation_link'], PHP_URL_QUERY), $query);
         $this->useSessionCookie(null);
-        $this->assertJsonResponse(200, $this->post('/auth/activate', ['token' => $query['token'] ?? '']));
+        $this->assertJsonResponse(200, $this->post('/auth/activate', ['token' => $query['token'] ?? '', 'password' => 'test only passphrase']));
         $this->assertSame([['is_active' => 1]], $this->rows("SELECT is_active FROM users WHERE email = 'pending@example.test'"));
     }
 

@@ -208,13 +208,13 @@ final class GoogleAuthTest extends HttpTestCase
         $this->assertSame(1, $this->rowCount('users'));
     }
 
-    public function testAnAccountNobodyActivatedBecomesGooglesAloneWithoutTheSignUpsPasswordOrLinks(): void
+    public function testAnAccountNobodyActivatedBecomesGooglesAloneAndItsLinksStopWorking(): void
     {
         // Somebody signs up with an address that isn't theirs and waits for its
         // owner to come in through Google.
         $auth = $this->service(AuthService::class);
         $password = 'test-only-' . bin2hex(random_bytes(8));
-        $registered = $auth->register('reader@example.test', 'Planted', $password);
+        $registered = $auth->register('reader@example.test', 'Planted');
         $this->assertTrue($registered['ok']);
         $activation = $this->tokenIn($registered['activation_link'] ?? '');
         $reset = $this->tokenIn($auth->requestPasswordReset('reader@example.test')['reset_link'] ?? '');
@@ -228,7 +228,7 @@ final class GoogleAuthTest extends HttpTestCase
         $this->useSessionCookie(null);
         $this->assertProblem(401, $this->post('/auth/login', ['email' => 'reader@example.test', 'password' => $password]));
         $this->assertProblem(422, $this->post('/auth/reset-password', ['token' => $reset, 'password' => $password]));
-        $this->assertProblem(422, $this->post('/auth/activate', ['token' => $activation]));
+        $this->assertProblem(422, $this->post('/auth/activate', ['token' => $activation, 'password' => $password]));
         $this->assertProblem(401, $this->post('/auth/login', ['email' => 'reader@example.test', 'password' => $password]));
     }
 
@@ -428,6 +428,20 @@ final class GoogleAuthTest extends HttpTestCase
         $this->assertSame($reader->user_id, $me['user_id']);
         $this->assertSame('reader@example.test', $me['email']);
         $this->assertTrue($me['google_linked']);
+    }
+
+    public function testLinkingNeedsARecentSignInOrThePassword(): void
+    {
+        $reader = $this->createUser('reader@example.test');
+        $this->signInAs($reader->user_id, justNow: false);
+
+        // Else a copied cookie could link a Google account of its holder's own,
+        // and go on signing in with it after the session ends.
+        $this->assertRedirect(
+            '/account/settings',
+            ['oauth_error' => "Confirm it's you first, then link your Google account."],
+            $this->get('/auth/google?intent=link')
+        );
     }
 
     public function testAGoogleAccountLinkedToSomeoneElseStaysWithThem(): void

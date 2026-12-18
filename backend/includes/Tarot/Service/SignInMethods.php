@@ -43,6 +43,19 @@ final readonly class SignInMethods
         return $this->giveUp($userId, self::GOOGLE, fn(): bool => $this->users->setGoogleId($userId, null));
     }
 
+    /**
+     * Leave the password as the only way in: for an owner taking the account back
+     * from someone who may have added a passkey or linked a Google account of
+     * their own. The caller has just set that password and turned its login on.
+     */
+    public function removeAllButPassword(int $userId): void
+    {
+        $this->transaction->run(function () use ($userId): void {
+            $this->passkeys->deleteAllForUser($userId);
+            $this->users->setGoogleId($userId, null);
+        });
+    }
+
     /** @param Closure(): bool $change */
     private function giveUp(int $userId, string $method, Closure $change): ?string
     {

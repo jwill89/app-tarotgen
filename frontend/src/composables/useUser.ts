@@ -102,14 +102,10 @@ export function useUser() {
     return !isLoggedIn.value
   }
 
-  async function register(
-    email: string,
-    displayName: string,
-    password: string,
-  ): Promise<RegisterResult> {
+  async function register(email: string, displayName: string): Promise<RegisterResult> {
     const res = await apiRequest<RegisterResponse>(
       endpoints.auth.register,
-      sendJson('POST', { email, display_name: displayName, password }),
+      sendJson('POST', { email, display_name: displayName }),
       'Registration failed.',
     )
 
@@ -128,18 +124,26 @@ export function useUser() {
     return { ok: false, errors: errors.length > 0 ? errors : [res.error] }
   }
 
-  /** `refused`: the server turned the link down, so trying the same one again won't help. */
+  /**
+   * Activate an account, with the password its owner just chose. `refused`: the
+   * server turned the link down, so trying the same one again won't help.
+   */
   async function activate(
     token: string,
+    password: string,
   ): Promise<{ ok: boolean; message?: string; error?: string; refused?: boolean }> {
     const res = await apiRequest<MessageResponse>(
       endpoints.auth.activate,
-      sendJson('POST', { token }),
+      sendJson('POST', { token, password }),
       'Activation failed.',
     )
     return res.ok
       ? { ok: true, message: typeof res.data.message === 'string' ? res.data.message : undefined }
-      : { ok: false, error: res.error, refused: res.status === 422 }
+      : {
+          ok: false,
+          error: res.error,
+          refused: fieldErrors(res.data).some((error) => error.location === 'body.token'),
+        }
   }
 
   async function requestPasswordReset(
@@ -159,13 +163,15 @@ export function useUser() {
       : { ok: false, message: res.error }
   }
 
+  /** `removeOtherSignIns`: also remove the account's passkeys and unlink Google. */
   async function resetPassword(
     token: string,
     password: string,
+    removeOtherSignIns = false,
   ): Promise<{ ok: boolean; message?: string; error?: string }> {
     const res = await apiRequest<MessageResponse>(
       endpoints.auth.resetPassword,
-      sendJson('POST', { token, password }),
+      sendJson('POST', { token, password, remove_other_sign_ins: removeOtherSignIns }),
       'Reset failed.',
     )
     if (res.ok && isLoggedIn.value) {

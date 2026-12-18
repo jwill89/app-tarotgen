@@ -108,10 +108,8 @@ $reading = $readings->generate(['deck_id' => $deck->deck_id, 'spread_id' => $spr
 
 $users = new UserRepository(new UserData($db));
 $password = bin2hex(random_bytes(12));
-$admin = $users->create('e2e-admin@tarotgen.test', 'E2E Admin', password_hash($password, PASSWORD_DEFAULT));
-if ($admin === null) {
-    throw new RuntimeException('Could not seed the admin account.');
-}
+$admin = $users->create('e2e-admin@tarotgen.test', 'E2E Admin');
+$users->updatePasswordHash($admin->user_id, password_hash($password, PASSWORD_DEFAULT));
 $users->activate($admin->user_id);
 $users->setAdmin($admin->user_id, true);
 file_put_contents($dataDir . '/e2e.json', json_encode(['email' => $admin->email, 'password' => $password, 'reading' => $reading->reading_id], JSON_THROW_ON_ERROR));

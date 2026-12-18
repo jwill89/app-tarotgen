@@ -103,6 +103,10 @@ class GoogleAuthController extends AbstractController
         if ($intent === 'link' && Session::userId() === null) {
             return $this->redirectToFrontend($response, '/login', 'You must be logged in to link a Google account.');
         }
+        // It becomes a way into the account, so a session isn't enough (Session::isIdentityConfirmed).
+        if ($intent === 'link' && !Session::isIdentityConfirmed()) {
+            return $this->redirectToFrontend($response, '/account/settings', "Confirm it's you first, then link your Google account.");
+        }
 
         $state = bin2hex(random_bytes(16));
         $_SESSION['google_oauth_state']  = $state;
@@ -244,6 +248,7 @@ class GoogleAuthController extends AbstractController
     {
         Session::regenerate(persistent: true);
         $_SESSION['user_id'] = $user->user_id;
+        Session::confirmIdentity();
 
         // Signing in through Google implies strong intent: always persist the session.
         $this->persistSession();

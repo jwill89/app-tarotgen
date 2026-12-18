@@ -45,11 +45,9 @@ async function click(el: HTMLElement) {
   await flushPromises()
 }
 
-async function fillIn(confirm = 'a long passphrase') {
+async function fillIn() {
   await type('Email', 'new@example.test')
   await type('Display Name', 'Newcomer')
-  await type('Password', 'a long passphrase')
-  await type('Confirm Password', confirm)
 }
 
 describe('RegisterView', () => {
@@ -71,8 +69,9 @@ describe('RegisterView', () => {
     expect(JSON.parse(String(api.mock.calls[0]?.[1]?.body))).toEqual({
       email: 'new@example.test',
       display_name: 'Newcomer',
-      password: 'a long passphrase',
     })
+    // The password is for whoever opens the emailed link to choose.
+    expect(document.body.querySelector('input[type="password"]')).toBeNull()
     expect(pageText()).toContain('Account created. Check new@example.test for the activation link.')
     // Also how an email that already has an account is answered: no link to show.
     expect(pageText()).not.toContain('Dev shortcut')
@@ -98,31 +97,19 @@ describe('RegisterView', () => {
     expect(link?.getAttribute('href')).toBe('http://localhost/activate?token=t')
   })
 
-  it('flags mismatched passwords as they are typed, and before sending', async () => {
-    const api = stubApi({})
-    await mountWithApp(RegisterView, { path: '/register' })
-
-    await fillIn('a long passphrasf')
-    expect(pageText()).toContain('Passwords do not match.')
-
-    await click(button('Create Account'))
-
-    expect(api).not.toHaveBeenCalled()
-    expect(document.body.querySelector('.notification')?.textContent).toContain(
-      'Passwords do not match.',
-    )
-  })
-
   it("lists each of the server's validation errors and keeps the form", async () => {
     stubApi({
       'POST /auth/register': {
         status: 422,
         body: problem(
-          'Please enter a valid email address. Password must be at least 12 characters.',
+          'Please enter a valid email address. Display name must be between 3 and 30 characters.',
           {
             errors: [
               { message: 'Please enter a valid email address.', location: 'body.email' },
-              { message: 'Password must be at least 12 characters.', location: 'body.password' },
+              {
+                message: 'Display name must be between 3 and 30 characters.',
+                location: 'body.display_name',
+              },
             ],
           },
         ),
@@ -135,20 +122,9 @@ describe('RegisterView', () => {
 
     expect([...document.body.querySelectorAll('.notification li')].map(text)).toEqual([
       'Please enter a valid email address.',
-      'Password must be at least 12 characters.',
+      'Display name must be between 3 and 30 characters.',
     ])
     expect(field('Email').value).toBe('new@example.test')
-  })
-
-  it('can show the password as typed', async () => {
-    stubApi({})
-    await mountWithApp(RegisterView, { path: '/register' })
-    expect(field('Password').type).toBe('password')
-
-    await click(labeled('Show password'))
-
-    expect(field('Password').type).toBe('text')
-    expect(field('Confirm Password').type).toBe('text')
   })
 
   it('sends the browser to Google to sign up', async () => {

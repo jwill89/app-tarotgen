@@ -133,6 +133,22 @@ export function useAccount() {
     return { ok: true }
   }
 
+  /**
+   * Show the server who is at the keyboard, which it wants before the account gets
+   * another way in. Without a password this asks whether a recent sign-in already
+   * did; `refused` means it didn't (or the password is wrong).
+   */
+  async function confirmIdentity(
+    password = '',
+  ): Promise<{ ok: true } | { ok: false; refused: boolean; error: string }> {
+    const res = await apiRequest(
+      endpoints.account.confirmIdentity,
+      sendJson('POST', { password }),
+      "Could not confirm it's you.",
+    )
+    return res.ok ? { ok: true } : { ok: false, refused: res.status === 403, error: res.error }
+  }
+
   async function changePassword(
     currentPassword: string,
     newPassword: string,
@@ -198,6 +214,7 @@ export function useAccount() {
     updateReading,
     deleteReading,
     changeDisplayName,
+    confirmIdentity,
     changePassword,
     endOtherSessions,
     journalExportUrl,
