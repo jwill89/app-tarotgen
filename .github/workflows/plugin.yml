@@ -88,7 +88,7 @@ jobs:
   report:
     needs: [package]
     if: failure()
-    uses: jwill89/shared-tooling/.github/workflows/report.yml@v4.3.1
+    uses: jwill89/shared-tooling/.github/workflows/report.yml@v4.4.0
     permissions:
       contents: read
       actions: read
