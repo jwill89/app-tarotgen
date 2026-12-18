@@ -363,11 +363,13 @@ if [ -d db ]; then
 fi
 # On every deploy, in the staging folder: the site never runs new code on the old vendor, and
 # the optimized autoloader always matches the new code. It starts from a copy of the live
-# vendor, so it only fetches what composer.lock changed.
+# vendor, so it only fetches what composer.lock changed. The web user can write that vendor and
+# this runs as root, so nothing in it may run: --no-plugins, or a plugin planted there would run
+# as root (composer.json's allow-plugins names two, both for development), and --no-scripts.
 echo '==> composer install --no-dev, in the staging folder'
 export COMPOSER_ALLOW_SUPERUSER=1
 if [ -d vendor ]; then cp -a vendor "$stage/vendor"; fi
-composer install --working-dir="$stage" --no-dev --no-interaction --no-progress --prefer-dist --optimize-autoloader
+composer install --working-dir="$stage" --no-dev --no-interaction --no-progress --prefer-dist --optimize-autoloader --no-plugins --no-scripts
 if [ ! -f "$stage/vendor/bin/phinx" ]; then echo 'composer install left no vendor/bin/phinx, so the migrations could not run; nothing was changed.' >&2; exit 3; fi
 # public/ ships only its entry points. Its other folders (the SPA, the plugin repository, the
 # images) come over from the live public/ as hard links: nothing is copied, and the live ones

@@ -8,6 +8,10 @@ Releases before 5.0.0 were reconstructed from the Git history; their dates are t
 
 ## [Unreleased]
 
+### Security
+
+- A deploy installs the PHP packages without running any package's own code, plugins and scripts included.
+
 ## [6.2.1] - 2026-12-13
 
 ### Fixed
