@@ -132,7 +132,7 @@ After every deploy, in a fresh browser tab with the console open:
 
 ## Upgrading to 6.3.1
 
-The site moves from the account every site shared (www-data) to one of its own, `<service user>`, in a PHP-FPM pool of its own. In order:
+The site moves from the account every site shared (www-data) to one of its own, `<service user>`, in a PHP-FPM pool of its own. Every block below starts with the site's own values: fill them in each time. In order:
 
 1. On the dev machine, add `$DeployServiceUser` to `scripts/deploy.config.ps1` (the example file says what it holds): a new account's name, which no other site uses.
 
@@ -143,7 +143,7 @@ The site moves from the account every site shared (www-data) to one of its own, 
    data='<data folder>'
    account='<service user>'
    keep=/root/tarotgen-6.3.1-before
-   if [ ! -e "$keep" ]; then
+   if [ -d "$data" ] && [ ! -e "$keep" ]; then
      install -d -m 700 "$keep"
      find "$data" "$site" -path "$site/vendor" -prune -o -printf '%m %u:%g %p\n' | gzip -9 > "$keep/modes.txt.gz"
    fi
@@ -167,6 +167,9 @@ The site moves from the account every site shared (www-data) to one of its own, 
 4. **On the droplet, once the [production-only checks](#production-only-checks) pass.** This closes the site's files to www-data, so to every other site. After it, going back to 6.3.0 needs step 2 again, and the `.env` and `<data folder>` given to www-data's group.
 
    ```bash
+   site='<site folder>'
+   data='<data folder>'
+   account='<service user>'
    gpasswd -d "$account" www-data
    chown root:"$account" "$data" "$data/.env" && chmod 750 "$data" && chmod 640 "$data/.env"
    chown -R "$account:$account" "$data/db" && chmod 00700 "$data/db"
@@ -175,11 +178,15 @@ The site moves from the account every site shared (www-data) to one of its own, 
    systemctl reload php8.5-fpm
    # What the site kept in the host's own temporary folder.
    rm -rf /tmp/tarot_di_cache /tmp/tarot_rl_*.json
+   # The account is shut in and the others out: each of these says "Permission denied".
+   runuser -u www-data -- cat "$data/.env" >/dev/null
+   runuser -u www-data -- ls "$data/db" >/dev/null
+   runuser -u "$account" -- touch "$site/api/x"
    ```
 
-5. Check that the account is shut in and the others out: `runuser -u www-data -- cat "$data/.env"` and `runuser -u www-data -- ls "$data/db"` are refused, `runuser -u "$account" -- touch "$site/api/x"` is refused, `ls -l "$data/tmp"` shows `tarot_di_cache` and, after a sign-in, `tarot_rl_user_login.json`, and the card images still load. The next morning, `systemctl status tarotgen-backup` and `journalctl -t tarotgen-retention` show both jobs ran.
+5. Check that the card images still load, and that `ls -l <data folder>/tmp` shows `tarot_di_cache` and, after a sign-in, `tarot_rl_user_login.json`. The next morning, `systemctl status tarotgen-backup` and `journalctl -t tarotgen-retention` show both jobs ran.
 
-6. Once every PHP site on the host has an account of its own: `chown root:root "$(dirname "$site")"`. Until then the separation isn't whole: Apache's user, www-data, may open the site's PHP-FPM socket, and so may a site that still runs as www-data. Leave Apache's own PHP setup and the shared pool in place: without them, a site whose vhost names no pool would send its PHP source to visitors.
+6. Once every PHP site on the host has an account of its own: `chown root:root <folder>`, with the folder that holds every site's (`<site folder>`'s parent). Until then the separation isn't whole: Apache's user, www-data, may open the site's PHP-FPM socket, and so may a site that still runs as www-data. Leave Apache's own PHP setup and the shared pool in place: without them, a site whose vhost names no pool would send its PHP source to visitors.
 
 ## Upgrading to 6.0.0
 

@@ -8,7 +8,7 @@ Releases before 5.0.0 were reconstructed from the Git history; their dates are t
 
 ## [Unreleased]
 
-Needs a one-time step at deploy (docs/ops.md, Upgrading to 6.3.1).
+## [6.3.1] - 2026-12-18
 
 ### Security
 
@@ -459,7 +459,8 @@ Initial release.
 
 - A server-rendered PHP tarot reading generator with a jQuery front end and a lightbox card viewer.
 
-[Unreleased]: https://github.com/jwill89/app-tarotgen/compare/v6.3.0...HEAD
+[Unreleased]: https://github.com/jwill89/app-tarotgen/compare/v6.3.1...HEAD
+[6.3.1]: https://github.com/jwill89/app-tarotgen/compare/v6.3.0...v6.3.1
 [6.3.0]: https://github.com/jwill89/app-tarotgen/compare/v6.2.1...v6.3.0
 [6.2.1]: https://github.com/jwill89/app-tarotgen/compare/v6.2.0...v6.2.1
 [6.2.0]: https://github.com/jwill89/app-tarotgen/compare/v6.1.0...v6.2.0
