@@ -20,6 +20,9 @@ $DeployKeyPath = '<path-to-your-deploy-key.ppk>'  # load it into Pageant first i
 $DeployWebRoot = '<site-folder-on-host>'          # e.g. /var/www/example.com; Apache serves its public/
 # The private data folder, TAROT_DATA_DIR: the .env and db/tarotdb.db, outside the site's folder.
 $DeployDataDir = '<data-folder-on-host>'          # e.g. /var/lib/example
+# The account the site runs as, its PHP-FPM pool, migrations, scheduled job and backups alike: a
+# locked system account with a group of its own (docs/ops.md, Host setup).
+$DeployServiceUser = '<service-user>'             # e.g. example
 # Optional: the site's public address, fetched after every deploy (the smoke check) as
 # visitors reach it, through Cloudflare; the plugin's download links are built from it
 # too. Unset, it is https://tarotgen.io; set it only to check another.

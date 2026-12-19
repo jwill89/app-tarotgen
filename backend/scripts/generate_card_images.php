@@ -8,8 +8,8 @@
  *
  * Run as the web-server user so the files it writes stay writable by the
  * admin action, and at low priority on a small droplet:
- *   runuser -u www-data -- nice -n 19 php scripts/generate_card_images.php          # every deck folder
- *   runuser -u www-data -- nice -n 19 php scripts/generate_card_images.php 3 12     # just decks 3 and 12
+ *   runuser -u <service user> -- nice -n 19 php scripts/generate_card_images.php          # every deck folder
+ *   runuser -u <service user> -- nice -n 19 php scripts/generate_card_images.php 3 12     # just decks 3 and 12
  *
  * Incremental: current images are skipped, so re-running is cheap and safe.
  * Exits 1 if any card failed (unreadable PNG, unwritable folder).

@@ -8,6 +8,15 @@ Releases before 5.0.0 were reconstructed from the Git history; their dates are t
 
 ## [Unreleased]
 
+Needs a one-time step at deploy (docs/ops.md, Upgrading to 6.3.1).
+
+### Security
+
+- The site runs as an account of its own, so a break-in at another site on the same server can't reach its accounts, readings or keys, nor one here reach theirs.
+- The counts behind the sign-in and draw limits, and a compiled part of the app, were kept in the server's shared temporary folder, where another site could have tampered with them. They now sit in a folder only this site can open.
+- The site can no longer change its own code, which belongs to root.
+- Nothing in the card images' folder runs as code or changes how the server treats it.
+
 ## [6.3.0] - 2026-12-18
 
 ### Changed

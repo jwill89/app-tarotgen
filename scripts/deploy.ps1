@@ -13,7 +13,7 @@
     and public/, Apache's document root, which holds the API's front controller, og.php,
     the SPA in dist, the plugin repository in plugin and the images in assets. Its private
     data sit outside it, in TAROT_DATA_DIR (DataDir): the .env and the database,
-    db/tarotdb.db, which belongs to www-data. A deploy never ships the .env, the database,
+    db/tarotdb.db, which belongs to the site's account (ServiceUser). A deploy never ships the .env, the database,
     public/assets or the retired one-off scripts in db.
 
     What ships is the newest release: the newest tag CI made on main for
@@ -29,8 +29,8 @@
       frontend  builds frontend (vue-tsc + vite) into frontend/dist;
       backend   packs the runtime PHP: api, includes, scripts, db/migrations, openapi.json,
                 phinx.php, composer.json, composer.lock, and public's .htaccess, og.php and
-                api front controller; fills deploy/tarotgen.cron from the settings
-                (WebRoot, DataDir);
+                api front controller; fills deploy/tarotgen.cron and
+                deploy/php-fpm.conf from the settings (WebRoot, DataDir, ServiceUser);
       vhost     with the backend or the frontend, renders deploy/apache-vhost.conf from the
                 settings (ServerName, ServerAlias, ServerAdmin, CertName, WebRoot, DataDir);
       plugin    refuses a csproj Version that is not higher than the published repo.json's,
@@ -52,20 +52,22 @@
                      reloads once the rest of the run has succeeded; a rollback puts the file
                      and those sites back;
            backend   builds the new code whole in WebRoot/.deploy/next: the upload, a copy
-                     of the live vendor with composer install --no-dev run on it, the
+                     of the live vendor (if it is root's throughout) with composer
+                     install --no-dev run on it, all of it root's, the
                      retired db scripts carried over, and the folders of public/ the
                      backend doesn't ship (dist, plugin, assets) carried over as hard
                      links, so no second copy is written and the live ones stay as they
                      are until the swap. Snapshots the database (below). Swaps every entry
                      in by renames, keeping the previous ones in WebRoot/.deploy/backend-prev.
                      Then, from WebRoot:
-                       runuser -u www-data -- env TAROT_DATA_DIR=<DataDir> php vendor/bin/phinx migrate
+                       runuser -u <ServiceUser> -- env TAROT_DATA_DIR=<DataDir> php vendor/bin/phinx migrate
                      If that fails the deploy stops and the previous code goes back, with
                      Phinx's message, the snapshot and the command that restores it
                      printed. The database itself is never put back automatically. Then
-                     SharedDeploy's Install-HostConfig installs /etc/cron.d/tarotgen from
-                     deploy/tarotgen.cron where it differs (retention alone, at 10:30 UTC,
-                     only once that day's backup exists), keeping the previous copy;
+                     SharedDeploy's Install-HostConfig installs the site's PHP-FPM pool from
+                     deploy/php-fpm.conf and /etc/cron.d/tarotgen from deploy/tarotgen.cron
+                     where they differ (retention alone, at 10:30 UTC, only once that day's
+                     backup exists), keeping the previous copies;
            frontend  swaps public/dist in by renames (the previous kept as dist.old);
            plugin    refuses a version not higher than the published one, then swaps
                      public/plugin in (the previous kept as plugin.old).
@@ -73,11 +75,11 @@
          ?deploy= token: /api/decks must list a deck (the API and the database answer),
          the page must answer (with the frontend: name this build's entry script, which
          must load), and repo.json must carry this release's ?v=. If any check fails, what
-         this run changed goes back, plugin and frontend first, then the code and the cron
-         file; the database stays as the migrations left it.
+         this run changed goes back, plugin and frontend first, then the code, the pool and
+         the cron file; the database stays as the migrations left it.
       4. With the backend, once that passes:
            - the daily backup, SharedDeploy's Install-BackupTimer: tarotgen-backup.timer runs
-             as www-data at 10:00 UTC (up to 15 minutes' spread) and keeps a checked, gzip'd
+             as the site's account at 10:00 UTC (up to 15 minutes' spread) and keeps a checked, gzip'd
              copy, <DataDir>/db/backups/tarotgen-YYYY-MM-DD.db.gz, for 28 days;
            - a copy of the live database pulled into backend/db/tarotdb.db, the one the app
              opens locally, keeping the three previous local copies, and the images,
@@ -86,12 +88,12 @@
              Sync-LiveFolder); skip both with -NoDbPull.
 
     The snapshot before the migrations is SharedDeploy's Backup-RemoteDatabase:
-    <DataDir>/db/tarotdb.db.pre-<yyyyMMdd-HHmmss, UTC>.gz, written as www-data, as
+    <DataDir>/db/tarotdb.db.pre-<yyyyMMdd-HHmmss, UTC>.gz, written as the site's account, as
     everything in the database's folder must be: sqlite3 .backup to a partial file, PRAGMA
     integrity_check, gzip, gzip -t, then the rename; the newest three are kept. It is taken
     before the swap, so a snapshot that fails changes nothing. The daily backup's pruning
     touches only its own dated names in backups, so it can never match one. The pull's copy
-    is made as www-data too.
+    is made as that account too.
 
     Settings resolve from the parameter, then $env:DEPLOY_*, then the git-ignored
     scripts/deploy.config.ps1 (copy scripts/deploy.config.example.ps1). Nothing about the
@@ -136,6 +138,11 @@
     The vhost, the cron file and the migrations name it. If omitted, resolved from
     $env:DEPLOY_DATA_DIR, then $DeployDataDir. It has no default.
 
+.PARAMETER ServiceUser
+    The account the site runs as, with a group of its own. If omitted, resolved from
+    $env:DEPLOY_SERVICE_USER, then $DeployServiceUser. It has no default; a plugin-only
+    deploy needs none.
+
 .PARAMETER SiteUrl
     The site's public address, fetched after the deploy as visitors reach it. If omitted,
     resolved from $env:DEPLOY_SITE_URL, then $DeploySiteUrl, then https://tarotgen.io (the
@@ -172,7 +179,7 @@
 
 .PARAMETER NoBackup
     Remove the rollback copies (public/dist.old, WebRoot/.deploy/backend-prev,
-    public/plugin.old, the cron file's previous copy) once
+    public/plugin.old, the pool's and the cron file's previous copies) once
     the run succeeds on the host. A step that fails on the host still puts its previous
     copy back, but the smoke check then has nothing to go back to, so a failure only stops
     the run. The database snapshot is still taken.
@@ -210,6 +217,7 @@ param(
     [string]$KeyPath,
     [string]$WebRoot,
     [string]$DataDir,
+    [string]$ServiceUser,
     [string]$SiteUrl,
     [string]$ServerName,
     [string]$ServerAlias,
@@ -236,12 +244,13 @@ $settings = Resolve-DeploySetting -ConfigPath $ConfigPath -Value @{
     KeyPath     = $KeyPath
     WebRoot     = $WebRoot
     DataDir     = $DataDir
+    ServiceUser = $ServiceUser
     SiteUrl     = $SiteUrl
     ServerName  = $ServerName
     ServerAlias = $ServerAlias
     ServerAdmin = $ServerAdmin
     CertName    = $CertName
-} -Required (@('VpsHost', 'VpsUser', 'KeyPath', 'WebRoot') + @(if ($Target -ne 'plugin') { 'DataDir', 'ServerAdmin', 'CertName' })) -Default @{
+} -Required (@('VpsHost', 'VpsUser', 'KeyPath', 'WebRoot') + @(if ($Target -ne 'plugin') { 'DataDir', 'ServiceUser', 'ServerAdmin', 'CertName' })) -Default @{
     # Public already (frontend/index.html's canonical link, the plugin's IconUrl), so not a host secret.
     SiteUrl = 'https://tarotgen.io'
 }
@@ -266,6 +275,7 @@ if ($Target -ne 'plugin') {
     if ($settings.ServerAdmin -notmatch '^[^\s@]+@[^\s@]+$') { throw 'ServerAdmin must be an email address.' }
     if ($web -notmatch '^/[A-Za-z0-9._/-]+$') { throw "WebRoot must be an absolute path of plain names, not '$web'." }
     if ("$($settings.DataDir)".TrimEnd('/') -notmatch '^/[A-Za-z0-9._/-]+$') { throw 'DataDir must be an absolute path of plain names.' }
+    if ($settings.ServiceUser -notmatch '^[a-z_][a-z0-9_-]{0,31}$') { throw 'ServiceUser must be an account name: lower-case letters, digits, _ and -.' }
 }
 
 $withBackend = $Target -in 'backend', 'both'
@@ -291,9 +301,10 @@ $records = @(
 # set it to this.
 $dataDir = "$($settings.DataDir)".TrimEnd('/')
 $liveDb = "$dataDir/db/tarotdb.db"
-$dbOwner = 'www-data'
+# The account the site runs as, which owns the database and the images and nothing else.
+$dbOwner = "$($settings.ServiceUser)"
 # The snapshot before the migrations, SharedDeploy's Backup-RemoteDatabase: <Database>.pre-<UTC
-# time>.gz beside the database, written as www-data under umask 077, the newest three kept. The
+# time>.gz beside the database, written as the site's account under umask 077, the newest three kept. The
 # block sets $snapshot and $snapshot_restore for the host's messages; its .Snapshot and .Restore
 # are the same, for this script's own.
 $snapshotBlock = Backup-RemoteDatabase -Database $liveDb -Owner $dbOwner -Umask '077'
@@ -347,6 +358,7 @@ function ConvertTo-PluginVersion {
 $prepare = Format-RemoteScript -Value @{
     DB       = $liveDb
     DATA_DIR = $dataDir
+    ACCOUNT  = $dbOwner
     SNAPSHOT = $snapshotBlock
     RUN      = $token
 } -Template @'
@@ -355,6 +367,17 @@ if [ ! -f "$db" ]; then echo "There is no database at $db (is TAROT_DATA_DIR sti
 for t in composer php sqlite3 gzip runuser; do
   if ! command -v "$t" >/dev/null 2>&1; then echo "$t is not installed (or not on PATH) on the host, so nothing was changed." >&2; exit 3; fi
 done
+account='__ACCOUNT__'
+if ! id -u "$account" >/dev/null 2>&1; then echo "The site's account $account does not exist on the host (docs/ops.md, Host setup), so nothing was changed." >&2; exit 3; fi
+if [ "$(id -gn "$account")" != "$account" ]; then echo "The site's account $account must have a group of its own as its primary group, not $(id -gn "$account") (docs/ops.md, Host setup), so nothing was changed." >&2; exit 3; fi
+# Read, not `test -r`: some systems' test ignores an account's further groups.
+if ! runuser -u "$account" -- head -c 1 '__DATA_DIR__/.env' >/dev/null 2>&1; then echo "The site's account $account cannot read __DATA_DIR__/.env (docs/ops.md, Upgrading to 6.3.1), so nothing was changed." >&2; exit 3; fi
+for d in "$db" '__DATA_DIR__/db' public/assets; do
+  if [ -e "$d" ] && [ "$(stat -c %U "$d")" != "$account" ]; then echo "$d is not $account's, and the site writes it (docs/ops.md, Upgrading to 6.3.1), so nothing was changed." >&2; exit 3; fi
+done
+if [ -d public/assets ] && ! runuser -u www-data -- ls public/assets >/dev/null 2>&1; then echo "Apache (www-data) cannot open public/assets, which it serves (docs/ops.md, Host setup), so nothing was changed." >&2; exit 3; fi
+# PHP's temporary folder for the site, which its pool names.
+install -d -o "$account" -g "$account" -m 700 '__DATA_DIR__/tmp'
 # Only db/migrations ships. The retired one-off scripts beside it on the host stay where they
 # are, so they move into the new db with it.
 mkdir -p "$stage/db"
@@ -363,14 +386,19 @@ if [ -d db ]; then
 fi
 # On every deploy, in the staging folder: the site never runs new code on the old vendor, and
 # the optimized autoloader always matches the new code. It starts from a copy of the live
-# vendor, so it only fetches what composer.lock changed. The web user can write that vendor and
-# this runs as root, so nothing in it may run: --no-plugins, or a plugin planted there would run
-# as root (composer.json's allow-plugins names two, both for development), and --no-scripts.
+# vendor, so it only fetches what composer.lock changed; one that is not root's throughout could
+# have been changed by the account that owns it, and is built afresh. This runs as root, so
+# nothing in a package may run: --no-plugins (composer.json's allow-plugins names two, both for
+# development) and --no-scripts.
 echo '==> composer install --no-dev, in the staging folder'
 export COMPOSER_ALLOW_SUPERUSER=1
-if [ -d vendor ]; then cp -a vendor "$stage/vendor"; fi
+if [ -d vendor ] && [ -z "$(find vendor ! -user root -print -quit)" ]; then cp -a vendor "$stage/vendor"; fi
 composer install --working-dir="$stage" --no-dev --no-interaction --no-progress --prefer-dist --optimize-autoloader --no-plugins --no-scripts
 if [ ! -f "$stage/vendor/bin/phinx" ]; then echo 'composer install left no vendor/bin/phinx, so the migrations could not run; nothing was changed.' >&2; exit 3; fi
+# The site's account reads the code and can change none of it. Before the images are linked in
+# below: a hard link shares its owner and mode with the live file.
+chown -R root:root "$stage"
+chmod -R u=rwX,go=rX "$stage"
 # public/ ships only its entry points. Its other folders (the SPA, the plugin repository, the
 # images) come over from the live public/ as hard links: nothing is copied, and the live ones
 # stay as they are until the swap. A site still on the flat layout, where they sat in the
@@ -386,13 +414,13 @@ done
 # The database before the migrations (Backup-RemoteDatabase): sqlite3 .backup to a partial file,
 # PRAGMA integrity_check, gzip to another partial file, gzip -t, and only then the rename, with
 # no uncompressed copy left; the newest three kept. Whatever it writes in the database's folder
-# runs as www-data, under umask 077. Taken before the swap, so a snapshot that fails stops the
+# runs as the site's account, under umask 077. Taken before the swap, so a snapshot that fails stops the
 # step with nothing changed.
 echo '==> Snapshotting the database before the migrations'
 __SNAPSHOT__
 '@
 
-$afterSwap = Format-RemoteScript -Value @{ MIGRATE = $migrate } -Template @'
+$afterSwap = Format-RemoteScript -Value @{ MIGRATE = $migrate; DATA_DIR = $dataDir } -Template @'
 # >>> migrate (tested on its own; keep these markers)
 echo '==> __MIGRATE__'
 if out=$(__MIGRATE__ 2>&1); then
@@ -419,6 +447,8 @@ else
   exit 6
 fi
 # <<< migrate
+# The container the previous code compiled goes with it; the first request compiles this one's.
+rm -rf '__DATA_DIR__/tmp/tarot_di_cache'
 '@
 
 # After this run's code is put back, the public/ it made on a site still on the flat layout
@@ -432,17 +462,23 @@ if [ "$(cat .deploy/public-made-by 2>/dev/null)" = '__RUN__' ]; then
 fi
 '@
 
-# The cron file goes in after the migrations, on the same step: where it differs from the live
-# /etc/cron.d/tarotgen, its previous copy kept for a rollback. A failure puts it back and the
-# code with it.
+# The PHP-FPM pool and the cron file go in after the migrations, on the same step: where they
+# differ from the live ones, their previous copies kept for a rollback. A failure puts them back
+# and the code with them.
 $cronArchivePath = 'host/tarotgen.cron'
-$afterSwap += "`n" + (Install-HostConfig -AsStep -Name 'tarotgen' -CronFile $cronArchivePath -NoBackup:$NoBackup)
+$poolArchivePath = 'host/php-fpm.conf'
+$afterSwap += "`n" + (Install-HostConfig -AsStep -Name 'tarotgen' -PhpPool $poolArchivePath -PhpVersion '8.5' -CronFile $cronArchivePath -NoBackup:$NoBackup)
 
 # A frontend or plugin run swaps a folder inside public/, which the backend's step makes; on a
-# site still on the flat layout it refuses before anything changes.
+# site still on the flat layout it refuses before anything changes. The vhost a frontend run
+# installs names the PHP-FPM pool, which the backend's step makes too.
 $needPublic = Format-RemoteScript -Value @{ WEB = $web } -Template @'
 if [ ! -d '__WEB__/public' ]; then
   echo 'The site has no public/ folder yet: deploy the backend first (task deploy does), which moves it onto that layout. Nothing was changed.' >&2
+  exit 3
+fi
+if [ ! -f /etc/php/8.5/fpm/pool.d/tarotgen.conf ]; then
+  echo 'The site has no PHP-FPM pool of its own yet: deploy the backend first (task deploy does), which installs it. Nothing was changed.' >&2
   exit 3
 fi
 '@
@@ -456,7 +492,7 @@ $frontendVhost = if ($withBackend) { @{} } else { $vhostArgs }
 $frontendRestore = if ($withBackend) { @{} } else { @{ ServerName = $serverName } }
 
 # One archive, laid out as the host's steps want it: the code under backend/, the SPA as dist,
-# the plugin repository as plugin, and the rendered vhost and cron file under host/.
+# the plugin repository as plugin, and the rendered vhost, pool and cron file under host/.
 $content = [ordered]@{}
 $vhostFile = $null
 $entryScript = $null
@@ -523,12 +559,13 @@ try {
         # The cron file, filled for this host. It must name the script this deploy ships and the
         # daily backup's folder; a mismatch would stop retention without a word, so it stops the
         # deploy instead, before anything changes.
-        $cronFile = Expand-DeployTemplate -Path (Join-Path $build 'deploy\tarotgen.cron') -Value @{ WEB_ROOT = $web; DATA_DIR = $dataDir }
+        $cronFile = Expand-DeployTemplate -Path (Join-Path $build 'deploy\tarotgen.cron') -Value @{ WEB_ROOT = $web; DATA_DIR = $dataDir; SERVICE_USER = $dbOwner }
         $cron = Get-Content -LiteralPath $cronFile -Raw
         foreach ($needed in '/scripts/retention.php', '/db/backups/tarotgen-') {
             if (-not $cron.Contains($needed)) { throw "deploy/tarotgen.cron does not name $needed, which this deploy installs; fix one or the other. Nothing was changed." }
         }
         $content[$cronArchivePath] = $cronFile
+        $content[$poolArchivePath] = Expand-DeployTemplate -Path (Join-Path $build 'deploy\php-fpm.conf') -Value @{ SERVICE_USER = $dbOwner; DATA_DIR = $dataDir }
     }
 
     if ($withBackend -or $withFrontend) {
@@ -584,7 +621,7 @@ try {
 
     if (-not $connection) { $connection = $settings | Open-DeployConnection }
     if (-not $withBackend -and -not (Invoke-RemoteWithRetry -Script $needPublic)) {
-        throw 'The site is not on the public/ layout yet; deploy the backend first. Nothing was uploaded or changed.'
+        throw 'The backend must be deployed first, as above. Nothing was uploaded or changed.'
     }
 
     Write-Step 'Uploading...'
@@ -686,8 +723,8 @@ try {
         }
 
         if (-not $NoDbPull) {
-            # sqlite3 runs as www-data, under umask 077, so its copy (tarotdb.db.pull, removed
-            # after the download) and anything it makes in the database's folder are www-data's.
+            # sqlite3 runs as the site's account, under umask 077, so its copy (tarotdb.db.pull,
+            # removed after the download) and anything it makes in the database's folder are its.
             $null = Copy-LiveDatabase -Database $liveDb -Destination $devDb -Owner $dbOwner
 
             # The images are the one folder only the host holds: the card scans and the site's

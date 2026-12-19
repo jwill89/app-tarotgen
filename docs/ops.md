@@ -2,36 +2,45 @@
 
 The runbook for the live site: the host's one-time setup, its backups and how to restore them, what to check after a deploy, the steps a release needs beyond `task deploy`, rolling back, and where the logs are. The deploy itself is documented in `Get-Help .\scripts\deploy.ps1 -Full` and in AGENTS.md, section 6.
 
-The paths below are written as the deploy config's settings name them: `<site folder>` is `WebRoot` (the site's folder, which holds the code and `public/`, Apache's document root), `<data folder>` is `DataDir` (`TAROT_DATA_DIR`: the `.env` and the database), and `<cert>` is `CertName`. The site runs no service of its own: Apache serves `<site folder>/public` through the PHP-FPM pool the droplet's PHP sites share, so it has no port (`AppPort`), no service user and no `MemoryMax=` to record.
+The paths below are written as the deploy config's settings name them: `<site folder>` is `WebRoot` (the site's folder, which holds the code and `public/`, Apache's document root), `<data folder>` is `DataDir` (`TAROT_DATA_DIR`: the `.env` and the database), `<service user>` is `ServiceUser` (the account the site runs as), and `<cert>` is `CertName`. The site runs no service of its own: Apache serves `<site folder>/public`, sending its PHP to a PHP-FPM pool of the site's own, so it has no port (`AppPort`) and no `MemoryMax=` to record.
 
 ## Host setup
 
-A PHP site on the shared droplet. Run these once as root, with the two folders filled in; each is safe to run again.
+A PHP site on the shared droplet. Run these once as root, with the two folders and the account filled in; each is safe to run again.
 
 ```sh
 site='<site folder>'
 data='<data folder>'
+account='<service user>'
 
 # PHP 8.5 and the extensions the app and its packages need (ctype, filter, iconv, openssl,
 # pdo and session come with PHP itself), the tools the deploy runs, and Apache's modules.
 apt-get install -y php8.5-fpm php8.5-curl php8.5-gd php8.5-gmp php8.5-mbstring php8.5-sqlite3 php8.5-xml composer sqlite3
 a2enmod rewrite headers ssl remoteip setenvif http2 proxy_fcgi
 
-# The site's folder (the deploy fills it) and its images, which www-data writes (the WebP copies).
+# PHP-FPM's pools share one cache of compiled files; this has it check that a pool's account may read a file before handing it over.
+grep -qs '^opcache.validate_permission=1' /etc/php/8.5/fpm/conf.d/99-site-accounts.ini \
+  || { echo 'opcache.validate_permission=1' > /etc/php/8.5/fpm/conf.d/99-site-accounts.ini && systemctl restart php8.5-fpm; }
+
+# The site's account: a locked system account with a group of its own, no home and no shell.
+id -u "$account" >/dev/null 2>&1 || useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$account"
+
+# The site's folder (the deploy fills it) and the folder it sits in, root's, and its images, which the site's account writes (the
+# WebP copies) and Apache serves: setgid with Apache's group, so each new file is open to it, and to no other site.
 # A site still on the flat layout (og.php in the site's folder itself) gets public/ from its first
 # 6.0.0 deploy, which carries the images over: an empty public/assets made first would be carried
 # instead.
-install -d -o root -g root -m 755 "$site"
+install -d -o root -g root -m 755 "$(dirname "$site")" "$site"
 if [ ! -e "$site/og.php" ]; then
   install -d -o root -g root -m 755 "$site/public"
-  install -d -o www-data -g www-data -m 755 "$site/public/assets" "$site/public/assets/decks"
+  install -d -o "$account" -g www-data -m 2750 "$site/public/assets" "$site/public/assets/decks"
 fi
 
-# The private data: www-data reads the .env and owns the database's folder; only root changes the .env.
-install -d -o root -g www-data -m 750 "$data"
-install -d -o www-data -g www-data -m 750 "$data/db"
-[ -f "$data/.env" ] || echo "Copy backend/.env.example from the repo to $data/.env (root:www-data, 640) and fill it in."
-[ -f "$data/db/tarotdb.db" ] || runuser -u www-data -- touch "$data/db/tarotdb.db"   # the first deploy migrates it
+# The private data: the site's account reads the .env and owns the database's folder; only root changes the .env.
+install -d -o root -g "$account" -m 750 "$data"
+install -d -o "$account" -g "$account" -m 700 "$data/db"
+[ -f "$data/.env" ] || echo "Copy backend/.env.example from the repo to $data/.env (root:$account, 640) and fill it in."
+[ -f "$data/db/tarotdb.db" ] || runuser -u "$account" -- touch "$data/db/tarotdb.db"   # the first deploy migrates it
 
 # TAROT_DATA_DIR for SSH sessions; the vhost sets it for the site, the cron file for its jobs.
 grep -q '^TAROT_DATA_DIR=' /etc/environment || echo "TAROT_DATA_DIR=$data" >> /etc/environment
@@ -43,13 +52,15 @@ openssl x509 -in '/etc/letsencrypt/live/<cert>/fullchain.pem' -noout -ext subjec
   || echo 'The certificate does not cover tarotgen.io.'
 ```
 
-DNS: `tarotgen.io` is a proxied (orange-cloud) A and AAAA record in Cloudflare, pointing at the droplet. The vhost, the cron file and the backup timer are installed by the deploy, never by hand; `deploy/apache-vhost.conf` and `deploy/tarotgen.cron` are their templates.
+DNS: `tarotgen.io` is a proxied (orange-cloud) A and AAAA record in Cloudflare, pointing at the droplet. The vhost, the PHP-FPM pool, the cron file and the backup timer are installed by the deploy, never by hand; `deploy/apache-vhost.conf`, `deploy/php-fpm.conf` and `deploy/tarotgen.cron` are their templates.
+
+The site keeps its rate limits' counts and its compiled DI container in `<data folder>/tmp`, which the deploy makes and the pool names as PHP's temporary folder. Both can be deleted at any time: the counts start again and the next request compiles the container.
 
 ## Backups
 
 Kept on the host, for the database:
 
-- **Daily:** `tarotgen-backup.timer` (SharedDeploy's `Install-BackupTimer`, installed and kept by every backend deploy) runs `tarotgen-backup.service` as www-data at 10:00 UTC, with up to 15 minutes' spread (a missed run happens at the next boot). It copies the live database with `VACUUM INTO`, checks it with `PRAGMA integrity_check`, gzips it and checks that with `gzip -t`, and keeps it as `<data folder>/db/backups/tarotgen-YYYY-MM-DD.db.gz` (UTC date) for 28 days. Take one by hand (before changing production by hand, say) with `sudo systemctl start tarotgen-backup`, which replaces that day's copy.
+- **Daily:** `tarotgen-backup.timer` (SharedDeploy's `Install-BackupTimer`, installed and kept by every backend deploy) runs `tarotgen-backup.service` as `<service user>` at 10:00 UTC, with up to 15 minutes' spread (a missed run happens at the next boot). It copies the live database with `VACUUM INTO`, checks it with `PRAGMA integrity_check`, gzips it and checks that with `gzip -t`, and keeps it as `<data folder>/db/backups/tarotgen-YYYY-MM-DD.db.gz` (UTC date) for 28 days. Take one by hand (before changing production by hand, say) with `sudo systemctl start tarotgen-backup`, which replaces that day's copy.
 - **Before each backend deploy's migrations:** `<data folder>/db/tarotdb.db.pre-<yyyyMMdd-HHmmss, UTC>.gz`, written the same way by `Backup-RemoteDatabase`; the newest three are kept.
 
 Kept off the host, on the owner's PC, by each backend deploy unless it runs with `-NoDbPull`:
@@ -61,12 +72,12 @@ Only that database pull and the images' copy leave the droplet.
 
 ## Restore steps
 
-The database, from a daily copy or a deploy's snapshot. First stop the site's writes by taking it offline, then put the copy over the database in place as www-data, which keeps its owner and mode:
+The database, from a daily copy or a deploy's snapshot. First stop the site's writes by taking it offline, then put the copy over the database in place as `<service user>`, which keeps its owner and mode:
 
 ```sh
 a2dissite tarotgen.io && systemctl reload apache2
-runuser -u www-data -- sh -c "rm -f '<data folder>/db/tarotdb.db-wal' '<data folder>/db/tarotdb.db-shm' && gunzip -c '<the copy>' > '<data folder>/db/tarotdb.db'"
-runuser -u www-data -- sqlite3 '<data folder>/db/tarotdb.db' 'PRAGMA integrity_check; PRAGMA foreign_key_check;'
+runuser -u '<service user>' -- sh -c "rm -f '<data folder>/db/tarotdb.db-wal' '<data folder>/db/tarotdb.db-shm' && gunzip -c '<the copy>' > '<data folder>/db/tarotdb.db'"
+runuser -u '<service user>' -- sqlite3 '<data folder>/db/tarotdb.db' 'PRAGMA integrity_check; PRAGMA foreign_key_check;'
 a2ensite tarotgen.io && systemctl reload apache2
 ```
 
@@ -79,13 +90,14 @@ The images, from the copy on the owner's PC. Pack it there with Windows' tar as 
 $null = Invoke-Upload -Path assets-restore.tar.gz -Destination 'assets-restore.tar.gz'
 ```
 
-Then on the host, as root, move the live folder aside, unpack beside it, give it back to www-data and rebuild the WebP copies:
+Then on the host, as root, move the live folder aside, unpack beside it, give it back to the site's account and rebuild the WebP copies:
 
 ```sh
 mv '<site folder>/public/assets' '<site folder>/public/assets.before-restore'
 tar -xzf ~/assets-restore.tar.gz -C '<site folder>/public'
-chown -R www-data:www-data '<site folder>/public/assets'
-cd '<site folder>' && runuser -u www-data -- nice -n 19 php scripts/generate_card_images.php
+chown -R '<service user>':www-data '<site folder>/public/assets'
+find '<site folder>/public/assets' -type d -exec chmod 2750 {} + ; find '<site folder>/public/assets' -type f -exec chmod 640 {} +
+cd '<site folder>' && runuser -u '<service user>' -- nice -n 19 php scripts/generate_card_images.php
 ```
 
 Purge `/assets/*` in Cloudflare afterwards if any scan changed (it is edge-cached for 30 days).
@@ -94,10 +106,10 @@ Purge `/assets/*` in Cloudflare afterwards if any scan changed (it is edge-cache
 
 Not run on the host, by the owner's decision of 2026-11-15 (AGENTS.md, Departures). When one is wanted:
 
-1. On the host, as www-data, decompress the newest daily copy into a scratch file: `runuser -u www-data -- sh -c "gunzip -c '<data folder>/db/backups/tarotgen-<date>.db.gz' > /tmp/tarotgen-drill.db"`.
-2. `sqlite3 /tmp/tarotgen-drill.db 'PRAGMA integrity_check; PRAGMA foreign_key_check;'` prints `ok` and nothing else.
+1. On the host, as `<service user>`, decompress the newest daily copy into a scratch file: `runuser -u '<service user>' -- sh -c "umask 077; gunzip -c '<data folder>/db/backups/tarotgen-<date>.db.gz' > '<data folder>/tmp/tarotgen-drill.db'"`.
+2. `sqlite3 '<data folder>/tmp/tarotgen-drill.db' 'PRAGMA integrity_check; PRAGMA foreign_key_check;'` prints `ok` and nothing else.
 3. Compare `SELECT COUNT(*)` of `users`, `readings`, `decks` and `spreads` with the live database's; the copy may be up to a day behind.
-4. `rm /tmp/tarotgen-drill.db`, and write the date here.
+4. `rm '<data folder>/tmp/tarotgen-drill.db'`, and write the date here.
 
 Last run on the host: never.
 
@@ -117,6 +129,57 @@ After every deploy, in a fresh browser tab with the console open:
 ## When the policy blocks something
 
 `CSP_MODE=report-only` in `<data folder>/.env` turns the Content-Security-Policy to report-only without a deploy: set it first when production blocks something, then fix the policy (`Tarot\Utility\ContentSecurityPolicy`) and remove the setting.
+
+## Upgrading to 6.3.1
+
+The site moves from the account every site shared (www-data) to one of its own, `<service user>`, in a PHP-FPM pool of its own. In order:
+
+1. On the dev machine, add `$DeployServiceUser` to `scripts/deploy.config.ps1` (the example file says what it holds): a new account's name, which no other site uses.
+
+2. **On the droplet, as root, just before `task deploy`.** The deploy refuses, changing nothing, until this is done. 6.3.0 keeps working with it, and goes on working if the deploy rolls back. After a rollback, the previous release's daily backup can't write its folder until a deploy goes through, so don't leave it like that overnight. Every line is safe to run again; the first run keeps the previous owners and modes.
+
+   ```bash
+   site='<site folder>'
+   data='<data folder>'
+   account='<service user>'
+   keep=/root/tarotgen-6.3.1-before
+   if [ ! -e "$keep" ]; then
+     install -d -m 700 "$keep"
+     find "$data" "$site" -path "$site/vendor" -prune -o -printf '%m %u:%g %p\n' | gzip -9 > "$keep/modes.txt.gz"
+   fi
+
+   # PHP-FPM's shared cache checks each pool's right to a file (every PHP site needs this once).
+   echo 'opcache.validate_permission=1' > /etc/php/8.5/fpm/conf.d/99-site-accounts.ini && systemctl restart php8.5-fpm
+
+   # The site's account, with www-data's group as a second one until step 4.
+   id -u "$account" >/dev/null 2>&1 || useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$account"
+   usermod -a -G www-data "$account"
+
+   # What the site writes becomes the account's. The group stays www-data's, which 6.3.0 writes through.
+   chown -R "$account:www-data" "$data/db" "$site/public/assets"
+   chmod 2770 "$data/db"
+   for f in tarotdb.db tarotdb.db-wal tarotdb.db-shm passkey-decoy.key; do [ ! -e "$data/db/$f" ] || chmod 660 "$data/db/$f"; done
+   find "$site/public/assets" -type d -exec chmod 2775 {} + ; find "$site/public/assets" -type f -exec chmod 664 {} +
+   ```
+
+3. `task deploy`. The site answers with errors for a few seconds while it moves from one account to the other. The rate limits' counts start again.
+
+4. **On the droplet, once the [production-only checks](#production-only-checks) pass.** This closes the site's files to www-data, so to every other site. After it, going back to 6.3.0 needs step 2 again, and the `.env` and `<data folder>` given to www-data's group.
+
+   ```bash
+   gpasswd -d "$account" www-data
+   chown root:"$account" "$data" "$data/.env" && chmod 750 "$data" && chmod 640 "$data/.env"
+   chown -R "$account:$account" "$data/db" && chmod 00700 "$data/db"
+   chown -R "$account:www-data" "$site/public/assets"
+   find "$site/public/assets" -type d -exec chmod 2750 {} + ; find "$site/public/assets" -type f -exec chmod 640 {} +
+   systemctl reload php8.5-fpm
+   # What the site kept in the host's own temporary folder.
+   rm -rf /tmp/tarot_di_cache /tmp/tarot_rl_*.json
+   ```
+
+5. Check that the account is shut in and the others out: `runuser -u www-data -- cat "$data/.env"` and `runuser -u www-data -- ls "$data/db"` are refused, `runuser -u "$account" -- touch "$site/api/x"` is refused, `ls -l "$data/tmp"` shows `tarot_di_cache` and, after a sign-in, `tarot_rl_user_login.json`, and the card images still load. The next morning, `systemctl status tarotgen-backup` and `journalctl -t tarotgen-retention` show both jobs ran.
+
+6. Once every PHP site on the host has an account of its own: `chown root:root "$(dirname "$site")"`. Until then the separation isn't whole: Apache's user, www-data, may open the site's PHP-FPM socket, and so may a site that still runs as www-data. Leave Apache's own PHP setup and the shared pool in place: without them, a site whose vhost names no pool would send its PHP source to visitors.
 
 ## Upgrading to 6.0.0
 
@@ -185,7 +248,7 @@ From then on, a change to the vhost goes into the template and ships with the ne
 
 ## Rolling back
 
-A deploy whose smoke check fails puts back what it changed itself, the plugin and the frontend first, then the code, the cron file and the vhost; the database stays as the migrations left it, and the deploy prints the snapshot's restore command (above). When that didn't happen, put the previous release back by hand with the same functions, on one connection from the repo's root:
+A deploy whose smoke check fails puts back what it changed itself, the plugin and the frontend first, then the code, the pool, the cron file and the vhost; the database stays as the migrations left it, and the deploy prints the snapshot's restore command (above). When that didn't happen, put the previous release back by hand with the same functions, on one connection from the repo's root:
 
 ```powershell
 Import-Module .\shared\deploy\pwsh\SharedDeploy.psd1
@@ -196,7 +259,7 @@ try {
     Restore-RemoteDirectory -Live "$($s.WebRoot)/public/dist"            # public/dist.old
     Restore-RemoteItemSet -Root $s.WebRoot -Backup '.deploy/backend-prev' -ServerName 'tarotgen.io' `
         -Item 'public', 'api', 'includes', 'scripts', 'db', 'openapi.json', 'phinx.php', 'composer.json', 'composer.lock', 'vendor'
-    Restore-HostConfig -Name 'tarotgen'                                  # /etc/cron.d/tarotgen's previous copy
+    Restore-HostConfig -Name 'tarotgen'                                  # the pool's and the cron file's previous copies
 } finally { Close-DeployConnection }
 ```
 
@@ -211,11 +274,11 @@ Run only the lines for the parts that went wrong. The previous vhost comes back 
 
 ## Retention
 
-`/etc/cron.d/tarotgen` (from `deploy/tarotgen.cron`) runs `scripts/retention.php` as www-data at 10:30 UTC, after the backup's window, and only when that day's backup exists. It deletes guest readings (`user_id IS NULL`) older than 365 days and those past the expiry a guest chose, deletes plugin draw-key codes that expired unredeemed, then runs `ANALYZE`. Preview a run without changing anything (the same DELETEs in a transaction that is rolled back), also under cron's bare environment:
+`/etc/cron.d/tarotgen` (from `deploy/tarotgen.cron`) runs `scripts/retention.php` as `<service user>` at 10:30 UTC, after the backup's window, and only when that day's backup exists. It deletes guest readings (`user_id IS NULL`) older than 365 days and those past the expiry a guest chose, deletes plugin draw-key codes that expired unredeemed, then runs `ANALYZE`. Preview a run without changing anything (the same DELETEs in a transaction that is rolled back), also under cron's bare environment:
 
 ```sh
-cd '<site folder>' && runuser -u www-data -- env TAROT_DATA_DIR='<data folder>' php scripts/retention.php --dry-run
-env -i TAROT_DATA_DIR='<data folder>' runuser -u www-data -- php '<site folder>/scripts/retention.php' --dry-run
+cd '<site folder>' && runuser -u '<service user>' -- env TAROT_DATA_DIR='<data folder>' php scripts/retention.php --dry-run
+env -i TAROT_DATA_DIR='<data folder>' runuser -u '<service user>' -- php '<site folder>/scripts/retention.php' --dry-run
 ```
 
 ## Retired files on the host

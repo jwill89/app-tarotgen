@@ -10,8 +10,8 @@
  *
  * Run by /etc/cron.d/tarotgen straight after a successful nightly backup, as the
  * web-server user, who owns the database files:
- *   runuser -u www-data -- php scripts/retention.php
- *   runuser -u www-data -- php scripts/retention.php --dry-run   # report only
+ *   runuser -u <service user> -- php scripts/retention.php
+ *   runuser -u <service user> -- php scripts/retention.php --dry-run   # report only
  *
  * --dry-run runs the same DELETEs inside a transaction and rolls them back, so
  * the counts it reports are exactly what a real run would remove.
