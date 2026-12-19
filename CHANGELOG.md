@@ -8,6 +8,8 @@ Releases before 5.0.0 were reconstructed from the Git history; their dates are t
 
 ## [Unreleased]
 
+## [6.3.0] - 2026-12-18
+
 ### Changed
 
 - Signing up asks for an email and a display name. The password is chosen when you open the link you are emailed.
@@ -448,7 +450,8 @@ Initial release.
 
 - A server-rendered PHP tarot reading generator with a jQuery front end and a lightbox card viewer.
 
-[Unreleased]: https://github.com/jwill89/app-tarotgen/compare/v6.2.1...HEAD
+[Unreleased]: https://github.com/jwill89/app-tarotgen/compare/v6.3.0...HEAD
+[6.3.0]: https://github.com/jwill89/app-tarotgen/compare/v6.2.1...v6.3.0
 [6.2.1]: https://github.com/jwill89/app-tarotgen/compare/v6.2.0...v6.2.1
 [6.2.0]: https://github.com/jwill89/app-tarotgen/compare/v6.1.0...v6.2.0
 [6.1.0]: https://github.com/jwill89/app-tarotgen/compare/v6.0.0...v6.1.0
