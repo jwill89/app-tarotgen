@@ -60,15 +60,31 @@ The site keeps its rate limits' counts and its compiled DI container in `<data f
 
 Kept on the host, for the database:
 
-- **Daily:** `tarotgen-backup.timer` (SharedDeploy's `Install-BackupTimer`, installed and kept by every backend deploy) runs `tarotgen-backup.service` as `<service user>` at 10:00 UTC, with up to 15 minutes' spread (a missed run happens at the next boot). It copies the live database with `VACUUM INTO`, checks it with `PRAGMA integrity_check`, gzips it and checks that with `gzip -t`, and keeps it as `<data folder>/db/backups/tarotgen-YYYY-MM-DD.db.gz` (UTC date) for 28 days. Take one by hand (before changing production by hand, say) with `sudo systemctl start tarotgen-backup`, which replaces that day's copy.
-- **Before each backend deploy's migrations:** `<data folder>/db/tarotdb.db.pre-<yyyyMMdd-HHmmss, UTC>.gz`, written the same way by `Backup-RemoteDatabase`; the newest three are kept.
+- **Daily:** `tarotgen-backup.timer` (SharedDeploy's `Install-BackupTimer`, installed and kept by every backend deploy) runs `tarotgen-backup.service` as `<service user>` at 10:00 UTC, with up to 15 minutes' spread (a missed run happens at the next boot). It copies the live database with `VACUUM INTO`, checks it with `PRAGMA integrity_check`, gzips it and checks that with `gzip -t`, and keeps it as `<data folder>/db/backups/tarotgen-YYYY-MM-DD.db.gz` (UTC date) for 3 days. Take one by hand (before changing production by hand, say) with `sudo systemctl start tarotgen-backup`, which replaces that day's copy.
+- **Before each backend deploy's migrations:** `<data folder>/db/tarotdb.db.pre-<yyyyMMdd-HHmmss, UTC>.gz`, written the same way by `Backup-RemoteDatabase`; the newest three are kept, for 14 days at most (the daily job removes the older ones).
 
-Kept off the host, on the owner's PC, by each backend deploy unless it runs with `-NoDbPull`:
+Kept off the host:
 
-- **The database:** pulled into `backend/db/tarotdb.db`, the three previous local copies kept (`Copy-LiveDatabase`). It holds real accounts and hashes, so it stays on that PC and out of git.
-- **The images**, `<site folder>/public/assets`: the card scans (`decks/<id>/Card_XXXX.png`, `Card_Back.png`) and the site's own pictures (favicon, share banner, lightbox arrows), which no repo holds. A folder up to **250 MB** would be archived daily on the host; this one is far over that (5.4 GB on 2026-11-15, 5.0 GB without the WebP copies; 29 decks, 2,228 scans), so it gets no archive on the droplet. Instead each deploy brings a copy of it up to date in `backend/public/assets` on the owner's PC, fetching only what is new or changed, each file checked against the host's SHA-256 (`Sync-LiveFolder`). The WebP copies (`Card_XXXX.webp`, `thumbs/`) are left out: `generate_card_images.php` derives them from the scans. That copy is the images' backup; nothing local is deleted when the host loses a file.
+- **The database:** the owner's own copy off the host holds the daily copies of the last 28 days, so an older one than the host's three comes from there. 28 days is also what the privacy page promises, so no copy is kept longer.
+- **The artwork**, `<site folder>/public/assets`, on the owner's PC by each backend deploy unless it runs with `-NoAssetSync`: the card scans (`decks/<id>/Card_XXXX.png`, `Card_Back.png`) and the site's own pictures (favicon, share banner, lightbox arrows), which no repo holds. All of it is public, and nothing a visitor sends is stored there. A folder up to **250 MB** would be archived daily on the host; this one is far over that (5.4 GB on 2026-11-15, 5.0 GB without the WebP copies; 29 decks, 2,228 scans), so it gets no archive on the droplet. Instead each deploy brings a copy of it up to date in `backend/public/assets` on the owner's PC, fetching only what is new or changed, each file checked against the host's SHA-256 (`Sync-LiveFolder`). The WebP copies (`Card_XXXX.webp`, `thumbs/`) are left out: `generate_card_images.php` derives them from the scans. That copy is the artwork's backup; nothing local is deleted when the host loses a file.
 
-Only that database pull and the images' copy leave the droplet.
+## Looking into a live problem
+
+Development runs on made-up data (`task db:seed`). For a problem only the live data shows, `task db:pull` takes a copy on the host, clears its secrets there (`scripts/blank-live-copy.sql`: sessions, passwords, passkeys, tokens, linked Google accounts and email addresses) and downloads it to `<temp folder>\live-copies\TarotGen.io\tarotdb.db`. It still holds what people wrote, so it stays in that folder, and goes as soon as the problem is understood.
+
+To run the site on it, in a terminal of its own:
+
+```powershell
+$copy = Join-Path $env:TEMP 'live-copies\TarotGen.io'
+$null = New-Item -ItemType Directory "$copy\db"
+Move-Item "$copy\tarotdb.db" "$copy\db"
+# No SMTP settings, so nothing can be sent, and links that open this copy rather than the live site.
+Set-Content "$copy\.env" 'APP_ENV=development', 'APP_URL=http://localhost:5173'
+$env:TAROT_DATA_DIR = $copy
+task dev
+```
+
+Nobody's password works on it. Sign up at `/register` instead, where the activation link is shown on the page, and make that account an admin with `php scripts/make_admin.php <email>` from `backend/`, in a terminal with the same `TAROT_DATA_DIR`. Stop the site before `task db:clean`, which deletes the whole folder.
 
 ## Restore steps
 
@@ -204,7 +220,7 @@ Still to check by hand: a guest draw and its reading's share meta (Turnstile ask
 Done before the deploy, on 2026-11-16:
 
 - `$DeployDataDir` is in `scripts/deploy.config.ps1`, taken from the host's `TAROT_DATA_DIR`. The config already held the vhost's settings: `CertName`, `ServerAdmin`, `ServerName` and `ServerAlias` (`www.tarotgen.io`, which the live sites serve too). The certificate covers `tarotgen.io` but not `www.tarotgen.io`, as before; Cloudflare still reaches it.
-- The host has what the release needs: Apache's modules (rewrite, headers, ssl, remoteip, setenvif, http2, proxy_fcgi), Cloudflare's ranges in `/etc/apache2/cloudflare-ips.txt`, PHP 8.5.12 with every extension the host setup lists, the deploy's tools, 17 GB free, ten daily backups, and no `public/` yet, which the deploy makes.
+- The host has what the release needs: Apache's modules (rewrite, headers, ssl, remoteip, setenvif, http2, proxy_fcgi), Cloudflare's ranges in `/etc/apache2/cloudflare-ips.txt`, PHP 8.5.14 with every extension the host setup lists, the deploy's tools, 17 GB free, ten daily backups, and no `public/` yet, which the deploy makes.
 
 The steps, in order:
 
@@ -223,7 +239,7 @@ The steps, in order:
 
    Between the swap and Apache's reload at the end of the run, the API answers 404 for a few seconds, once.
 3. If the deploy rolls back, put the database back with the restore command it prints: 5.6.0's code can't write to the rebuilt tables.
-4. The first pull of the images afterwards fetches about 5 GB into `backend/public/assets` (later ones fetch only what changed). Run the deploy with `-NoDbPull` to put it off.
+4. The first pull of the images afterwards fetches about 5 GB into `backend/public/assets` (later ones fetch only what changed). Run the deploy with `-NoAssetSync` to put it off.
 5. Everyone signs in again once: the session cookie has a new name. Linked plugins keep working, as their tokens don't use the cookie.
 6. Check `sudo apachectl -S` on the host: `tarotgen.io.conf` alone serves ports 80 and 443 for `tarotgen.io` and `www.tarotgen.io`.
 7. Run the production-only checks above and watch the console for `style-src` reports: the pages' policy now refuses inline styles that don't carry the response's nonce, and Turnstile and Cloudflare's injected scripts run only on production. Once there are none, enforce the policy again:

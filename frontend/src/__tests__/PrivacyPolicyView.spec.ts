@@ -19,7 +19,6 @@ async function repoFile(path: string): Promise<string> {
 const retentionPhp = await repoFile('backend/scripts/retention.php')
 const readingInputPhp = await repoFile('backend/includes/Tarot/Service/ReadingInput.php')
 const deployScript = await repoFile('scripts/deploy.ps1')
-const sharedDeploy = await repoFile('shared/deploy/pwsh/SharedDeploy.psm1')
 
 /** The paragraphs under a numbered heading, as one string. */
 function section(heading: string): string {
@@ -81,15 +80,17 @@ describe('PrivacyPolicyView', () => {
     }
   })
 
-  it('states how long the daily backups keep deleted data', async () => {
-    // The deploy installs the backup with SharedDeploy's Install-BackupTimer: its
-    // -Keep where the deploy passes one, else the module's default.
-    const keep = Number(
-      /Install-BackupTimer\b[^\n]*-Keep (\d+)/.exec(deployScript)?.[1] ??
-        /\[int\]\$Keep = (\d+)/.exec(sharedDeploy)?.[1],
+  it('promises deleted data is out of the backups no sooner than the host deletes them', async () => {
+    const keep = Number(/Install-BackupTimer\b[^\n]*-Keep (\d+)/.exec(deployScript)?.[1])
+    const snapshots = Number(
+      /Install-BackupTimer\b[^\n]*-SnapshotDays (\d+)/.exec(deployScript)?.[1],
     )
     await mountWithApp(PrivacyPolicyView, { path: '/privacy' })
+    const promised = Number(/backups for up to (\d+) days/.exec(section('Data Retention'))?.[1])
 
-    expect(section('Data Retention')).toContain(`backups for up to ${keep} days`)
+    // The copy off the host keeps every one of these days, so the promise can't be shorter.
+    expect(promised).toBe(28)
+    expect(keep).toBeLessThanOrEqual(promised)
+    expect(snapshots).toBeLessThan(promised)
   })
 })

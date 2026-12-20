@@ -2,8 +2,13 @@
 
 declare(strict_types=1);
 
+use Phinx\Db\Adapter\AdapterFactory;
 use Tarot\Config\Paths;
+use Tarot\Database\MigrationAdapter;
 use Tarot\Database\Schema;
+
+// Phinx opens a connection of its own, which this gives the app's trusted_schema=OFF.
+AdapterFactory::instance()->registerAdapter('sqlite', MigrationAdapter::class);
 
 /*
  * Phinx, which owns the schema: `composer migrate` / `composer migrate:status`

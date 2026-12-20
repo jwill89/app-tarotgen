@@ -18,8 +18,17 @@
 $uri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 
 // Static assets (deck images, favicon, etc.) live under /assets in the document
-// root. Returning false lets the built-in server serve the file from disk.
+// root. Returning false lets the built-in server serve the file from disk. A card
+// `composer seed` drew comes first: its decks have the same ids as the real ones.
 if (str_starts_with($uri, '/assets/')) {
+    if (preg_match('~^/assets(/decks/\d+/(?:thumbs/)?Card_(?:\d+|Back)\.(png|webp))$~', $uri, $card) === 1) {
+        $drawn = (getenv('TAROT_DATA_DIR') ?: __DIR__) . '/db/seed-assets' . $card[1];
+        if (is_file($drawn)) {
+            header("Content-Type: image/{$card[2]}");
+            readfile($drawn);
+            return true;
+        }
+    }
     return is_file(__DIR__ . '/public' . $uri) ? false : http_not_found();
 }
 

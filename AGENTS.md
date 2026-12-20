@@ -21,7 +21,7 @@ It is a **single-page app (SPA) frontend + REST API backend**:
 - **Frontend:** Vue 3 (`<script setup>` + TypeScript), Vue Router, Bulma CSS
   (layout/utilities), Reka UI (headless interactive primitives), TipTap
   (markdown editor), built with Vite.
-- **Backend:** PHP 8.5+ (Composer platform pinned to `8.5.13`, production's version),
+- **Backend:** PHP 8.5+ (Composer platform pinned to `8.5.14`, production's version),
   Slim 4 framework with PHP-DI (autowiring) container, a layered architecture
   over a SQLite database.
 - **Database:** SQLite (`db/tarotdb.db`) accessed through PDO, WAL mode.
@@ -103,7 +103,7 @@ The repo is split into **`frontend/`** (Vue/Vite, the npm project root) and **`b
 │   ├── includes/Tarot/     # Domain code (PSR-4 `Tarot\`): Config, Database, Data,
 │   │                       #   Repository, Service, Structure, Exception, Utility.
 │   ├── tests/{Unit,Http}/  # PHPUnit tests (namespace `Tarot\Tests\`) — see §8.
-│   ├── bin/                # Dev-only, not deployed: openapi.php (`composer docs`).
+│   ├── bin/                # Dev-only, not deployed: openapi.php (`composer docs`), seed.php (`composer seed`, §7).
 │   ├── scripts/            # PHP/Python CLI utils (make_admin.php, gen_icons.php, indexnow.php, retention.php,
 │   │                       #   generate_card_images.php, clean_deck_images.py with its requirements.in/.txt).
 │   ├── db/                 # migrations/ (Phinx) + schema.sql (generated from them); the SQLite DB
@@ -120,7 +120,8 @@ The repo is split into **`frontend/`** (Vue/Vite, the npm project root) and **`b
 │   ├── apache-vhost.conf   #   the site's one vhost (ports 80 and 443);
 │   └── tarotgen.cron       #   /etc/cron.d/tarotgen (retention).
 ├── docs/                   # ops.md (the live site's runbook) and decisions.md (dated decisions, the contrast exceptions among them).
-├── scripts/deploy.ps1      # Build & deploy orchestration (frontend + backend + plugin), on shared/deploy/pwsh.
+├── scripts/deploy.ps1      # Build & deploy orchestration (frontend + backend + plugin), on shared/deploy/pwsh;
+│                           #   blank-live-copy.sql beside it clears a pulled database's secrets (§6).
 ├── Taskfile.yml            # `task` commands; includes shared/repo/Taskfile.yml as shared:*.
 ├── .editorconfig / .gitattributes # From shared/repo; the repo's own lines go below the project marker.
 ├── .markdownlint-cli2.jsonc # markdownlint: the shared config (shared/lint/markdown) + this repo's ignores.
@@ -325,7 +326,7 @@ little PHP per navigation):
 
 Run from the project root. Shell is **PowerShell** on Windows; chain with `;`.
 
-`Taskfile.yml` runs the same commands from the repo root: `task setup`, `task dev` (both servers), `task gen` (the spec, then the frontend's types), `task lint`, `task test`, `task check`, `task vuln`, and `task deploy` (everything: the backend and frontend in one upload, then the plugin when its version is new; `deploy:frontend`, `deploy:backend` and `deploy:plugin` deploy one each). `task lint:scripts` runs the shared `shared:lint:scripts`; the other shared tasks are `shared:lint:md`, `shared:repo:check`, `shared:version:check` and `shared:update`.
+`Taskfile.yml` runs the same commands from the repo root: `task setup`, `task dev` (both servers), `task gen` (the spec, then the frontend's types), `task lint`, `task test`, `task check`, `task vuln`, and `task deploy` (everything: the backend and frontend in one upload, then the plugin when its version is new; `deploy:frontend`, `deploy:backend` and `deploy:plugin` deploy one each). `task db:seed` fills a new local database with made-up data (§7); `task db:pull` fetches a copy of the live one to look into a live problem, and `task db:clean` deletes it. `task lint:scripts` runs the shared `shared:lint:scripts`; the other shared tasks are `shared:lint:md`, `shared:repo:check`, `shared:version:check` and `shared:update`.
 
 ### Frontend (npm) — run from `frontend/`
 
@@ -372,22 +373,17 @@ composer docs          # regenerate backend/openapi.json from the swagger-php at
 composer docs:check    # docs, then fail if the committed openapi.json differs (CI)
 composer migrate       # run the pending migrations (db/migrations/) on Paths::database() (§7)
 composer migrate:status # which migrations have run there
+composer seed          # fill a new local database with made-up data (§7)
 php scripts/dump_schema.php # regenerate db/schema.sql from the migrations (§7)
 vendor\bin\phpunit     # run PHPUnit directly
 ```
 
 > PHPStan runs the shared level 8 (`shared/lint/php/phpstan.neon`, which `phpstan.neon` includes) with `phpstan-phpunit` beside the shared rule sets, loaded by `phpstan/extension-installer`. The baseline (`phpstan-baseline.neon`) holds one pre-existing finding; regenerate it with `composer stan -- --generate-baseline`.
->
-> **`composer.json`'s `conflict` holds `phpstan/phpstan` at 2.3.3** (2026-10-28):
-> PHPStan 2.3.4's phar bundles a newer phpdoc-parser (with `FullyQualifiedNameNode`)
-> than Rector 2.8.2 bundles (2.3.11), and Rector then crashes on every file with
-> a `callable` docblock type. Drop the conflict once a Rector release supports
-> PHPStan 2.3.4 (`composer rector:check` passes with it).
 
 To serve the full app locally, run **two processes in two terminals**: from
 `backend/` run `composer dev` (the PHP backend on port 80) and from `frontend/` run
 `npm run dev` (the Vite SPA on :5173); `task dev` starts both. The Vite proxy forwards `/api` and `/assets`
-to `http://localhost:80`, where `dev-router.php` reproduces the production `.htaccess` routing (`/api/*` → `public/api/index.php`, files under `/assets/*` served from `public/assets`) for PHP's built-in server, which has no `.htaccess`. Any PHP host serving `backend/public` on port 80 (e.g. Apache) works too. Each backend deploy brings `backend/public/assets` up to date from the live images (§6), so local pages show the real card scans.
+to `http://localhost:80`, where `dev-router.php` reproduces the production `.htaccess` routing (`/api/*` → `public/api/index.php`, files under `/assets/*` served from `public/assets`, except that a card `composer seed` drew comes first) for PHP's built-in server, which has no `.htaccess`. Any PHP host serving `backend/public` on port 80 (e.g. Apache) works too. The seeded decks' cards need nothing in `backend/public/assets`; the site's own pictures (the logo, the lightbox arrows) come from there, where each backend deploy keeps a copy of the live artwork up to date.
 
 > **swagger-php is dev-only on purpose.** PHP never loads an attribute's class
 > unless something reads the attribute, and only `composer docs` (and
@@ -424,25 +420,28 @@ The site runs on a DigitalOcean droplet: Apache on the event MPM and **PHP 8.5 F
 .\scripts\deploy.ps1 -Target plugin     # build the plugin (Release) + publish to its custom Dalamud repo (§12)
 .\scripts\deploy.ps1 -Force             # the release again, though the droplet runs it
 .\scripts\deploy.ps1 -Preview           # try the working tree, untagged, stamped preview-<date-time>
-.\scripts\deploy.ps1 -Target backend -NoDbPull # don't pull the live DB and the images afterwards
+.\scripts\deploy.ps1 -Target backend -NoAssetSync # don't bring the copy of the artwork up to date afterwards
+.\scripts\deploy.ps1 -PullDb            # no deploy: a copy of the live DB, secrets cleared, in the temp folder (task db:pull)
 ```
 
 Settings resolve from the parameter, then `$env:DEPLOY_*`, then the gitignored `scripts/deploy.config.ps1` (copy `scripts/deploy.config.example.ps1`; `-ConfigPath` names another file): `VpsHost`, `VpsUser` (no default: it must be set somewhere), `KeyPath`, `WebRoot` (the site's folder), and `SiteUrl`, the public address the smoke check fetches and the plugin's download links are built from (default `https://tarotgen.io`). A backend or frontend run also needs `DataDir` (the private data folder, `TAROT_DATA_DIR`, which the vhost, the cron file and the migrations name; this project's own setting), `ServiceUser` (the account the site runs as) and the vhost's `ServerAdmin` and `CertName` (the folder under `/etc/letsencrypt/live` whose certificate covers every name), with no defaults, and takes the optional `ServerName` (the host of `SiteUrl` unless set; it also names the vhost file) and `ServerAlias` (more names, space-separated). `-NoBackup` removes the rollback copies once the run succeeds on the host, so a failed smoke check then only stops the run; the database snapshot is still taken. `Get-Help .\scripts\deploy.ps1 -Full` walks through the whole run.
 
 The deploy **never** uploads the server-side data: the `.env`, the database, `public/assets` or the retired one-off scripts in `db/`. Nothing it ships outside `public/` is reachable by URL, so the `.htaccess` refuses only dotted names and the rollback copies (`dist.old`, `plugin.old`).
 
-**One archive, one connection, one remote run**, as the shared module does it (Windows `tar.exe`, ustar; `plink -share`). Every command rides the one held connection; an upload or download of 1 MB or more (the archive, the database pull, the images' sync) takes a connection of its own for speed, and a reconnect after a drop takes one more. The module opens at most four in any 30 s, which keeps the run under the droplet's `ufw limit ssh` (6 connections in 30 s). The archive streams to the SSH user's home, and the remote run takes each target's step, API first:
+**One archive, one connection, one remote run**, as the shared module does it (Windows `tar.exe`, ustar; `plink -share`). Every command rides the one held connection; an upload or download of 1 MB or more (the archive, the artwork's sync, a `-PullDb` copy) takes a connection of its own for speed, and a reconnect after a drop takes one more. The module opens at most four in any 30 s, which keeps the run under the droplet's `ufw limit ssh` (6 connections in 30 s). The archive streams to the SSH user's home, and the remote run takes each target's step, API first:
 
 - **the vhost** (`deploy/apache-vhost.conf`, filled from the settings when the archive is packed) goes in with the first of the backend and frontend steps, before that step changes anything. SharedDeploy installs it as `/etc/apache2/sites-available/<ServerName>.conf` where it differs (the previous kept as `.conf.old`), enables it, and disables every other enabled site serving its names, such as certbot's `-le-ssl` file; those stay in `sites-available`. It tries Apache with the change on a copy of its config first and refuses, changing nothing, if Apache would; Apache reloads once the rest of the run has succeeded, and a rollback puts the file and those sites back. Its port-443 site carries HSTS and the two lines that take the visitor's address from Cloudflare. Nobody edits the vhost on the host: a change goes in the template.
 - **backend:** the database and the host's tools (`composer`, `php`, `sqlite3`, `gzip`, `runuser`) are checked first, then that the site's account has a group of its own, can read the `.env`, and owns the database and the images. The new code is built whole in `.deploy/next`: the upload, a copy of the live `vendor/` (only if it is root's throughout) with `composer install --no-dev --optimize-autoloader --no-plugins --no-scripts` run on it (as root, so nothing in `vendor/` may run; every deploy, so new code never runs on an old vendor; starting from the copy, it fetches only what `composer.lock` changed), the retired scripts in `db/` carried over (§7), and the folders of `public/` the backend doesn't ship (`dist`, `plugin`, `assets`) carried over as **hard links** (`cp -al`): nothing is copied, and the live ones stay as they are until the swap. Then the database is snapshotted (below) and every entry swapped in by renames, the previous ones kept in `.deploy/backend-prev`. Then, from the site's folder, `runuser -u <ServiceUser> -- env TAROT_DATA_DIR=<DataDir> php vendor/bin/phinx migrate`; if it fails, the previous code goes back, and Phinx's message, the snapshot and the exact `gunzip -c` command that restores it are printed (the database itself is never put back automatically). Then SharedDeploy's `Install-HostConfig` installs the PHP-FPM pool from `deploy/php-fpm.conf` and `/etc/cron.d/tarotgen` from `deploy/tarotgen.cron` (filled from `WebRoot`, `DataDir` and `ServiceUser` by `Expand-DeployTemplate`) where they differ, their previous copies kept in `/var/lib/shared-deploy/tarotgen`; the pool must answer on its socket.
 - **frontend:** `public/dist` swapped in by renames, the previous kept as `public/dist.old`. A frontend or plugin run on a site with no `public/` or no pool yet refuses before anything changes.
 - **plugin:** refuses a version not higher than the published `repo.json`'s (checked here before the build, too), then swaps `public/plugin` in, the previous kept as `public/plugin.old`.
 
-**The snapshot** before the migrations is `<DataDir>/db/tarotdb.db.pre-<yyyyMMdd-HHmmss, UTC>.gz`, written as the site's account: `sqlite3 .backup` to a partial file, `PRAGMA integrity_check`, gzip, `gzip -t`, then the rename; the newest three are kept. It is taken before the swap, so a snapshot that fails changes nothing.
+**The snapshot** before the migrations is `<DataDir>/db/tarotdb.db.pre-<yyyyMMdd-HHmmss, UTC>.gz`, written as the site's account: `sqlite3 .backup` to a partial file, `PRAGMA integrity_check`, gzip, `gzip -t`, then the rename; the newest three are kept, for 14 days at most. It is taken before the swap, so a snapshot that fails changes nothing.
 
 **The smoke check** then fetches the site from this machine, through Cloudflare, each request carrying SharedDeploy's own fresh `?deploy=` token (`Invoke-SmokeCheck`) so no edge-cached answer stands in for the origin's. With the backend, `/api/decks` must list a deck (the API and the database answer). `/` must answer; with the frontend it must name this build's entry script (`-EntryScript`), which must load. With the plugin, `repo.json` must carry this release's `?v=`. If a check fails, what the run changed goes back, the plugin and the frontend first, then the code, the pool and the cron file (`Restore-HostConfig`). The database stays as the migrations left it, and the snapshot's restore line is printed.
 
-**After it passes**, a backend deploy takes two more steps on the same connection: the daily backup timer is installed, or found unchanged (`Install-BackupTimer`; ops.md, Backups), and unless `-NoDbPull` the live database is pulled into `backend/db/tarotdb.db` (three previous local copies kept) and the images (`public/assets`, 5 GB, over the size the host archives) are brought up to date in `backend/public/assets` (`Sync-LiveFolder`, fetching only what is new or changed and leaving out the WebP copies the site derives). That copy is the images' backup.
+**After it passes**, a backend deploy takes two more steps on the same connection: the daily backup timer is installed, or found unchanged (`Install-BackupTimer`; ops.md, Backups), and unless `-NoAssetSync` the copy of the artwork (`public/assets`: the card scans and the site's own pictures, all public, 5 GB and over the size the host archives) is brought up to date in `backend/public/assets` (`Sync-LiveFolder`, fetching only what is new or changed and leaving out the WebP copies the site derives). No visitor's file is ever stored in that folder, and keep it so: a deploy copies it.
+
+**The live database stays on the host.** Development runs on made-up data (§7), and a deploy fetches none of it. For a problem nothing else shows, `task db:pull` (`-PullDb`) fetches a copy whose secrets `scripts/blank-live-copy.sql` cleared on the host first, into the temp folder and never the repo; ops.md ("Looking into a live problem") says how to run the site on it. A column that could sign someone in, reach them or be used against another service is cleared in that file: `BlankLiveCopyTest` fails when a new one whose name says so is neither cleared nor on its short list of reasons.
 
 **Automation.** `.github/workflows/ci.yml` calls shared-tooling's reusable workflows at the release the submodule holds:
 
@@ -458,21 +457,21 @@ TarotGen's own `release` job waits for all seven. `plugin.yml` only packages the
 
 **A release with a migration** needs nothing by hand: the backend deploy snapshots the database and runs `phinx migrate` as above (§7, §10 "Schema changes"). A release that needs a step beyond the deploy lists it in `docs/ops.md` under `Upgrading to x.y.z`, and its CHANGELOG entry points there.
 
-**Backups and retention** are in [`docs/ops.md`](docs/ops.md): the daily database copy (`tarotgen-backup.timer`, 10:00 UTC, 28 days), the snapshots, the pulls to the owner's PC, the restore commands, and retention (`/etc/cron.d/tarotgen`, 10:30 UTC, only once that day's backup exists: guest readings older than 365 days or past the expiry a guest chose, unredeemed draw-key codes, then `ANALYZE`). The retention window and the backups' period are stated on the privacy page (`PrivacyPolicyView.vue`, "Data Retention"); `PrivacyPolicyView.spec.ts` checks them against `retention.php` and the deploy's `Install-BackupTimer` (its `-Keep`, else the module's 28 days), so change them together.
+**Backups and retention** are in [`docs/ops.md`](docs/ops.md): the daily database copy (`tarotgen-backup.timer`, 10:00 UTC, 3 days kept on the host and 28 off it), the snapshots, the artwork's copy, the restore commands, and retention (`/etc/cron.d/tarotgen`, 10:30 UTC, only once that day's backup exists: guest readings older than 365 days or past the expiry a guest chose, unredeemed draw-key codes, then `ANALYZE`). The retention window and the backups' period are stated on the privacy page (`PrivacyPolicyView.vue`, "Data Retention"); `PrivacyPolicyView.spec.ts` checks them against `retention.php` and the deploy's `Install-BackupTimer -Keep` and `-SnapshotDays`. The 28 days the page promises are the most any copy may be kept, on the host or off it.
 
 ---
 
 ## 7. Database
 
-- Single SQLite file at `Tarot\Config\Paths::database()`: `<TAROT_DATA_DIR>/db/tarotdb.db` in production, `backend/db/tarotdb.db` locally. `Tarot\Database\Connection` (a PDO singleton) opens it with the shared pragmas and never creates it, so a mis-set `TAROT_DATA_DIR` is an error.
+- Single SQLite file at `Tarot\Config\Paths::database()`: `<TAROT_DATA_DIR>/db/tarotdb.db` in production, `backend/db/tarotdb.db` locally. `Tarot\Database\Connection` (a PDO singleton) opens it with the shared pragmas (`trusted_schema=OFF` among them, which `MigrationAdapter` sets on Phinx's own connection) and never creates it, so a mis-set `TAROT_DATA_DIR` is an error.
 - **Schema changes are Phinx migrations** (`robmorgan/phinx`, since 2026-11-06), in
   `db/migrations/` (committed), run in order and recorded in the DB's `phinxlog`
   table. `phinx.php` points Phinx at `Paths::database()`, so `TAROT_DATA_DIR`
   picks the same file for the site, the scripts and the migrations; it opens the
   file `mode=rw`, so like `Connection` it **never creates a database** (a wrong
   path is an error). `composer migrate` runs what is pending, `composer
-  migrate:status` lists what has run. A new local DB: create an empty file
-  (`New-Item db/tarotdb.db`), then `composer migrate`.
+  migrate:status` lists what has run.
+- **A new local DB** is `task db:seed` (`composer seed`, `bin/seed.php`): it makes the file, migrates it, fills it with made-up data through the app's own classes and checks, draws the decks' cards into `db/seed-assets`, and prints how to sign in. The random seed is fixed, so every run makes the same data. It refuses a database that already holds any, and any `.env` but one with `APP_ENV=development`. A new page or field gets something in it there, and `SeedTest` holds the counts. For an empty DB instead, create an empty file (`New-Item db/tarotdb.db`), then `composer migrate`.
 - **The baseline** (`20261106000000_baseline.php` + its frozen `.sql`) is the schema
   the old one-off scripts had built, which production has. On an empty DB it
   builds it, seeds included. On any other DB it checks that every table and index
@@ -592,7 +591,7 @@ TarotGen's own `release` job waits for all seven. `plugin.yml` only packages the
   choosing a rate takes the spirit out of the draw, and the draw already models
   a physical "cut and turn" (`ReadingService::cutAndTurn()`), so reversals come
   in realistic runs (AUDIT §9 "Declined").
-- **Held or deferred on purpose — leave them unless the reason is gone:** TypeScript stays on 6 until `vue-tsc` supports TypeScript 7.1; PHPStan is held at 2.3.3 (`conflict` in `composer.json`) until Rector works with 2.3.4; `scrollBehavior` stays until vue-router's `ScrollRestoration` leaves `vue-router/experimental` (and Back should then restore position — the owner's call); favoriting from the keyboard inside the deck/spread combobox lists is an open design question (AUDIT §6.1).
+- **Held or deferred on purpose — leave them unless the reason is gone:** TypeScript stays on 6 until `vue-tsc` supports TypeScript 7.1; `sass-embedded` stays on 1 until Vite accepts 2 (its peer range is `^1.70.0`; `bulma.scss` already compiles to the same CSS on 2.2.0); `scrollBehavior` stays until vue-router's `ScrollRestoration` leaves `vue-router/experimental` (and Back should then restore position — the owner's call); favoriting from the keyboard inside the deck/spread combobox lists is an open design question (AUDIT §6.1).
 - **Match existing patterns.** New backend resource? Add a `Structure`, `Data`,
   `Repository`, optional `Service`, a `Controller` extending
   `AbstractController`, a route group in `api/app.php`, and a `tests/Http` test

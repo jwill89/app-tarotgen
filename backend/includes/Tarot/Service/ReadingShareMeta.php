@@ -52,7 +52,7 @@ final readonly class ReadingShareMeta
             return self::meta(
                 $this->webRoot,
                 $id,
-                ($reading->reading_name ?? '') !== '' ? (string) $reading->reading_name : 'Protected Tarot Reading',
+                ($reading->reading_name ?? '') !== '' ? $reading->reading_name : 'Protected Tarot Reading',
                 'This reading is password-protected on TarotGen.io.',
             );
         }
@@ -68,7 +68,7 @@ final readonly class ReadingShareMeta
 
         // A custom reading name wins; otherwise describe the spread / card count.
         $title = match (true) {
-            ($reading->reading_name ?? '') !== '' => (string) $reading->reading_name,
+            ($reading->reading_name ?? '') !== '' => $reading->reading_name,
             $spread !== '' => $spread . ' — Tarot Reading',
             $count > 0 => $count . '-Card Tarot Reading',
             default => 'Tarot Reading',

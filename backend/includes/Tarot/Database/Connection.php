@@ -54,6 +54,9 @@ final class Connection
             // corruption. Acceptable here; revert to FULL if strict durability is
             // required.
             self::$conn->exec('PRAGMA synchronous = NORMAL');
+            // A database file someone else has changed can't make its views, triggers
+            // and CHECKs run a function that reaches outside it.
+            self::$conn->exec('PRAGMA trusted_schema = OFF');
         }
 
         return self::$conn;

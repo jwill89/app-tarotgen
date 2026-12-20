@@ -22,9 +22,9 @@
         "psr/http-server-handler": "^1.0.2",
         "robmorgan/phinx": "^0.16.12",
         "slim/http": "^1.4",
-        "slim/psr7": "^1.8.1",
-        "slim/slim": "^4.15.3",
-        "symfony/console": "^8.1.11"
+        "slim/psr7": "^1.9.0",
+        "slim/slim": "^4.16.2",
+        "symfony/console": "^8.2.2"
     },
     "require-dev": {
         "ergebnis/composer-normalize": "^2.57.0",
@@ -32,17 +32,14 @@
         "icanhazstring/composer-unused": "^0.9.8",
         "maglnet/composer-require-checker": "^4.24",
         "phpstan/extension-installer": "^1.4.3",
-        "phpstan/phpstan": "^2.3.3",
-        "phpstan/phpstan-deprecation-rules": "^2.0.5",
-        "phpstan/phpstan-phpunit": "^2.1.2",
+        "phpstan/phpstan": "^2.4.0",
+        "phpstan/phpstan-deprecation-rules": "^2.0.7",
+        "phpstan/phpstan-phpunit": "^2.1.11",
         "phpstan/phpstan-strict-rules": "^2.1.1",
-        "phpunit/phpunit": "^13.4.7",
-        "rector/rector": "^2.8.2",
+        "phpunit/phpunit": "^13.5.4",
+        "rector/rector": "^2.9.7",
         "roave/security-advisories": "dev-latest",
         "zircote/swagger-php": "^7.7"
-    },
-    "conflict": {
-        "phpstan/phpstan": ">2.3.3"
     },
     "autoload": {
         "psr-4": {
@@ -62,7 +59,7 @@
         },
         "optimize-autoloader": true,
         "platform": {
-            "php": "8.5.13"
+            "php": "8.5.14"
         },
         "preferred-install": "dist",
         "sort-packages": true
@@ -85,6 +82,7 @@
         "normalize:check": "@composer normalize --dry-run",
         "rector": "rector process",
         "rector:check": "rector process --dry-run",
+        "seed": "@php bin/seed.php",
         "stan": "phpstan analyse --memory-limit=512M",
         "test": "phpunit",
         "test:coverage": [
@@ -95,6 +93,7 @@
     "scripts-descriptions": {
         "docs:check": "Regenerates openapi.json and fails if it differs from the committed one.",
         "normalize:check": "Fails if composer.json isn't normalized (composer normalize fixes it).",
+        "seed": "Fills a new local database with made-up data.",
         "test:coverage": "PHPUnit with coverage, failing below the line and method floors: raise them as tests land, never lower them."
     }
 }

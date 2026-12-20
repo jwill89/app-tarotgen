@@ -43,6 +43,22 @@ tasks:
       - cd backend && composer docs
       - cd frontend && npm run gen:types
 
+  db:seed:
+    desc: Fill a new local database with made-up data and print how to sign in; refused when it already holds any
+    dir: backend
+    cmds:
+      - composer seed
+
+  db:pull:
+    desc: Fetch a copy of the live database into the temp folder, its secrets cleared on the host first, to look into a live problem
+    cmds:
+      - task: shared:db:pull
+
+  db:clean:
+    desc: Delete the copy db:pull fetched
+    cmds:
+      - task: shared:db:clean
+
   build:
     desc: Build the SPA into frontend/dist
     dir: frontend
@@ -194,7 +210,7 @@ tasks:
   # task deploy ships everything, in order, and each part also deploys alone. The
   # plugin goes last, and only when its version is new.
   deploy:
-    desc: Deploy everything - the backend and the SPA in one upload, then the plugin if its version is new (pass flags after --, e.g. -- -NoDbPull)
+    desc: Deploy everything - the backend and the SPA in one upload, then the plugin if its version is new (pass flags after --, e.g. -- -NoBackup)
     cmds:
       - pwsh -NoProfile -File scripts/deploy.ps1 -Target both {{.CLI_ARGS}}
       - pwsh -NoProfile -File scripts/deploy.ps1 -Target plugin -IfNewer {{.CLI_ARGS}}
@@ -205,7 +221,7 @@ tasks:
       - pwsh -NoProfile -File scripts/deploy.ps1 -Target frontend {{.CLI_ARGS}}
 
   deploy:backend:
-    desc: Deploy the PHP backend only, run its migrations, then check the site (pass flags after --, e.g. -- -NoDbPull)
+    desc: Deploy the PHP backend only, run its migrations, then check the site (pass flags after --, e.g. -- -NoAssetSync)
     cmds:
       - pwsh -NoProfile -File scripts/deploy.ps1 -Target backend {{.CLI_ARGS}}
 

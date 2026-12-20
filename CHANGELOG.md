@@ -8,6 +8,20 @@ Releases before 5.0.0 were reconstructed from the Git history; their dates are t
 
 ## [Unreleased]
 
+## [6.3.2] - 2026-12-19
+
+### Changed
+
+- The server keeps three days of daily database backups instead of 28. Older ones are kept off the server, for up to 28 days as before.
+
+### Fixed
+
+- The copy of the database made before each update is deleted after 14 days. Between updates it had no limit, so it could outlast the 28 days the privacy page allows.
+
+### Security
+
+- A deploy no longer copies the live database to the developer's machine, and the site is developed on made-up data. A copy taken to look into a problem has its passwords, sign-ins, linked accounts and email addresses cleared before it leaves the server.
+
 ## [6.3.1] - 2026-12-18
 
 ### Security
@@ -459,7 +473,8 @@ Initial release.
 
 - A server-rendered PHP tarot reading generator with a jQuery front end and a lightbox card viewer.
 
-[Unreleased]: https://github.com/jwill89/app-tarotgen/compare/v6.3.1...HEAD
+[Unreleased]: https://github.com/jwill89/app-tarotgen/compare/v6.3.2...HEAD
+[6.3.2]: https://github.com/jwill89/app-tarotgen/compare/v6.3.1...v6.3.2
 [6.3.1]: https://github.com/jwill89/app-tarotgen/compare/v6.3.0...v6.3.1
 [6.3.0]: https://github.com/jwill89/app-tarotgen/compare/v6.2.1...v6.3.0
 [6.2.1]: https://github.com/jwill89/app-tarotgen/compare/v6.2.0...v6.2.1

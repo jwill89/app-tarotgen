@@ -33,6 +33,10 @@ updates:
       # supports TypeScript 7.1.
       - dependency-name: typescript
         update-types: ['version-update:semver-major']
+      # Held on purpose: sass-embedded stays on 1 until Vite accepts 2 (its peer
+      # range is ^1.70.0), since npm refuses the two together.
+      - dependency-name: sass-embedded
+        update-types: ['version-update:semver-major']
       # The tools the shared lint/web config owns move to a new major together with
       # the plugins and configs that must match, and reach here with
       # `task shared:update`; a plugin of our own for one moves with it. Minors and

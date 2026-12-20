@@ -55,13 +55,15 @@ Requires Node 26+ (the LTS; `frontend/.nvmrc`), PHP 8.5+, Composer, and the
 FontAwesome Pro registry token in your user `~/.npmrc` (the tracked
 `frontend/.npmrc` names the registry; see `AGENTS.md` §6). Fetch the submodule
 once (`git submodule update --init`, or clone with `--recurse-submodules`) and
-copy `backend/.env.example` → `backend/.env`. Run the app as **two processes,
-one per folder** (or `task dev` for both):
+copy `backend/.env.example` → `backend/.env`. `task db:seed` then makes a local
+database full of made-up data and prints how to sign in. Run the app as **two
+processes, one per folder** (or `task dev` for both):
 
 ```powershell
 git submodule update --init          # shared/ (once per clone)
 cd frontend ; npm install            # frontend deps
 cd ..\backend ; composer install     # backend deps
+composer seed                        # a local database of made-up data (= task db:seed)
 
 # Terminal 1 — PHP backend on :80
 cd backend ; composer dev            # = php -S localhost:80 -t public dev-router.php
@@ -102,7 +104,7 @@ cd frontend ; npm run build              # production SPA build → frontend/dis
 .\scripts\deploy.ps1 -Target backend     # PHP code: composer install --no-dev on the droplet, DB snapshot, swap, migrations
 .\scripts\deploy.ps1 -Target plugin      # build the plugin (Release) + publish latest.zip/icon/repo.json
 .\scripts\deploy.ps1 -Force              # the release again, though the droplet runs it
-.\scripts\deploy.ps1 -Target backend -NoDbPull  # skip pulling the live DB and the images afterwards
+.\scripts\deploy.ps1 -Target backend -NoAssetSync  # skip bringing the copy of the artwork up to date afterwards
 ```
 
-The deploy script lays `backend/` and the built `frontend/dist` out in the site's folder on the server (the code beside `public/`, Apache's document root) as one archive over one SSH connection, then checks the site through Cloudflare (`/api/decks` and `/`) and rolls back what it changed if that fails. It **never uploads** the server's `.env`, database or images; a backend deploy snapshots the database and runs the Phinx migrations, and once the site checks out it keeps the daily backup timer in place, pulls a copy of the live database and brings a local copy of the images up to date. Each target keeps a rollback copy (`public/dist.old`, `.deploy/backend-prev`, `public/plugin.old`). The settings (host, SSH user, key, the site's folder, the data folder) come from the gitignored `scripts/deploy.config.ps1`; run `Get-Help .\scripts\deploy.ps1 -Full` for every parameter and step (`AGENTS.md` §6), and [`docs/ops.md`](docs/ops.md) for the live site's runbook.
+The deploy script lays `backend/` and the built `frontend/dist` out in the site's folder on the server (the code beside `public/`, Apache's document root) as one archive over one SSH connection, then checks the site through Cloudflare (`/api/decks` and `/`) and rolls back what it changed if that fails. It **never uploads** the server's `.env`, database or images; a backend deploy snapshots the database and runs the Phinx migrations, and once the site checks out it keeps the daily backup timer in place and brings a local copy of the artwork up to date. It fetches none of the database: `task db:pull` does, with its secrets cleared, to look into a live problem, and `task db:clean` deletes that copy. Each target keeps a rollback copy (`public/dist.old`, `.deploy/backend-prev`, `public/plugin.old`). The settings (host, SSH user, key, the site's folder, the data folder) come from the gitignored `scripts/deploy.config.ps1`; run `Get-Help .\scripts\deploy.ps1 -Full` for every parameter and step (`AGENTS.md` §6), and [`docs/ops.md`](docs/ops.md) for the live site's runbook.

@@ -80,20 +80,23 @@
       4. With the backend, once that passes:
            - the daily backup, SharedDeploy's Install-BackupTimer: tarotgen-backup.timer runs
              as the site's account at 10:00 UTC (up to 15 minutes' spread) and keeps a checked, gzip'd
-             copy, <DataDir>/db/backups/tarotgen-YYYY-MM-DD.db.gz, for 28 days;
-           - a copy of the live database pulled into backend/db/tarotdb.db, the one the app
-             opens locally, keeping the three previous local copies, and the images,
-             public/assets, brought up to date in backend/public/assets, fetching only what
-             is new or changed and leaving out the WebP copies the site derives (SharedDeploy's
-             Sync-LiveFolder); skip both with -NoDbPull.
+             copy, <DataDir>/db/backups/tarotgen-YYYY-MM-DD.db.gz, for 3 days;
+           - the copy of the artwork, public/assets, brought up to date in
+             backend/public/assets, fetching only what is new or changed and leaving out the
+             WebP copies the site derives (SharedDeploy's Sync-LiveFolder); skip it with
+             -NoAssetSync.
+
+    A deploy fetches none of the database. -PullDb does, to look into a problem nothing else
+    shows, and deploys nothing: SharedDeploy's Copy-LiveDatabase takes a snapshot on the host,
+    clears its secrets there with scripts/blank-live-copy.sql, and downloads it into this
+    user's temp folder, outside the repo. task db:clean deletes it.
 
     The snapshot before the migrations is SharedDeploy's Backup-RemoteDatabase:
     <DataDir>/db/tarotdb.db.pre-<yyyyMMdd-HHmmss, UTC>.gz, written as the site's account, as
     everything in the database's folder must be: sqlite3 .backup to a partial file, PRAGMA
     integrity_check, gzip, gzip -t, then the rename; the newest three are kept. It is taken
     before the swap, so a snapshot that fails changes nothing. The daily backup's pruning
-    touches only its own dated names in backups, so it can never match one. The pull's copy
-    is made as that account too.
+    touches only its own dated names in backups, so it can never match one.
 
     Settings resolve from the parameter, then $env:DEPLOY_*, then the git-ignored
     scripts/deploy.config.ps1 (copy scripts/deploy.config.example.ps1). Nothing about the
@@ -184,10 +187,14 @@
     copy back, but the smoke check then has nothing to go back to, so a failure only stops
     the run. The database snapshot is still taken.
 
-.PARAMETER NoDbPull
-    Don't refresh the local database (backend/db/tarotdb.db) from the live one, nor the
-    local copy of the images (backend/public/assets), after a deploy that includes the
-    backend.
+.PARAMETER NoAssetSync
+    Don't bring the copy of the artwork (backend/public/assets) up to date after a deploy
+    that includes the backend.
+
+.PARAMETER PullDb
+    Deploy nothing: fetch a copy of the live database, its secrets cleared on the host first,
+    into live-copies/<this folder's name> in this user's temp folder, replacing the one before
+    it. It needs no release, build or clean tree. task db:pull runs it.
 
 .PARAMETER Preview
     Deploy the working tree as it is, uncommitted changes included, stamped
@@ -200,7 +207,10 @@
     .\scripts\deploy.ps1 -Target backend
 
 .EXAMPLE
-    .\scripts\deploy.ps1 -Target both -NoDbPull
+    .\scripts\deploy.ps1 -Target both -NoAssetSync
+
+.EXAMPLE
+    .\scripts\deploy.ps1 -PullDb          # a copy of the live database, and no deploy
 
 .EXAMPLE
     .\scripts\deploy.ps1 -Target plugin   # build + publish the Dalamud plugin repo
@@ -227,7 +237,8 @@ param(
 
     [switch]$SkipBuild,
     [switch]$NoBackup,
-    [switch]$NoDbPull,
+    [switch]$NoAssetSync,
+    [switch]$PullDb,
     [switch]$IfNewer,
     [switch]$Preview,
     [switch]$Force
@@ -250,7 +261,7 @@ $settings = Resolve-DeploySetting -ConfigPath $ConfigPath -Value @{
     ServerAlias = $ServerAlias
     ServerAdmin = $ServerAdmin
     CertName    = $CertName
-} -Required (@('VpsHost', 'VpsUser', 'KeyPath', 'WebRoot') + @(if ($Target -ne 'plugin') { 'DataDir', 'ServiceUser', 'ServerAdmin', 'CertName' })) -Default @{
+} -Required (@('VpsHost', 'VpsUser', 'KeyPath', 'WebRoot') + @(if ($PullDb -or $Target -ne 'plugin') { 'DataDir', 'ServiceUser', 'ServerAdmin', 'CertName' })) -Default @{
     # Public already (frontend/index.html's canonical link, the plugin's IconUrl), so not a host secret.
     SiteUrl = 'https://tarotgen.io'
 }
@@ -270,7 +281,7 @@ $serverAlias = "$($settings.ServerAlias)".Trim().ToLowerInvariant() -replace '\s
 foreach ($name in @($serverName) + @($serverAlias -split ' ' | Where-Object { $_ })) {
     if ($name -notmatch '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$') { throw "ServerName and ServerAlias must be plain host names, not '$name'." }
 }
-if ($Target -ne 'plugin') {
+if ($PullDb -or $Target -ne 'plugin') {
     if ($settings.CertName -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') { throw 'CertName must be a folder name of letters, digits and . _ - only, not a path.' }
     if ($settings.ServerAdmin -notmatch '^[^\s@]+@[^\s@]+$') { throw 'ServerAdmin must be an email address.' }
     if ($web -notmatch '^/[A-Za-z0-9._/-]+$') { throw "WebRoot must be an absolute path of plain names, not '$web'." }
@@ -288,9 +299,6 @@ $targets = @(
 )
 
 $repoRoot = Split-Path -Path $PSScriptRoot -Parent
-# The database the app opens when run locally (TAROT_DATA_DIR unset, Paths::database());
-# gitignored, so this checkout's, never the release's.
-$devDb = Join-Path $repoRoot 'backend\db\tarotdb.db'
 # What the host records as running for each part, for the next deploy to compare with.
 $records = @(
     if ($withBackend) { 'tarotgen-backend' }
@@ -303,6 +311,21 @@ $dataDir = "$($settings.DataDir)".TrimEnd('/')
 $liveDb = "$dataDir/db/tarotdb.db"
 # The account the site runs as, which owns the database and the images and nothing else.
 $dbOwner = "$($settings.ServiceUser)"
+
+# The pull on its own: nothing below, which looks up, builds and ships a release, runs.
+if ($PullDb) {
+    $blank = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'blank-live-copy.sql')
+    try {
+        $null = $settings | Open-DeployConnection
+        # The snapshot is made as the site's account, so anything sqlite3 leaves in the
+        # database's folder is its.
+        $null = Copy-LiveDatabase -Database $liveDb -Project $repoRoot -Owner $dbOwner -Blank $blank
+    } finally {
+        Close-DeployConnection
+    }
+    return
+}
+
 # The snapshot before the migrations, SharedDeploy's Backup-RemoteDatabase: <Database>.pre-<UTC
 # time>.gz beside the database, written as the site's account under umask 077, the newest three kept. The
 # block sets $snapshot and $snapshot_restore for the host's messages; its .Snapshot and .Restore
@@ -717,21 +740,20 @@ try {
         # pruning can match the other's names.
         Write-Step 'Checking the daily database backup...'
         try {
-            Install-BackupTimer -Name 'tarotgen' -Database $liveDb -Owner $dbOwner -Description 'TarotGen.io daily database backup'
+            # The copy off the host keeps 28 days. The privacy page promises that deleted data is
+            # gone from the backups within 28, so that is the most any copy may stay: the
+            # snapshots from before the migrations go by number, so the job ages them out too.
+            Install-BackupTimer -Name 'tarotgen' -Database $liveDb -Owner $dbOwner -Keep 3 -SnapshotDays 14 -Description 'TarotGen.io daily database backup'
         } catch {
             throw "The site is deployed and live, but its backup is not: $($_.Exception.Message)"
         }
 
-        if (-not $NoDbPull) {
-            # sqlite3 runs as the site's account, under umask 077, so its copy (tarotdb.db.pull,
-            # removed after the download) and anything it makes in the database's folder are its.
-            $null = Copy-LiveDatabase -Database $liveDb -Destination $devDb -Owner $dbOwner
-
-            # The images are the one folder only the host holds: the card scans and the site's
-            # own pictures, far too large to archive on the host, so this copy is their backup.
-            # Only what is new or changed is fetched; the WebP copies the site derives from the
-            # scans (generate_card_images.php) are left out, and nothing local is deleted.
-            Write-Step 'Bringing the local copy of the images up to date...'
+        if (-not $NoAssetSync) {
+            # The artwork: the card scans and the site's own pictures, public already and far too
+            # large to archive on the host, so this is the one other copy of them. Only what is
+            # new or changed is fetched; the WebP copies the site derives from the scans
+            # (generate_card_images.php) are left out, and nothing local is deleted.
+            Write-Step 'Bringing the copy of the artwork up to date...'
             Sync-LiveFolder -Folder "$web/public/assets" -Destination $devAssets -Owner $dbOwner -Exclude '*.webp', 'thumbs'
         }
     }
