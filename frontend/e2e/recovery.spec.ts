@@ -1,6 +1,7 @@
 // Some checks run in the page itself.
 /// <reference lib="dom" />
-import { expect, test, type Page, type Route } from '@playwright/test'
+import type { Page, Route } from '@playwright/test'
+import { expect, test } from './fixtures.ts'
 import { watchForBreakage } from './breakage.ts'
 import { adminAccount, seededReading } from './env.ts'
 

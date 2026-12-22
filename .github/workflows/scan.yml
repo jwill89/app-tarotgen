@@ -1,0 +1,16 @@
+# OSV-Scanner over the lockfiles once a week, between pushes, so an advisory published
+# against a dependency nobody changed still shows. GitHub mails a failed scheduled run to
+# whoever last changed the cron line.
+name: Weekly scan
+
+on:
+  schedule:
+    - cron: '44 6 * * 1' # Mondays, 06:44 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  osv:
+    uses: jwill89/shared-tooling/.github/workflows/osv.yml@v4.10.2

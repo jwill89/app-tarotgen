@@ -1,5 +1,6 @@
-import { expect, test, type Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { WCAG_22_AA, axeViolations } from '@jwill89/test-a11y'
+import { expect, test } from './fixtures.ts'
 import { watchForBreakage } from './breakage.ts'
 import { seededReading } from './env.ts'
 

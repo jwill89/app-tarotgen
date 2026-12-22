@@ -13,6 +13,19 @@ $backend = dirname(__DIR__, 3) . '/backend';
 $public = $backend . '/public';
 $uri = (string)parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
 
+// The headers .htaccess sets on every answer, the API's included.
+header('X-Frame-Options: SAMEORIGIN');
+header('X-Content-Type-Options: nosniff');
+header('Referrer-Policy: same-origin');
+
+/** A missing file's 404, with the policy .htaccess gives Apache's own error page. */
+function notFound(): bool
+{
+    http_response_code(404);
+    header("Content-Security-Policy: default-src 'none'; frame-ancestors 'none'");
+    return true;
+}
+
 // /api/* → the Slim app, run from public/api/ as Apache runs it.
 if ($uri === '/api' || str_starts_with($uri, '/api/')) {
     chdir($public . '/api');
@@ -24,8 +37,7 @@ if ($uri === '/api' || str_starts_with($uri, '/api/')) {
 if (str_starts_with($uri, '/assets/')) {
     $file = realpath($public . $uri);
     if ($file === false || !str_starts_with($file, realpath($public . '/assets') . DIRECTORY_SEPARATOR) || !is_file($file)) {
-        http_response_code(404);
-        return true;
+        return notFound();
     }
     header('Content-Type: ' . (mime_content_type($file) ?: 'application/octet-stream'));
     readfile($file);
@@ -39,8 +51,7 @@ if ($uri !== '/' && $uri !== '/index.html' && is_file($_SERVER['DOCUMENT_ROOT'] 
 
 // A missing asset is a 404, not the app shell (as in .htaccess).
 if (preg_match('#^/(plugin|_app|fonts|swagger-ui)/#', $uri) === 1) {
-    http_response_code(404);
-    return true;
+    return notFound();
 }
 
 // Every page: the shell, through og.php.

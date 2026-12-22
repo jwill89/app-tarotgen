@@ -10,6 +10,11 @@
     # /api/docs sends its own). Only HTML documents need one, and every page
     # goes through og.php — see the SPA fallback at the bottom.
 
+    # The one HTML no PHP answers: Apache's own error page, for what the rules below
+    # refuse (TG_REFUSED). It gets a policy that allows nothing. Set on those alone, since
+    # a second policy on a page would be enforced beside og.php's and break it.
+    Header always set Content-Security-Policy "default-src 'none'; frame-ancestors 'none'" "expr=-n reqenv('TG_REFUSED') || -n reqenv('REDIRECT_TG_REFUSED')"
+
     # /_app/ and /fonts/ are served by an internal rewrite into dist/ (below), so
     # these match on the FILE being served, not the URL: a `SetEnvIf Request_URI
     # "^/_app/"` rule would never match the rewritten request, and these headers
@@ -63,8 +68,8 @@ RewriteEngine On
 # deploy's staging folders sit one level up, out of reach of any URL. In here,
 # a dotted name (the .htaccess files, any stray dotfile) and the deploy's
 # rollback copies (dist.old, plugin.old) are never served.
-RewriteRule (^|/)\. - [R=404,L]
-RewriteRule ^(dist|plugin)\.old(/|$) - [R=404,L]
+RewriteRule (^|/)\. - [R=404,L,E=TG_REFUSED:1]
+RewriteRule ^(dist|plugin)\.old(/|$) - [R=404,L,E=TG_REFUSED:1]
 
 # API requests — handled by api/.htaccess
 RewriteCond %{REQUEST_URI} ^/api/
@@ -94,7 +99,7 @@ RewriteRule ^(.*)$ dist/$1 [L]
 # that 200-HTML for hours (max-age=14400), hiding the real file behind it. A 404
 # is not long-cached and self-heals once the file exists.
 RewriteCond %{REQUEST_URI} ^/(plugin|assets|_app|fonts|swagger-ui)/
-RewriteRule ^ - [R=404,L]
+RewriteRule ^ - [R=404,L,E=TG_REFUSED:1]
 
 # SPA fallback — every page route. og.php serves the built shell with a fresh
 # CSP nonce (and, for /reading/{id}, that reading's social meta).

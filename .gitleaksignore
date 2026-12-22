@@ -1,0 +1,9 @@
+# Made-up values in tests and their fixtures, which gitleaks' generic-api-key rule takes
+# for keys; none was ever a real secret. Each is passed over by its fingerprint
+# (commit:file:rule:line), so the same value added anywhere else is still caught.
+35cc11f85183404ff960613f4f29847eda5324f2:plugin/TarotGen.Plugin.Tests/TarotApiClientTests.cs:generic-api-key:171
+518e7122ea9194ef17a9ced10b140008c16666b7:plugin/TarotGen.Plugin.Tests/Fixtures/draw-key.json:generic-api-key:2
+518e7122ea9194ef17a9ced10b140008c16666b7:plugin/TarotGen.Plugin.Tests/Fixtures/token.json:generic-api-key:2
+518e7122ea9194ef17a9ced10b140008c16666b7:plugin/TarotGen.Plugin.Tests/TarotApiClientTests.cs:generic-api-key:10
+518e7122ea9194ef17a9ced10b140008c16666b7:plugin/TarotGen.Plugin.Tests/TarotApiClientTests.cs:generic-api-key:123
+518e7122ea9194ef17a9ced10b140008c16666b7:plugin/TarotGen.Plugin.Tests/TarotApiClientTests.cs:generic-api-key:9

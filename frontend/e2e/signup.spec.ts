@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures.ts'
 import { watchForBreakage } from './breakage.ts'
 
 /**

@@ -1,7 +1,7 @@
 {
   "name": "tarot-site",
   "private": true,
-  "version": "6.3.2",
+  "version": "6.3.3",
   "license": "UNLICENSED",
   "type": "module",
   "engines": {
@@ -75,7 +75,6 @@
     }
   },
   "allowScripts": {
-    "vue-demi@0.14.10": true,
     "@parcel/watcher@2.6.0": true,
     "@scarf/scarf": false
   }

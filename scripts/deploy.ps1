@@ -85,6 +85,10 @@
              backend/public/assets, fetching only what is new or changed and leaving out the
              WebP copies the site derives (SharedDeploy's Sync-LiveFolder); skip it with
              -NoAssetSync.
+      5. Check owners and modes (Test-RemotePermission) for what this run deployed: the
+         code, the SPA and the plugin repository, and every folder above them, must be
+         root's alone, and DataDir (the .env and the database) closed to every account but
+         the site's own. A failure says what to fix; the release stays.
 
     A deploy fetches none of the database. -PullDb does, to look into a problem nothing else
     shows, and deploys nothing: SharedDeploy's Copy-LiveDatabase takes a snapshot on the host,
@@ -756,6 +760,24 @@ try {
             Write-Step 'Bringing the copy of the artwork up to date...'
             Sync-LiveFolder -Folder "$web/public/assets" -Destination $devAssets -Owner $dbOwner -Exclude '*.webp', 'thumbs'
         }
+    }
+
+    # -- Owners and modes, so one that drifts shows at the next deploy ----------------
+    # public/assets is the site's account's to write and Apache's to serve, so it is neither.
+    $rootOwned = @(
+        if ($withBackend) { @($backendShipped) + 'vendor' | ForEach-Object { "$web/$_" } }
+        if ($withFrontend) { "$web/public/dist" }
+        if ($withPlugin) { "$web/public/plugin" }
+    )
+    Write-Step 'Checking owners and modes...'
+    try {
+        if ($withBackend) {
+            Test-RemotePermission -RootOwned $rootOwned -Private $dataDir
+        } else {
+            Test-RemotePermission -RootOwned $rootOwned
+        }
+    } catch {
+        throw "The site is deployed and live, but its owners-and-modes check failed: $($_.Exception.Message)"
     }
 } finally {
     Close-DeployConnection
