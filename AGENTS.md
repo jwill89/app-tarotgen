@@ -21,7 +21,7 @@ It is a **single-page app (SPA) frontend + REST API backend**:
 - **Frontend:** Vue 3 (`<script setup>` + TypeScript), Vue Router, Bulma CSS
   (layout/utilities), Reka UI (headless interactive primitives), TipTap
   (markdown editor), built with Vite.
-- **Backend:** PHP 8.5+ (Composer platform pinned to `8.5.14`, production's version),
+- **Backend:** PHP 8.6+ (Composer platform pinned to `8.6.1`, production's version),
   Slim 4 framework with PHP-DI (autowiring) container, a layered architecture
   over a SQLite database.
 - **Database:** SQLite (`db/tarotdb.db`) accessed through PDO, WAL mode.
@@ -38,10 +38,10 @@ It is a **single-page app (SPA) frontend + REST API backend**:
 | Icons       | FontAwesome **Pro v7**, self-hosted from the site's own kit package, `@awesome.me/kit-91d12dd2d3` (classic solid and regular, duotone solid, brands), through `@fortawesome/fontawesome-svg-core`. Needs the Font Awesome token in `~/.npmrc` to install — see §6. |
 | FE testing  | Vitest `^5` on `jsdom` with shared-tooling's settings (`vitestDefaults`) + `@vue/test-utils` (components/views), coverage via `@vitest/coverage-v8` (floor in `vite.config.ts`); Playwright `^1` end-to-end suite (`e2e/`) on shared-tooling's settings, with axe (`@jwill89/test-a11y`) |
 | FE linting  | ESLint `^10`, Prettier, Stylelint `^18` and the tsconfigs all extend shared-tooling's `@jwill89/lint-web` (`shared/lint/web`: ESLint with `eslint-plugin-vue`, typescript-eslint's strict type-checked set, `eslint-plugin-vuejs-accessibility` and `curly`; Stylelint's standard + Vue configs; tsconfigs with `noUncheckedIndexedAccess`), plus this app's own rules (SCSS, the palette rule); Knip (unused code/deps) |
-| Backend     | PHP `>=8.5`, Slim 4 (`slim/slim`, `slim/http`, `slim/psr7`), `php-di/slim-bridge` |
+| Backend     | PHP `>=8.6`, Slim 4 (`slim/slim`, `slim/http`, `slim/psr7`), `php-di/slim-bridge` |
 | Auth/email  | `lbuchs/webauthn` (passkeys), `phpmailer/phpmailer` (SMTP) |
 | BE testing  | PHPUnit `^13` |
-| BE linting  | `friendsofphp/php-cs-fixer` (PER-CS 3.0, `.php-cs-fixer.dist.php`), PHPStan `^2` (level 8 + strict, deprecation and PHPUnit rules, baselined), Rector (PHP 8.5 + dead-code sets), each starting from shared-tooling's `shared/lint/php`; composer-unused + composer-require-checker, composer-normalize |
+| BE linting  | `friendsofphp/php-cs-fixer` (PER-CS 3.0, `.php-cs-fixer.dist.php`), PHPStan `^2` (level 8 + strict, deprecation and PHPUnit rules, baselined), Rector (PHP 8.6 + dead-code sets), each starting from shared-tooling's `shared/lint/php`; composer-unused + composer-require-checker, composer-normalize |
 | Plugin      | **FFXIV Dalamud plugin** (`plugin/`) — C# / **.NET 10** (`net10.0-windows`), Dalamud **API 15** (`Dalamud.NET.Sdk/15.0.0`), ImGui via `Dalamud.Bindings.ImGui`; analyzers and code style from `shared/lint/dotnet`. Windows-only, built independently — see §12. |
 | Misc tooling| Python scripts for deck image cleanup (`scripts/`); `Taskfile.yml` ([Task](https://taskfile.dev)) for the day-to-day commands |
 
@@ -63,6 +63,7 @@ The repo is split into **`frontend/`** (Vue/Vite, the npm project root) and **`b
 │   ├── stylelint.config.js # Stylelint: the shared config + SCSS and the palette rule (§5).
 │   ├── knip.ts             # Knip: unused files/exports/deps; entry points it can't infer.
 │   ├── playwright.config.ts # The end-to-end suite (§8), on shared/test/e2e; e2e/ holds its specs and PHP server scripts.
+│   ├── playwright.api.config.ts # The attack on the API (§8), on a server and database of its own.
 │   ├── .nvmrc              # Node version (CI reads it too).
 │   ├── tsconfig*.json       # TS project config, extending the shared @jwill89/lint-web ones.
 │   ├── .npmrc              # Font Awesome registry scopes + install-links (tracked; the token is in ~/.npmrc, §6).
@@ -93,7 +94,7 @@ The repo is split into **`frontend/`** (Vue/Vite, the npm project root) and **`b
 │   ├── phpunit.xml         # PHPUnit config (unit + http suites).
 │   ├── phpstan.neon        # PHPStan: the shared level 8 (shared/lint/php) + strict rules; phpstan-baseline.neon holds pre-existing findings.
 │   ├── .php-cs-fixer.dist.php # Code style (the shared PER-CS 3.0 rules + PHP 8.5 migration set): `composer lint` / `lint:fix`.
-│   ├── rector.php          # Rector: the shared dead-code set + PHP 8.5 (`composer rector`, `rector:check`).
+│   ├── rector.php          # Rector: the shared dead-code set + PHP 8.6 (`composer rector`, `rector:check`).
 │   ├── composer-require-checker.json # Symbols used but deliberately not required (swagger-php, dev-only).
 │   ├── .env / .env.example # Environment (gitignored / template).
 │   ├── api/                # The Slim app, outside the document root (public/api/index.php runs it).
@@ -151,7 +152,7 @@ HTTP Request
 
 - **Controllers** extend `AbstractController`. Dependencies are **constructor-
   injected** (PHP-DI autowiring resolves concrete classes from type-hints).
-  Return Slim responses via `$response->withJson([...], $status)`. **Every error is an RFC 9457 problem** (`application/problem+json`: `type`, `title`, `status`, `detail`, and `errors: [{message, location}]` on a failed validation), built by `Routes\Problem` alone: `respond()`, `invalid($r, 'body.field', $msg)` (a 422 for one field), `tooManyRequests()` (with `Retry-After`) and `fromException()` for an `ApiException` (422 by default, with an optional `location`). Text input goes through `Input::text()` / `nullableText()`, which refuse a value over its length with a 422 naming the field rather than cutting it. Slim's own 404, 405 (with `Allow`) and 500 answer as problems whatever the `Accept` (`Routes\ProblemErrorHandler`; a 500 says only something generic in production), `Routes\Middleware\JsonBodyParsing` answers 400 for a body that isn't a JSON object, and `Utf8Input` for a form or query string that isn't UTF-8. A stored row that isn't shows a replacement character (`Routes\ApiResponse`), so it can't take down the list it is in. In the spec, `Routes\ProblemResponses` gives every 4xx/5xx response the `ProblemDetails` schema and every 429 its `Retry-After`, so an operation declares only its statuses and their descriptions.
+  Return Slim responses via `$response->withJson([...], $status)`. **Every error is an RFC 9457 problem** (`application/problem+json`: `type`, `title`, `status`, `detail`, and `errors: [{message, location}]` on a failed validation), built by `Routes\Problem` alone: `respond()`, `invalid($r, 'body.field', $msg)` (a 422 for one field), `tooManyRequests()` (with `Retry-After`) and `fromException()` for an `ApiException` (422 by default, with an optional `location`). Input goes through `Tarot\Utility\Input`, never a cast: `text()` / `nullableText()` refuse a value over its length with a 422 naming the field rather than cutting it, and `string()`, `bool()` and `int()` refuse one of another kind rather than reading it as something near (`(bool) 'false'` is true). `id()` gives 0, which nothing has, for what isn't an id. Null counts as left out, and the spec says `nullable` where that is so. The refusal is an `ApiException`, which `ProblemErrorHandler` answers as its problem when no controller caught it. Slim's own 404, 405 (with `Allow`) and 500 answer as problems whatever the `Accept` (`Routes\ProblemErrorHandler`; a 500 says only something generic in production), `Routes\Middleware\JsonBodyParsing` answers 400 for a body that isn't a JSON object, and `Utf8Input` for a form or query string that isn't UTF-8. A stored row that isn't shows a replacement character (`Routes\ApiResponse`), so it can't take down the list it is in. In the spec, `Routes\ProblemResponses` gives every 4xx/5xx response the `ProblemDetails` schema and every 429 its `Retry-After`, so an operation declares only its statuses and their descriptions.
 - **Data classes** extend `AbstractData`, which provides `fetchOne()`,
   `fetchAllAs()`, and `applyUpdate()` (dynamic, allow-listed UPDATE). The `PDO`
   handle is **injected**, never fetched from a global, so tests can pass an
@@ -346,6 +347,7 @@ npm test               # vitest run (single pass)
 npm run test:watch     # vitest watch mode
 npm run test:coverage  # vitest + coverage; fails below the floor in vite.config.ts
 npm run test:e2e       # Playwright: builds the SPA, then the end-to-end suite on it and the real API (§8)
+npm run test:api       # thousands of made-up requests to the real API, from openapi.json (§8; needs uv)
 npm run gen:types      # regenerate src/types/api.generated.ts from backend/openapi.json
 npm run gen:check      # gen:types, then fail if the committed api.generated.ts differs (CI)
 ```
@@ -404,14 +406,14 @@ to `http://localhost:80`, where `dev-router.php` reproduces the production `.hta
 
 - Before a change is done, `task check` passes: it runs what CI runs, in CI's order (the generated files, then lint with the shared docs checks, the specs' type-check, every test with its coverage floor, the plugin's tests and the audits at once, then the end-to-end suite). Log it to a file and read the failures.
 - While working, the narrower checks: after **frontend** TS/Vue, `npm run type-check`, `npm run lint`, `npm run lint:css` (styles), `npm run knip` and the relevant `npm test` specs; after **backend** PHP, `composer test`, `composer stan`, `composer lint` and `composer rector:check` (after touching `composer.json`, `composer deps:check` and `composer normalize`); after a route or response shape, `task gen`; after the **plugin**, `task test:plugin`, `task preview:plugin` (look at the pictures) and `task lint:plugin`.
-- After editing **`scripts/*.ps1`**: `task lint:scripts`, which runs `shared:lint:scripts` (`shared/lint/pwsh/Invoke-ScriptLint.ps1`: PSScriptAnalyzer with the shared settings on every tracked PowerShell file; CI's `scripts` job runs the same script). Install PSScriptAnalyzer once with `Install-PSResource PSScriptAnalyzer -Version 1.25.0 -Scope CurrentUser -TrustRepository`. The deploy script needs PowerShell 7.4 (`pwsh`). Shell the deploy runs on the host is replayed in WSL Ubuntu (`wsl.exe -d Ubuntu -u root --exec bash …`), never Git Bash, and an Apache test runs on a copy of `/etc/apache2` on spare ports.
+- After editing **`scripts/*.ps1`**: `task lint:scripts`, which runs `shared:lint:scripts` (`shared/lint/pwsh/Invoke-ScriptLint.ps1`: PSScriptAnalyzer with the shared settings on every tracked PowerShell file; CI's `scripts` job runs the same script). Install PSScriptAnalyzer once with `Install-PSResource PSScriptAnalyzer -Version 1.25.0 -Scope CurrentUser -TrustRepository`. The deploy script needs PowerShell 7.6 (`pwsh`). Shell the deploy runs on the host is replayed in WSL Ubuntu (`wsl.exe -d Ubuntu -u root --exec bash …`), never Git Bash, and an Apache test runs on a copy of `/etc/apache2` on spare ports.
 - After editing **Markdown**: `task shared:lint:md` (part of `shared:docs:check`, CI's `docs` job).
 
 ### Deployment
 
-The site runs on a DigitalOcean droplet: Apache on the event MPM and **PHP 8.5 FPM**, in a pool of the site's own (`deploy/php-fpm.conf`). The pool, the migrations, the retention job and the backups run as one locked account no other site uses (the `ServiceUser` setting). It owns the database's folder, `public/assets` and its own temporary folder (`<DataDir>/tmp`, where the rate limits' counts and the compiled DI container live); the code, the SPA and the plugin repository are root's, so a hole in the app can't change the app. It lives in one folder (the `WebRoot` setting): the PHP code, `vendor/` and the scripts, beside `public/`, which is Apache's document root and holds `og.php`, the API's front controller, the built SPA (`dist/`), the plugin repository (`plugin/`) and the images (`assets/`). The `.env` and the database live in the private data folder (`DataDir`, `TAROT_DATA_DIR`, §9). OPcache re-checks files every 2 s, so a deploy needs no FPM reload; The vhost sends every `.php` request to the pool, and reads no `.htaccess` in `public/assets`, which the site writes: one there could send a request to another site's pool. `SetEnv TAROT_DATA_DIR` in the vhost reaches FPM, where `.htaccess` `php_value` lines would be ignored (there are none). [`docs/ops.md`](docs/ops.md) is the runbook for the live site: host setup, backups and restores, the production-only checks, each release's upgrade steps, rolling back, logs and retention.
+The site runs on a DigitalOcean droplet: Apache on the event MPM and **PHP 8.6 FPM**, in a pool of the site's own (`deploy/php-fpm.conf`). The pool, the migrations, the retention job and the backups run as one locked account no other site uses (the `ServiceUser` setting). It owns the database's folder, `public/assets` and its own temporary folder (`<DataDir>/tmp`, where the rate limits' counts and the compiled DI container live); the code, the SPA and the plugin repository are root's, so a hole in the app can't change the app. It lives in one folder (the `WebRoot` setting): the PHP code, `vendor/` and the scripts, beside `public/`, which is Apache's document root and holds `og.php`, the API's front controller, the built SPA (`dist/`), the plugin repository (`plugin/`) and the images (`assets/`). The `.env` and the database live in the private data folder (`DataDir`, `TAROT_DATA_DIR`, §9). OPcache re-checks files every 2 s, so a deploy needs no FPM reload; The vhost sends every `.php` request to the pool, and reads no `.htaccess` in `public/assets`, which the site writes: one there could send a request to another site's pool. `SetEnv TAROT_DATA_DIR` in the vhost reaches FPM, where `.htaccess` `php_value` lines would be ignored (there are none). [`docs/ops.md`](docs/ops.md) is the runbook for the live site: host setup, backups and restores, the production-only checks, each release's upgrade steps, rolling back, logs and retention.
 
-`scripts/deploy.ps1` is built on shared-tooling's **SharedDeploy** module (`shared/deploy/pwsh`, whose README describes each function) and needs PowerShell 7.4 and PuTTY's `plink` 0.85 or later, with the key loaded into Pageant first if it has a passphrase. The deploy config names its SSH user (`VpsUser`, with no default); the backend steps run `runuser` and install cron and systemd files, so that user needs root's rights.
+`scripts/deploy.ps1` is built on shared-tooling's **SharedDeploy** module (`shared/deploy/pwsh`, whose README describes each function) and needs PowerShell 7.6 and PuTTY's `plink` 0.85 or later, with the key loaded into Pageant first if it has a passphrase. The deploy config names its SSH user (`VpsUser`, with no default); the backend steps run `runuser` and install cron and systemd files, so that user needs root's rights.
 
 ```powershell
 .\scripts\deploy.ps1                    # both (default): backend, then frontend, in one upload and one remote run
@@ -446,8 +448,8 @@ The deploy **never** uploads the server-side data: the `.env`, the database, `pu
 **Automation.** `.github/workflows/ci.yml` calls shared-tooling's reusable workflows at the release the submodule holds:
 
 - `frontend` (`web.yml`): an `npm audit` of what ships, then `gen:check`, `type-check`, `lint`, `lint:css`, `knip`, `format:check`, `test:coverage` and `build`, and the specs' type-check under `tsconfig.vitest.json`;
-- `backend` (`php.yml`): `audit`, `validate`, `docs:check`, `normalize:check`, `deps:check`, `lint`, `rector:check`, `test:coverage` (pcov) and `stan`;
-- `e2e` (`e2e.yml`, after those two): the Playwright suite (§8);
+- `backend` (`php.yml`): `audit`, `validate`, `docs:check`, `normalize:check`, `deps:check`, `lint`, `rector:check`, `test:coverage` (pcov) and `stan`, and Psalm's taint analysis (`taint-source`; `task shared:php:taint` in `task lint:backend`), which fails where something a request brings reaches SQL, a file or a page unchecked;
+- `e2e` (`e2e.yml`, after those two): the Playwright suite, then the attack on the API (§8);
 - `plugin` (`dotnet.yml`): the plugin and its preview built in Release with warnings as errors, the tests, and `dotnet format` (§12);
 - `scripts` (`pwsh.yml`): PSScriptAnalyzer on every tracked script;
 - `docs` (`docs.yml`): markdownlint, `.editorconfig`, `.gitattributes` and `CLAUDE.md` against `shared/repo`, every workflow ref against the submodule's release, and the CHANGELOG's compare links;
@@ -527,6 +529,8 @@ TarotGen's own `release` job waits for all seven. `plugin.yml` only packages the
   `backend/public/dist/` (gitignored), where `og.php` reads the shell. The server runs
   with `expose_php` off, as production's pool does, and `sys_temp_dir` inside that data dir, so the file-backed rate limiters
   start empty each run (earlier local runs can't trip them).
+- **Attack on the API (`npm run test:api`):** `e2e/api.attack.ts` hands `openapi.json` to shared-tooling's `attackApi`, which has Schemathesis send every operation thousands of made-up requests for a minute, as a visitor, two readers who may not see each other's things, and an admin. It fails on a 5xx, a missing sign-in check, one reader's things given to the other, an answer's undocumented field, input the document rules out being taken, and an error's detail. So a request body documents every field, its limits and whether null is taken, as the code has them. `ATTACK_SEED` makes other requests and `ATTACK_SECONDS` more of them.
+  `e2e/server/attack-server.ts` runs eight of PHP's built-in servers (each takes one request at a time) behind one port, `127.0.0.1:8124`, with mail, Google and Turnstile unset, on a data directory of its own (`tarotgen-attack`) that `prepare.php --api-only` makes, so it can run beside the end-to-end suite. `e2e/server/attack-router.php` turns a PHP warning into a 500, and keeps card images in that directory, away from `public/assets/decks`.
 - **Contrast (`src/__tests__/contrast.spec.ts`):** builds the live theme on each run (compiles `src/assets/bulma.scss`, then lays `tokens.css` and `bulma-helpers.css` over it, print's `@media print` block included), resolves `var()`, `calc()`, `hsl()`/`rgb()` and `color-mix()` as the browser does, and holds about 200 pairs to their level: text 7:1 (large text 4.5:1), field edges, the focus ring, selected states and state icons 3:1. A pair that can only reach AA goes in its `exceptions` map with a dated line in `docs/decisions.md` (none today), and a `--myst-*` color token in no pair fails it. A new color or a new pair is added there.
 - **Backend (PHPUnit):** namespace `Tarot\Tests\`, two suites (`phpunit.xml`), run under `date.timezone=Pacific/Kiritimati` (UTC+14).
   - `tests/Unit/` — one class at a time. Service-layer tests pass an **in-memory

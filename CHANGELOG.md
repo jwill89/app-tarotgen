@@ -8,6 +8,21 @@ Releases before 5.0.0 were reconstructed from the Git history; their dates are t
 
 ## [Unreleased]
 
+## [6.4.0] - 2026-12-22
+
+Needs a one-time step at deploy (docs/ops.md, Host setup).
+
+### Changed
+
+- The server runs on PHP 8.6.
+- Forgot Password says so when what was typed isn't an email address, instead of answering that a link was sent.
+- The API refuses a value of the wrong kind, such as a number for a name, and says which field is at fault. It used to read it as something else, or as nothing. The site and the plugin never send one.
+
+### Security
+
+- The limits on reading passwords, new readings and the site's forms no longer lapse for a moment while another request is being counted.
+- A request to change password sign-in that doesn't say on or off is refused. It used to turn password sign-in back on.
+
 ## [6.3.3] - 2026-12-20
 
 ### Security
@@ -481,7 +496,8 @@ Initial release.
 
 - A server-rendered PHP tarot reading generator with a jQuery front end and a lightbox card viewer.
 
-[Unreleased]: https://github.com/jwill89/app-tarotgen/compare/v6.3.3...HEAD
+[Unreleased]: https://github.com/jwill89/app-tarotgen/compare/v6.4.0...HEAD
+[6.4.0]: https://github.com/jwill89/app-tarotgen/compare/v6.3.3...v6.4.0
 [6.3.3]: https://github.com/jwill89/app-tarotgen/compare/v6.3.2...v6.3.3
 [6.3.2]: https://github.com/jwill89/app-tarotgen/compare/v6.3.1...v6.3.2
 [6.3.1]: https://github.com/jwill89/app-tarotgen/compare/v6.3.0...v6.3.1

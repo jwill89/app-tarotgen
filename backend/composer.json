@@ -4,7 +4,7 @@
     "license": "proprietary",
     "type": "project",
     "require": {
-        "php": ">=8.5",
+        "php": ">=8.6",
         "ext-ctype": "*",
         "ext-curl": "*",
         "ext-filter": "*",
@@ -59,7 +59,7 @@
         },
         "optimize-autoloader": true,
         "platform": {
-            "php": "8.5.14"
+            "php": "8.6.1"
         },
         "preferred-install": "dist",
         "sort-packages": true

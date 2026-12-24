@@ -16,8 +16,8 @@ use Tarot\Utility\Input;
 final class DeckInput
 {
     /** The range a card's width or height, in its aspect ratio, may take. */
-    private const float ASPECT_MIN = 0.1;
-    private const float ASPECT_MAX = 100000.0;
+    public const float ASPECT_MIN = 0.1;
+    public const float ASPECT_MAX = 100000.0;
 
     private const array DECK_SYSTEM_CARD_TEXT = ['keywords', 'meaning', 'advice', 'reversed_keywords', 'reversed_meaning', 'reversed_advice'];
     private const array SPECIAL_CARD_TEXT = ['keywords', 'meaning', 'advice', 'keywords_reversed', 'meaning_reversed', 'advice_reversed'];
@@ -46,8 +46,8 @@ final class DeckInput
             }
         }
         foreach (['approved', 'usable'] as $field) {
-            if (array_key_exists($field, $body)) {
-                $deck[$field] = Input::bool($body[$field]);
+            if (isset($body[$field])) {
+                $deck[$field] = Input::bool($body[$field], "body.{$field}");
             }
         }
 
@@ -68,8 +68,8 @@ final class DeckInput
         if (array_key_exists('total_cards', $body)) {
             $system['total_cards'] = Input::int($body['total_cards'], 1, DeckSystem::MAX_CARDS, 'body.total_cards', 'Total cards');
         }
-        if (array_key_exists('approved', $body)) {
-            $system['approved'] = Input::bool($body['approved']);
+        if (isset($body['approved'])) {
+            $system['approved'] = Input::bool($body['approved'], 'body.approved');
         }
 
         return $system;
@@ -95,7 +95,7 @@ final class DeckInput
         foreach ($cards as $i => $card) {
             $at     = "body.cards[{$i}]";
             $number = $i + 1;
-            $name   = is_array($card) ? trim(Input::string($card['name'] ?? null)) : '';
+            $name   = is_array($card) ? trim(Input::string($card['name'] ?? null, "{$at}.name")) : '';
             if (!is_array($card) || $name === '') {
                 throw new ApiException("Card #{$number} requires a name.", 422, location: "{$at}.name");
             }
@@ -104,7 +104,7 @@ final class DeckInput
             if (isset($checked[$cardId])) {
                 throw new ApiException("Two cards have the ID {$cardId}.", 422, location: "{$at}.card_id");
             }
-            $checked[$cardId] = ['card_id' => $cardId, 'name' => $name] + self::texts($card, self::DECK_SYSTEM_CARD_TEXT);
+            $checked[$cardId] = ['card_id' => $cardId, 'name' => $name] + self::texts($card, self::DECK_SYSTEM_CARD_TEXT, $at);
         }
 
         return array_values($checked);
@@ -149,7 +149,7 @@ final class DeckInput
             if (!array_key_exists($field, $body)) {
                 continue;
             }
-            $names[$field] = trim(Input::string($body[$field]));
+            $names[$field] = trim(Input::string($body[$field], "body.{$field}"));
             if ($names[$field] === '') {
                 throw new ApiException("{$label} is required", 422, location: "body.{$field}");
             }
@@ -163,14 +163,16 @@ final class DeckInput
      *
      * @param array<array-key,mixed> $values
      * @param list<string> $fields
+     * @param string $at Where $values was sent, for a refusal.
      * @return array<string,?string>
+     * @throws ApiException 422 at the field that isn't text.
      */
-    private static function texts(array $values, array $fields): array
+    private static function texts(array $values, array $fields, string $at = 'body'): array
     {
         $texts = [];
         foreach ($fields as $field) {
             if (array_key_exists($field, $values)) {
-                $texts[$field] = $values[$field] === null ? null : Input::string($values[$field]);
+                $texts[$field] = $values[$field] === null ? null : Input::string($values[$field], "{$at}.{$field}");
             }
         }
 

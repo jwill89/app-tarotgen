@@ -27,44 +27,72 @@ final class InputTest extends TestCase
             'false bool'     => [false, false],
             'string true'    => ['true', true],
             'string false'   => ['false', false],
-            'string one'     => ['1', true],
-            'string zero'    => ['0', false],
-            'on'             => ['on', true],
-            'off'            => ['off', false],
-            'empty string'   => ['', false],
-            'int one'        => [1, true],
-            'int zero'       => [0, false],
         ];
     }
 
     #[DataProvider('boolCases')]
-    public function testBoolCoercesLikeFilterVar(mixed $value, bool $expected): void
+    public function testAFlagIsABooleanOrItsNameAsAFormSendsIt(mixed $value, bool $expected): void
     {
-        self::assertSame($expected, Input::bool($value));
+        self::assertSame($expected, Input::bool($value, 'body.usable'));
     }
 
-    public function testBoolMissingValueUsesDefault(): void
+    public function testAMissingFlagUsesTheDefault(): void
     {
-        self::assertFalse(Input::bool(null));
-        self::assertTrue(Input::bool(null, true));
+        self::assertFalse(Input::bool(null, 'body.usable'));
+        self::assertTrue(Input::bool(null, 'body.usable', true));
     }
 
-    public function testTextTrimsAndCasts(): void
+    /**
+     * @return iterable<string,array{mixed}>
+     */
+    public static function notAFlag(): iterable
+    {
+        yield 'a number' => [1];
+        yield 'a digit' => ['0'];
+        yield 'another word' => ['on'];
+        yield 'blank' => [''];
+        yield 'a list' => [[true]];
+    }
+
+    #[DataProvider('notAFlag')]
+    public function testAnyOtherFlagIsRefusedNotReadAsOnOrOff(mixed $value): void
+    {
+        $this->expectExceptionObject(new ApiException('usable must be true or false.', location: 'body.usable'));
+        Input::bool($value, 'body.usable');
+    }
+
+    public function testTextIsTrimmedAndNoneIsBlank(): void
     {
         self::assertSame('hello', Input::text('  hello  ', 100, 'body.name'));
-        self::assertSame('42', Input::text(42, 100, 'body.name'));
         self::assertSame('', Input::text(null, 100, 'body.name'));
-        self::assertSame('', Input::text(['not', 'text'], 100, 'body.name'));
+        self::assertSame(' as it is ', Input::string(' as it is ', 'body.name'));
+        self::assertSame('', Input::string(null, 'body.name'));
     }
 
-    public function testAStringIsTextOrANumberAndNothingElse(): void
+    /**
+     * @return iterable<string,array{mixed}>
+     */
+    public static function notText(): iterable
     {
-        self::assertSame(' as it is ', Input::string(' as it is '));
-        self::assertSame('42', Input::string(42));
-        self::assertSame('1.5', Input::string(1.5));
-        self::assertSame('', Input::string(null));
-        self::assertSame('', Input::string(true));
-        self::assertSame('', Input::string(['not', 'text']));
+        yield 'a number' => [42];
+        yield 'a boolean' => [true];
+        yield 'a list' => [['not', 'text']];
+    }
+
+    #[DataProvider('notText')]
+    public function testAnythingButTextIsRefusedNotSavedAsText(mixed $value): void
+    {
+        $this->expectExceptionObject(new ApiException('name must be text.', location: 'body.name'));
+        Input::text($value, 100, 'body.name');
+    }
+
+    public function testAnIdIsANumberOrItsDigitsAndZeroForAnythingElse(): void
+    {
+        self::assertSame(7, Input::id(7));
+        self::assertSame(7, Input::id('7'));
+        foreach ([null, '', '7 cards', 7.5, true, [7]] as $value) {
+            self::assertSame(0, Input::id($value));
+        }
     }
 
     public function testAWholeNumberInRangeComesAsANumberOrItsDigits(): void
@@ -104,6 +132,8 @@ final class InputTest extends TestCase
 
     public function testANumberWithNoUpperLimitSaysOnlyTheLowerOne(): void
     {
+        self::assertSame(-90, Input::int(-90, PHP_INT_MIN, PHP_INT_MAX, 'body.rotation', 'rotation'));
+
         $this->expectExceptionObject(new ApiException('Deck system must be a whole number of 1 or more.'));
 
         Input::int(0, 1, PHP_INT_MAX, 'body.deck_system_id', 'Deck system');

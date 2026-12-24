@@ -80,6 +80,9 @@ final class AdminReadingsTest extends HttpTestCase
 
         $this->assertSame(2, $page['total']);
         $this->assertSame(['newer00001'], array_column($page['rows'], 'reading_id'));
+
+        $word = $this->get('/admin/readings?limit=all');
+        $this->assertSame('limit must be a whole number.', $this->assertDocumentedProblem('get', '/admin/readings', 422, $word));
     }
 
     public function testReadingAdministrationNeedsAnAdmin(): void

@@ -43,7 +43,7 @@ class ContactController extends AbstractController
                     new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string', maxLength: self::NAME_MAX)),
                     new OAS\Property(property: 'email', schema: new OAS\Schema(type: 'string', format: 'email', maxLength: self::EMAIL_MAX)),
                     new OAS\Property(property: 'message', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'turnstile_token', schema: new OAS\Schema(type: 'string', description: 'Required when Turnstile is configured')),
+                    new OAS\Property(property: 'turnstile_token', schema: new OAS\Schema(type: 'string', description: 'Required when Turnstile is configured', nullable: true)),
                 ]
             )
         ),
@@ -102,11 +102,9 @@ class ContactController extends AbstractController
         // token is required before anything is stored. Checked after the cheap field
         // checks, so a malformed request costs no call to Cloudflare. A failed
         // challenge is a refused message: like the others, it isn't counted.
-        if ($this->turnstile->isConfigured()) {
-            $token = Input::string($params['turnstile_token'] ?? null);
-            if (!$this->turnstile->verify($token, $ip)) {
-                return Problem::invalid($response, 'body.turnstile_token', 'Captcha verification failed. Please try again.');
-            }
+        $token = Input::string($params['turnstile_token'] ?? null, 'body.turnstile_token');
+        if ($this->turnstile->isConfigured() && !$this->turnstile->verify($token, $ip)) {
+            return Problem::invalid($response, 'body.turnstile_token', 'Captcha verification failed. Please try again.');
         }
 
         $userId = $this->currentUserId();

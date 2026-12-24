@@ -21,7 +21,7 @@ jobs:
   # docs always, and every job when CI's own files, shared/ or the Taskfile change
   # (changes.yml). `task shared:ci:changes` shows what a push would run.
   changes:
-    uses: jwill89/shared-tooling/.github/workflows/changes.yml@v4.10.2
+    uses: jwill89/shared-tooling/.github/workflows/changes.yml@v4.12.0
     permissions:
       contents: read
       actions: read
@@ -38,7 +38,7 @@ jobs:
   frontend:
     needs: changes
     if: fromJSON(needs.changes.outputs.areas).app
-    uses: jwill89/shared-tooling/.github/workflows/web.yml@v4.10.2
+    uses: jwill89/shared-tooling/.github/workflows/web.yml@v4.12.0
     with:
       dir: frontend
       fontawesome: true
@@ -48,18 +48,21 @@ jobs:
 
   # The Slim API: advisories, composer.json, the OpenAPI document the attributes make,
   # normalize, the declared dependencies, PHP CS Fixer, Rector, the tests (unit and
-  # HTTP, against Phinx's schema) with their coverage floor, and PHPStan level 8.
+  # HTTP, against Phinx's schema) with their coverage floor, PHPStan level 8, and Psalm's taint
+  # analysis.
   backend:
     needs: changes
     if: fromJSON(needs.changes.outputs.areas).app
-    uses: jwill89/shared-tooling/.github/workflows/php.yml@v4.10.2
+    uses: jwill89/shared-tooling/.github/workflows/php.yml@v4.12.0
     with:
       dir: backend
-      php-version: '8.5'
+      php-version: '8.6'
       # The ext-* the code and its packages need: iconv for symfony/polyfill-mbstring,
-      # openssl and gmp for lbuchs/webauthn, which declares none.
-      extensions: ctype, curl, filter, gd, iconv, mbstring, pdo, pdo_sqlite, session, simplexml, openssl, gmp
+      # openssl and gmp for lbuchs/webauthn, which declares none, and bcmath and intl for
+      # composer-require-checker's.
+      extensions: bcmath, ctype, curl, filter, gd, iconv, intl, mbstring, pdo, pdo_sqlite, session, simplexml, openssl, gmp
       coverage: pcov
+      taint-source: api includes/Tarot public/api
       commands: audit validate docs:check normalize:check deps:check lint rector:check test:coverage stan
 
   # The built SPA and the real API behind PHP's built-in server, routed as
@@ -69,12 +72,13 @@ jobs:
   e2e:
     needs: [changes, frontend, backend]
     if: fromJSON(needs.changes.outputs.areas).app
-    uses: jwill89/shared-tooling/.github/workflows/e2e.yml@v4.10.2
+    uses: jwill89/shared-tooling/.github/workflows/e2e.yml@v4.12.0
     with:
       dir: frontend
+      api-script: test:api
       fontawesome: true
-      php-version: '8.5'
-      php-extensions: ctype, curl, filter, gd, iconv, mbstring, pdo, pdo_sqlite, session, simplexml, openssl, gmp
+      php-version: '8.6'
+      php-extensions: bcmath, ctype, curl, filter, gd, iconv, intl, mbstring, pdo, pdo_sqlite, session, simplexml, openssl, gmp
       composer-dir: backend
     secrets:
       FONTAWESOME_TOKEN: ${{ secrets.FONTAWESOME_NPM_TOKEN }}
@@ -87,7 +91,7 @@ jobs:
   plugin:
     needs: changes
     if: fromJSON(needs.changes.outputs.areas).plugin
-    uses: jwill89/shared-tooling/.github/workflows/dotnet.yml@v4.10.2
+    uses: jwill89/shared-tooling/.github/workflows/dotnet.yml@v4.12.0
     with:
       projects: plugin/TarotGen.Plugin/TarotGen.Plugin.csproj plugin/TarotGen.Plugin.Preview/TarotGen.Plugin.Preview.csproj
       test-project: plugin/TarotGen.Plugin.Tests/TarotGen.Plugin.Tests.csproj
@@ -97,18 +101,18 @@ jobs:
   scripts:
     needs: changes
     if: fromJSON(needs.changes.outputs.areas).scripts
-    uses: jwill89/shared-tooling/.github/workflows/pwsh.yml@v4.10.2
+    uses: jwill89/shared-tooling/.github/workflows/pwsh.yml@v4.12.0
 
   # markdownlint, the shared .editorconfig/.gitattributes, and the workflow refs.
   docs:
-    uses: jwill89/shared-tooling/.github/workflows/docs.yml@v4.10.2
+    uses: jwill89/shared-tooling/.github/workflows/docs.yml@v4.12.0
 
   # OSV-Scanner over every lockfile. An osv-scanner.toml beside a lockfile passes over the
   # advisories that reach only lint, test or build tooling.
   osv:
     needs: changes
     if: fromJSON(needs.changes.outputs.areas).lockfiles
-    uses: jwill89/shared-tooling/.github/workflows/osv.yml@v4.10.2
+    uses: jwill89/shared-tooling/.github/workflows/osv.yml@v4.12.0
 
   # On a push to main, AFTER the gate passes, tag + release the project version
   # if it has no release yet. Tag = v<version> (frontend/package.json); release
@@ -140,7 +144,7 @@ jobs:
   report:
     needs: [changes, frontend, backend, e2e, plugin, scripts, docs, osv, release]
     if: failure()
-    uses: jwill89/shared-tooling/.github/workflows/report.yml@v4.10.2
+    uses: jwill89/shared-tooling/.github/workflows/report.yml@v4.12.0
     permissions:
       contents: read
       actions: read

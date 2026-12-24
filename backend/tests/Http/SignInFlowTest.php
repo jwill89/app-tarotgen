@@ -93,7 +93,8 @@ final class SignInFlowTest extends HttpTestCase
     {
         $this->signUpAndActivate();
         $this->assertProblem(401, $this->get('/auth/me'));
-        $this->assertSame([['user_id' => null]], $this->rows('SELECT user_id FROM sessions'));
+        // PHP 8.5 stores a row for a session with nothing in it, and 8.6 doesn't: neither may name a user.
+        $this->assertSame([], $this->rows('SELECT user_id FROM sessions WHERE user_id IS NOT NULL'));
 
         $this->assertJsonResponse(200, $this->signIn($this->password));
         $userId = $this->rows('SELECT user_id FROM users')[0]['user_id'] ?? null;
@@ -105,7 +106,7 @@ final class SignInFlowTest extends HttpTestCase
         $this->assertSame([['user_id' => $userId]], $this->rows('SELECT user_id FROM sessions'));
 
         $this->assertJsonResponse(200, $this->post('/auth/logout'));
-        $this->assertSame([['user_id' => null]], $this->rows('SELECT user_id FROM sessions'));
+        $this->assertSame([], $this->rows('SELECT user_id FROM sessions WHERE user_id IS NOT NULL'));
     }
 
     private function signUpAndActivate(): void

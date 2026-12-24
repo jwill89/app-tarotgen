@@ -164,7 +164,7 @@ final class AccountSpreadsTest extends HttpTestCase
 
         $this->assertSame($nameless, $this->assertProblem(422, $this->request('PUT', "/account/spreads/{$id}", ['name' => '   '])));
         $this->assertSame($nameless, $this->assertProblem(422, $this->request('PUT', "/account/spreads/{$id}", ['name' => '', 'description' => 'New'])));
-        $this->assertSame($nameless, $this->assertProblem(422, $this->request('PUT', "/account/spreads/{$id}", ['name' => ['Kept']])));
+        $this->assertSame('name must be text.', $this->assertProblem(422, $this->request('PUT', "/account/spreads/{$id}", ['name' => ['Kept']])));
 
         $this->assertSame([['name' => 'Kept', 'description' => '']], $this->rows('SELECT name, description FROM user_spreads'));
     }

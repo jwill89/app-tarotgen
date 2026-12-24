@@ -23,10 +23,8 @@ final class ReadingInputTest extends TestCase
     {
         $this->assertSame('What now?', ReadingInput::question('  What now?  '));
         $this->assertNull(ReadingInput::question('   '));
-        $this->assertNull(ReadingInput::question(['not', 'text']));
         $this->assertSame(500, mb_strlen((string) ReadingInput::question(str_repeat('ä', 500))));
         $this->assertSame('Sam', ReadingInput::querent(' Sam '));
-        $this->assertSame('42', ReadingInput::querent(42));
         $this->assertSame(100, mb_strlen((string) ReadingInput::querent(str_repeat('x', 100))));
     }
 
@@ -159,6 +157,12 @@ final class ReadingInputTest extends TestCase
 
         $this->expectExceptionObject(new ApiException('Reading password must be at least 4 characters.', 422, location: 'body.password'));
         ReadingInput::access(['visibility' => 'password', 'password' => 'abc']);
+    }
+
+    public function testRemovePasswordMustBeTrueOrFalseWhateverIsSentWithIt(): void
+    {
+        $this->expectExceptionObject(new ApiException('remove_password must be true or false.', 422, location: 'body.remove_password'));
+        ReadingInput::access(['visibility' => 'link', 'password' => 'abcd', 'remove_password' => 'maybe']);
     }
 
     public function testWithoutVisibilityTheOlderFieldsWorkAsBefore(): void

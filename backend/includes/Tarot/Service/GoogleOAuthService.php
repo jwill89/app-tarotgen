@@ -132,6 +132,8 @@ class GoogleOAuthService
     protected function send(string $url, array $options): ?string
     {
         $ch = curl_init($url);
+        // The one header that varies is the bearer token, from Google's own answer over TLS.
+        /** @psalm-suppress TaintedHeader */
         curl_setopt_array($ch, $options + [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT        => 10,

@@ -116,12 +116,21 @@ readonly class RateLimiter
     /** @return array<string,array{count:int,first:int}> */
     private function read(): array
     {
-        $file = $this->file();
-        if (!is_file($file)) {
-            return [];
+        $fp = @fopen($this->file(), 'r');
+        if ($fp === false) {
+            return []; // nothing counted yet
         }
 
-        return self::decode((string) file_get_contents($file));
+        try {
+            // Waits for a write to finish: mutate() empties the file first, and an
+            // empty file would let everyone at their limit through.
+            flock($fp, LOCK_SH);
+
+            return self::decode((string) stream_get_contents($fp));
+        } finally {
+            flock($fp, LOCK_UN);
+            fclose($fp);
+        }
     }
 
     /**

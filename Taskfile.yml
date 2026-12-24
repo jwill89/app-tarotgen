@@ -120,6 +120,13 @@ tasks:
     cmds:
       - npm run test:e2e
 
+  test:api:
+    desc: Attack the real API with thousands of made-up requests from its OpenAPI document, on a throwaway database (needs uv)
+    aliases: [tests:api]
+    dir: frontend
+    cmds:
+      - npm run test:api
+
   # The floors CI holds: Vitest's thresholds in frontend/vite.config.ts, and PHPUnit's line
   # and method floors in backend/composer.json's test:coverage (Xdebug or pcov locally).
   test:coverage:
@@ -168,6 +175,9 @@ tasks:
       - composer lint
       - composer rector:check
       - composer stan
+      # What a request brings, followed to SQL, files and pages.
+      - task: shared:php:taint
+        vars: { DIR: backend, SOURCE: api includes/Tarot public/api }
 
   lint:plugin:
     cmds:
@@ -195,11 +205,12 @@ tasks:
   # other run at once, each line prefixed with its task; then the end-to-end suite, which
   # builds the SPA.
   check:
-    desc: Everything CI runs - the generated files, lint and the docs checks, the specs' type-check, every test with its coverage floor, the audits, then the end-to-end suite
+    desc: Everything CI runs - the generated files, lint and the docs checks, the specs' type-check, every test with its coverage floor, the audits, then the end-to-end suite and the attack on the API
     cmds:
       - task: generate:check
       - task --parallel --output prefixed lint web:specs test:coverage test:plugin vuln
       - task: test:e2e
+      - task: test:api
 
   push:
     desc: Take the in-range updates Dependabot would open, then push and follow CI to its verdict (CI does the checking; run task check first)

@@ -12,6 +12,7 @@ use Tarot\Repository\DeckSystemRepository;
 use Tarot\Service\DeckInput;
 use Tarot\Structure\DeckSystem;
 use OpenApi\Spec as OAS;
+use Tarot\Utility\Input;
 
 /**
  * Deck systems (the card lists decks follow): approved and pending, edit,
@@ -84,7 +85,7 @@ class AdminDeckSystemController extends AbstractController
     )]
     public function getDeckSystem(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $id = (int) ($args['id'] ?? 0);
+        $id = Input::id($args['id'] ?? null);
         $system = $this->deckSystems->get($id);
 
         if (!($system instanceof DeckSystem)) {
@@ -121,7 +122,7 @@ class AdminDeckSystemController extends AbstractController
     )]
     public function approveDeckSystem(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $id = (int) ($args['id'] ?? 0);
+        $id = Input::id($args['id'] ?? null);
 
         $system = $this->deckSystems->update($id, ['approved' => true]);
 
@@ -158,11 +159,12 @@ class AdminDeckSystemController extends AbstractController
                             items: new OAS\Schema\Items(
                                 required: ['name'],
                                 properties: [
-                                    new OAS\Property(property: 'card_id', schema: new OAS\Schema(description: 'Its place in the list when left out. No two cards share one.', type: 'integer', maximum: DeckSystem::MAX_CARDS, minimum: 1)),
+                                    new OAS\Property(property: 'card_id', schema: new OAS\Schema(description: 'Its place in the list when left out. No two cards share one.', type: 'integer', maximum: DeckSystem::MAX_CARDS, minimum: 1, nullable: true)),
                                     new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string')),
                                 ]
                             ),
-                            maxItems: DeckSystem::MAX_CARDS
+                            maxItems: DeckSystem::MAX_CARDS,
+                            nullable: true
                         )
                     ),
                 ]
@@ -181,7 +183,7 @@ class AdminDeckSystemController extends AbstractController
     )]
     public function updateDeckSystem(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $id     = (int) ($args['id'] ?? 0);
+        $id     = Input::id($args['id'] ?? null);
         $params = $this->parsedBody($request);
 
         // The system must exist; but an edit with nothing to write (an empty card
@@ -222,7 +224,7 @@ class AdminDeckSystemController extends AbstractController
     )]
     public function deleteDeckSystem(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $id = (int) ($args['id'] ?? 0);
+        $id = Input::id($args['id'] ?? null);
 
         if (!$this->deckSystems->delete($id)) {
             return $this->deckSystems->get($id) instanceof DeckSystem

@@ -6,13 +6,16 @@ use Psr\Http\Message\ResponseInterface;
 use Slim\Exception\HttpException;
 use Slim\Exception\HttpMethodNotAllowedException;
 use Slim\Handlers\ErrorHandler;
+use Tarot\Exception\ApiException;
 
 /**
  * Slim's own errors as problem details, whatever the request's Accept header:
  * an unknown route (404), a method a route doesn't take (405, with `Allow`), a
- * body that isn't a JSON object (400), and an uncaught exception (500).
+ * body that isn't a JSON object (400), and an uncaught exception (500). And an
+ * ApiException no controller caught, such as Input's refusal of a value of the
+ * wrong kind, as the problem it describes.
  *
- * An HttpException's message is written for the client ("Not found."); any
+ * Their messages are written for the client ("Not found."); any
  * other exception may carry internals, so it answers a generic message. Outside
  * production that 500 also carries the exception chain, under `exception`.
  *
@@ -23,6 +26,11 @@ final class ProblemErrorHandler extends ErrorHandler
 {
     public const string UNEXPECTED = 'Something went wrong on our side. Please try again.';
 
+    protected function determineStatusCode(): int
+    {
+        return $this->exception instanceof ApiException ? $this->exception->getStatusCode() : parent::determineStatusCode();
+    }
+
     protected function respond(): ResponseInterface
     {
         $response = $this->responseFactory->createResponse($this->statusCode);
@@ -30,6 +38,10 @@ final class ProblemErrorHandler extends ErrorHandler
         // Slim answers an OPTIONS request with no route (a CORS preflight) 200.
         if ($this->statusCode < 400) {
             return $response;
+        }
+
+        if ($this->exception instanceof ApiException) {
+            return Problem::fromException($response, $this->exception);
         }
 
         if ($this->exception instanceof HttpMethodNotAllowedException) {

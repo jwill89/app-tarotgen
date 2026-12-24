@@ -58,6 +58,9 @@ final class AdminSpecialCardsTest extends HttpTestCase
         $this->assertDocumented('get', '/admin/decks/{deck_id}/special-cards', 200, $list);
         $this->assertSame(['The Artist'], array_column($list, 'name'));
         $this->assertSame([], $this->assertJsonResponse(200, $this->get("/admin/decks/{$this->otherDeckId}/special-cards")));
+        foreach (['999', 'none'] as $noDeck) {
+            $this->assertDocumentedProblem('get', '/admin/decks/{deck_id}/special-cards', 404, $this->get("/admin/decks/{$noDeck}/special-cards"));
+        }
     }
 
     public function testTheListIsInCardOrder(): void
@@ -106,7 +109,7 @@ final class AdminSpecialCardsTest extends HttpTestCase
         yield 'a card id that is a word' => [['card_id' => 'last', 'name' => 'The Artist'], 'body.card_id', $id];
         yield 'no name' => [['card_id' => 79], 'body.name', 'Name is required'];
         yield 'a blank name' => [['card_id' => 79, 'name' => '  '], 'body.name', 'Name is required'];
-        yield 'a name that is not text' => [['card_id' => 79, 'name' => ['The Artist']], 'body.name', 'Name is required'];
+        yield 'a name that is not text' => [['card_id' => 79, 'name' => ['The Artist']], 'body.name', 'name must be text.'];
     }
 
     /** @param array<string,mixed> $card */

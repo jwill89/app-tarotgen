@@ -21,7 +21,7 @@ return RectorConfig::configure()
         __DIR__ . '/phinx.php',
     ])
     ->withSets([__DIR__ . '/../shared/lint/php/rector-set.php'])
-    ->withPhpSets(php85: true)
+    ->withPhpSets(php86: true)
     ->withSkip([
         // Production compiles the DI container, which has to export each factory:
         // an array callable compiles as-is, a first-class-callable closure is

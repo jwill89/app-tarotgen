@@ -7,6 +7,17 @@ export const PORT = 8123
 export const BASE_URL = `http://127.0.0.1:${String(PORT)}`
 export const DATA_DIR = join(tmpdir(), 'tarotgen-e2e')
 
+/** The same for the attack on the API (api.attack.ts), apart so the two can run at once. */
+export const ATTACK_PORT = 8124
+export const ATTACK_URL = `http://127.0.0.1:${String(ATTACK_PORT)}`
+export const ATTACK_DATA_DIR = join(tmpdir(), 'tarotgen-attack')
+
+/** The two ordinary accounts the attack signs up, neither of whom may see the other's things. */
+export const READERS = [
+  { name: 'reader', email: 'e2e-reader@tarotgen.test' },
+  { name: 'neighbor', email: 'e2e-neighbor@tarotgen.test' },
+]
+
 /** What server/prepare.php seeded, as it writes it beside the database. */
 interface Seeded {
   /** The admin account's sign-in. */
@@ -16,13 +27,13 @@ interface Seeded {
   reading: string
 }
 
-function seeded(): Seeded {
-  return JSON.parse(readFileSync(join(DATA_DIR, 'e2e.json'), 'utf8')) as Seeded
+function seeded(dataDir = DATA_DIR): Seeded {
+  return JSON.parse(readFileSync(join(dataDir, 'e2e.json'), 'utf8')) as Seeded
 }
 
 /** The seeded admin account. */
-export function adminAccount(): { email: string; password: string } {
-  const { email, password } = seeded()
+export function adminAccount(dataDir?: string): { email: string; password: string } {
+  const { email, password } = seeded(dataDir)
   return { email, password }
 }
 

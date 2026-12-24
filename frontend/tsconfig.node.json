@@ -2,5 +2,11 @@
   // The shared settings for the Node-side files (lint/web), the
   // end-to-end suite's included.
   "extends": "@jwill89/lint-web/tsconfig.node.json",
-  "include": ["vite.config.ts", "config/**/*.ts", "playwright.config.ts", "e2e/**/*.ts"]
+  "include": [
+    "vite.config.ts",
+    "config/**/*.ts",
+    "playwright.config.ts",
+    "playwright.api.config.ts",
+    "e2e/**/*.ts"
+  ]
 }

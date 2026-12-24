@@ -11,14 +11,15 @@
  *   an admin account; e2e.json beside it holds the admin's random password and
  *   the reading's id for the specs to read;
  * - backend/public/dist: a copy of the built SPA, where og.php looks for the app
- *   shell (on the host, dist/ sits beside og.php in the document root).
+ *   shell (on the host, dist/ sits beside og.php in the document root). Left alone
+ *   with --api-only, for a run that serves no page and so needs no build.
  *
  * The data directory is deleted and made again, so a path inside the checkout's
  * backend/db/ (where the local database lives) or one holding it is refused, and
  * nothing here opens a database through Paths or TAROT_DATA_DIR: every class is
  * handed the new database's own connection.
  *
- * Usage: php prepare.php <data-dir> <base-url>
+ * Usage: php prepare.php <data-dir> <base-url> [--api-only]
  */
 
 declare(strict_types=1);
@@ -45,12 +46,13 @@ $frontend = dirname(__DIR__, 2);
 $backend = dirname($frontend) . '/backend';
 require $backend . '/vendor/autoload.php';
 
-[, $dataDir, $baseUrl] = $argv + [null, '', ''];
-if ($dataDir === '' || $baseUrl === '') {
-    fwrite(STDERR, "Usage: php prepare.php <data-dir> <base-url>\n");
+[, $dataDir, $baseUrl, $option] = $argv + [null, '', '', ''];
+if ($dataDir === '' || $baseUrl === '' || !in_array($option, ['', '--api-only'], true)) {
+    fwrite(STDERR, "Usage: php prepare.php <data-dir> <base-url> [--api-only]\n");
     exit(1);
 }
-if (!is_file($frontend . '/dist/index.html')) {
+$apiOnly = $option === '--api-only';
+if (!$apiOnly && !is_file($frontend . '/dist/index.html')) {
     fwrite(STDERR, "frontend/dist is missing: run `npm run build` first.\n");
     exit(1);
 }
@@ -115,8 +117,10 @@ $users->setAdmin($admin->user_id, true);
 file_put_contents($dataDir . '/e2e.json', json_encode(['email' => $admin->email, 'password' => $password, 'reading' => $reading->reading_id], JSON_THROW_ON_ERROR));
 unset($db);
 
-removeTree($backend . '/public/dist');
-copyTree($frontend . '/dist', $backend . '/public/dist');
+if (!$apiOnly) {
+    removeTree($backend . '/public/dist');
+    copyTree($frontend . '/dist', $backend . '/public/dist');
+}
 
 echo "E2E data in {$dataDir}\n";
 

@@ -75,6 +75,7 @@ final class AccountReadingsTest extends HttpTestCase
         yield 'over the most a page holds' => ['limit=101', 'query.limit', 'limit must be a whole number from 1 to 100.'];
         yield 'not a number' => ['limit=ten', 'query.limit', 'limit must be a whole number from 1 to 100.'];
         yield 'a negative offset' => ['limit=2&offset=-5', 'query.offset', 'offset must be a whole number from 0.'];
+        yield 'a negative offset alone' => ['offset=-5', 'query.offset', 'offset must be a whole number from 0.'];
     }
 
     #[DataProvider('pagesOutOfRange')]

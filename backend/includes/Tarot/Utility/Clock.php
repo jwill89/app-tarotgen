@@ -2,6 +2,9 @@
 
 namespace Tarot\Utility;
 
+use DateTimeImmutable;
+use DateTimeZone;
+
 /**
  * The one way PHP writes timestamps: RFC 3339 in UTC, to the second
  * (2026-11-07T09:18:09Z), the form every DATETIME column's CHECK accepts and
@@ -33,5 +36,19 @@ final class Clock
     public static function today(): string
     {
         return gmdate('Y-m-d');
+    }
+
+    /**
+     * The start of a day written "Y-m-d", in $zone; null when it isn't a real one.
+     * The shape is checked first, since the parser throws on a null byte.
+     */
+    public static function day(string $day, DateTimeZone $zone): ?DateTimeImmutable
+    {
+        if (preg_match('/^\d{4}-\d{2}-\d{2}\z/', $day) !== 1) {
+            return null;
+        }
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d', $day, $zone);
+
+        return $date !== false && $date->format('Y-m-d') === $day ? $date : null;
     }
 }

@@ -16,6 +16,7 @@ use Tarot\Repository\UserRepository;
 use Tarot\Repository\UserSpreadRepository;
 use Tarot\Service\AuthService;
 use Tarot\Service\JournalExport;
+use Tarot\Service\PasswordPolicy;
 use Tarot\Service\ReadingInput;
 use Tarot\Service\SpreadInput;
 use Tarot\Structure\Deck;
@@ -109,11 +110,7 @@ class AccountController extends AbstractController
             return Problem::fromException($response, $e);
         }
 
-        if (!isset($params['limit'])) {
-            return $response->withJson($this->readings->listByUser($userId, filter: $filter));
-        }
-
-        $limit = filter_var($params['limit'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => self::READINGS_PAGE_MAX]]);
+        $limit = filter_var($params['limit'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => self::READINGS_PAGE_MAX]]);
         if ($limit === false) {
             return Problem::invalid($response, 'query.limit', 'limit must be a whole number from 1 to ' . self::READINGS_PAGE_MAX . '.');
         }
@@ -121,6 +118,11 @@ class AccountController extends AbstractController
         $offset = filter_var($params['offset'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
         if ($offset === false) {
             return Problem::invalid($response, 'query.offset', 'offset must be a whole number from 0.');
+        }
+
+        // Without ?limit the offset goes unused, though it must still be one.
+        if (!isset($params['limit'])) {
+            return $response->withJson($this->readings->listByUser($userId, filter: $filter));
         }
 
         return $response
@@ -191,13 +193,13 @@ class AccountController extends AbstractController
             content: new OAS\MediaType\Json(properties: [
                 new OAS\Property(property: 'reading_name', schema: new OAS\Schema(type: 'string', maxLength: ReadingInput::NAME_MAX, nullable: true)),
                 new OAS\Property(property: 'reading_notes', schema: new OAS\Schema(type: 'string', maxLength: ReadingInput::NOTES_MAX, nullable: true)),
-                new OAS\Property(property: 'question', schema: new OAS\Schema(description: 'Up to ' . ReadingInput::QUESTION_MAX . ' characters; blank or null clears it.', type: 'string', nullable: true)),
-                new OAS\Property(property: 'querent', schema: new OAS\Schema(description: 'Up to ' . ReadingInput::QUERENT_MAX . ' characters; blank or null clears it.', type: 'string', nullable: true)),
-                new OAS\Property(property: 'tags', schema: new OAS\Schema(description: 'Replaces every tag: at most ' . ReadingInput::TAGS_MAX . ', of at most ' . ReadingInput::TAG_MAX . ' characters each; stored lower-case, a leading # dropped, repeats merged. [] clears them.', type: 'array', items: new OAS\Schema\Items(type: 'string'))),
-                new OAS\Property(property: 'visibility', schema: new OAS\Schema(type: 'string', enum: ['link', 'password', 'private'])),
-                new OAS\Property(property: 'hide_user', schema: new OAS\Schema(type: 'boolean')),
-                new OAS\Property(property: 'password', schema: new OAS\Schema(type: 'string')),
-                new OAS\Property(property: 'remove_password', schema: new OAS\Schema(type: 'boolean')),
+                new OAS\Property(property: 'question', schema: new OAS\Schema(description: 'Blank or null clears it.', type: 'string', maxLength: ReadingInput::QUESTION_MAX, nullable: true)),
+                new OAS\Property(property: 'querent', schema: new OAS\Schema(description: 'Blank or null clears it.', type: 'string', maxLength: ReadingInput::QUERENT_MAX, nullable: true)),
+                new OAS\Property(property: 'tags', schema: new OAS\Schema(ref: '#/components/schemas/ReadingTags', description: 'Replaces every tag; [] clears them.')),
+                new OAS\Property(property: 'visibility', schema: new OAS\Schema(type: 'string', enum: ['link', 'password', 'private', null], nullable: true)),
+                new OAS\Property(property: 'hide_user', schema: new OAS\Schema(type: 'boolean', nullable: true)),
+                new OAS\Property(property: 'password', schema: new OAS\Schema(type: 'string', nullable: true)),
+                new OAS\Property(property: 'remove_password', schema: new OAS\Schema(type: 'boolean', nullable: true)),
             ])
         ),
         responses: [
@@ -224,8 +226,8 @@ class AccountController extends AbstractController
             return Problem::respond($response, 404, 'Reading not found.');
         }
 
-        if (array_key_exists('hide_user', $body)) {
-            $fields['hide_user'] = Input::bool($body['hide_user']);
+        if (isset($body['hide_user'])) {
+            $fields['hide_user'] = Input::bool($body['hide_user'], 'body.hide_user');
         }
 
         try {
@@ -359,7 +361,7 @@ class AccountController extends AbstractController
         tags: ['Account'],
         security: [new OAS\Security\Requirement(scheme: 'sessionCookie')],
         requestBody: new OAS\RequestBody(
-            content: new OAS\MediaType\Json(properties: [new OAS\Property(property: 'display_name', schema: new OAS\Schema(type: 'string'))])
+            content: new OAS\MediaType\Json(properties: [new OAS\Property(property: 'display_name', schema: new OAS\Schema(type: 'string', maxLength: 30, minLength: 3))])
         ),
         responses: [
             new OAS\Response(
@@ -379,7 +381,7 @@ class AccountController extends AbstractController
         $body = $this->parsedBody($request);
 
         if (array_key_exists('display_name', $body)) {
-            $result = $this->auth->changeDisplayName($this->userId($request), Input::string($body['display_name']));
+            $result = $this->auth->changeDisplayName($this->userId($request), Input::string($body['display_name'], 'body.display_name'));
             if (!$result['ok']) {
                 $error = $result['error'] ?? 'Could not update display name.';
 
@@ -402,7 +404,7 @@ class AccountController extends AbstractController
         security: [new OAS\Security\Requirement(scheme: 'sessionCookie')],
         requestBody: new OAS\RequestBody(
             required: false,
-            content: new OAS\MediaType\Json(properties: [new OAS\Property(property: 'password', schema: new OAS\Schema(type: 'string', format: 'password'))])
+            content: new OAS\MediaType\Json(properties: [new OAS\Property(property: 'password', schema: new OAS\Schema(type: 'string', format: 'password', nullable: true))])
         ),
         responses: [
             new OAS\Response(response: 204, description: 'Confirmed, now or in the last ten minutes'),
@@ -412,7 +414,7 @@ class AccountController extends AbstractController
     )]
     public function confirmIdentity(Request $request, Response $response): Response|ResponseInterface
     {
-        $password = Input::string(($this->parsedBody($request))['password'] ?? null);
+        $password = Input::string(($this->parsedBody($request))['password'] ?? null, 'body.password');
 
         if ($password === '') {
             return Session::isIdentityConfirmed()
@@ -451,7 +453,7 @@ class AccountController extends AbstractController
                 required: ['current_password', 'new_password'],
                 properties: [
                     new OAS\Property(property: 'current_password', schema: new OAS\Schema(type: 'string', format: 'password')),
-                    new OAS\Property(property: 'new_password', schema: new OAS\Schema(type: 'string', format: 'password')),
+                    new OAS\Property(property: 'new_password', schema: new OAS\Schema(type: 'string', format: 'password', maxLength: PasswordPolicy::MAX_LENGTH, minLength: PasswordPolicy::MIN_LENGTH)),
                 ]
             )
         ),
@@ -475,8 +477,8 @@ class AccountController extends AbstractController
     public function changePassword(Request $request, Response $response): Response|ResponseInterface
     {
         $body    = $this->parsedBody($request);
-        $current = Input::string($body['current_password'] ?? null);
-        $new     = Input::string($body['new_password'] ?? null);
+        $current = Input::string($body['current_password'] ?? null, 'body.current_password');
+        $new     = Input::string($body['new_password'] ?? null, 'body.new_password');
 
         $userId = $this->userId($request);
         $tries  = self::passwordTries();
@@ -549,7 +551,7 @@ class AccountController extends AbstractController
     )]
     public function deleteAccount(Request $request, Response $response): Response|ResponseInterface
     {
-        $password = Input::string(($this->parsedBody($request))['password'] ?? null);
+        $password = Input::string(($this->parsedBody($request))['password'] ?? null, 'body.password');
 
         $userId = $this->userId($request);
         $tries  = self::passwordTries();
@@ -600,8 +602,9 @@ class AccountController extends AbstractController
             content: new OAS\MediaType\Json(
                 required: ['name', 'positions'],
                 properties: [
-                    new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'positions', schema: new OAS\Schema(type: 'array', items: new OAS\Schema\Items(ref: '#/components/schemas/SpreadPosition'), maxItems: SpreadInput::POSITIONS_MAX, minItems: 1)),
+                    new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string', maxLength: SpreadInput::NAME_MAX)),
+                    new OAS\Property(property: 'description', schema: new OAS\Schema(description: 'Markdown.', type: 'string', nullable: true)),
+                    new OAS\Property(property: 'positions', schema: new OAS\Schema(type: 'array', items: new OAS\Schema\Items(ref: '#/components/schemas/SpreadPositionInput'), maxItems: SpreadInput::POSITIONS_MAX, minItems: 1)),
                 ]
             )
         ),
@@ -624,6 +627,7 @@ class AccountController extends AbstractController
             if (SpreadInput::name($params['name'] ?? null) === '') {
                 return Problem::invalid($response, 'body.name', $required);
             }
+            SpreadInput::description($params['description'] ?? null);
             SpreadInput::layout($params['positions'] ?? null, $required);
         } catch (ApiException $e) {
             return Problem::fromException($response, $e);
@@ -651,7 +655,15 @@ class AccountController extends AbstractController
         parameters: [
             new OAS\Parameter(name: 'user_spread_id', in: 'path', required: true, schema: new OAS\Schema(type: 'integer')),
         ],
-        requestBody: new OAS\RequestBody(content: new OAS\MediaType\Json(type: 'object')),
+        requestBody: new OAS\RequestBody(
+            required: true,
+            description: 'The fields to change.',
+            content: new OAS\MediaType\Json(properties: [
+                new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string', maxLength: SpreadInput::NAME_MAX)),
+                new OAS\Property(property: 'description', schema: new OAS\Schema(description: 'Markdown.', type: 'string', nullable: true)),
+                new OAS\Property(property: 'positions', schema: new OAS\Schema(type: 'array', items: new OAS\Schema\Items(ref: '#/components/schemas/SpreadPositionInput'), maxItems: SpreadInput::POSITIONS_MAX, minItems: 1)),
+            ])
+        ),
         responses: [
             new OAS\Response(
                 response: 200,
@@ -664,7 +676,7 @@ class AccountController extends AbstractController
     )]
     public function updateSpread(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $spreadId = (int) ($args['user_spread_id'] ?? 0);
+        $spreadId = Input::id($args['user_spread_id'] ?? null);
         $changes  = array_intersect_key($this->parsedBody($request), array_flip(['name', 'description', 'positions']));
 
         if ($changes === []) {
@@ -677,6 +689,8 @@ class AccountController extends AbstractController
             if (array_key_exists('name', $changes) && SpreadInput::name($changes['name']) === '') {
                 return Problem::invalid($response, 'body.name', 'A spread needs a name.');
             }
+
+            SpreadInput::description($changes['description'] ?? null);
 
             if (array_key_exists('positions', $changes)) {
                 SpreadInput::layout($changes['positions'], 'A spread needs at least one card position.');
@@ -713,7 +727,7 @@ class AccountController extends AbstractController
     )]
     public function deleteSpread(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $spreadId = (int) ($args['user_spread_id'] ?? 0);
+        $spreadId = Input::id($args['user_spread_id'] ?? null);
 
         if (!$this->userSpreads->delete($this->userId($request), $spreadId)) {
             return Problem::respond($response, 404, 'Spread not found.');
@@ -747,7 +761,7 @@ class AccountController extends AbstractController
     )]
     public function submitSpreadAsPublic(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $spreadId = (int) ($args['user_spread_id'] ?? 0);
+        $spreadId = Input::id($args['user_spread_id'] ?? null);
         $spread   = $this->userSpreads->get($this->userId($request), $spreadId);
 
         if ($spread === null) {
@@ -810,8 +824,8 @@ class AccountController extends AbstractController
     public function addFavorite(Request $request, Response $response): Response|ResponseInterface
     {
         $params     = $this->parsedBody($request);
-        $spreadType = Input::string($params['spread_type'] ?? null);
-        $spreadId   = (int) ($params['spread_id'] ?? 0);
+        $spreadType = Input::string($params['spread_type'] ?? null, 'body.spread_type');
+        $spreadId   = Input::id($params['spread_id'] ?? null);
 
         if (!in_array($spreadType, ['public', 'personal'], true)) {
             return Problem::invalid($response, 'body.spread_type', 'Invalid spread type or ID.');
@@ -847,7 +861,7 @@ class AccountController extends AbstractController
     public function removeFavorite(Request $request, Response $response, array $args): Response|ResponseInterface
     {
         $spreadType = $args['spread_type'] ?? '';
-        $spreadId   = (int) ($args['spread_id'] ?? 0);
+        $spreadId   = Input::id($args['spread_id'] ?? null);
 
         if (!in_array($spreadType, ['public', 'personal'], true)) {
             return Problem::invalid($response, 'path.spread_type', 'Invalid spread type or ID.');
@@ -903,7 +917,7 @@ class AccountController extends AbstractController
     public function addFavoriteDeck(Request $request, Response $response): Response|ResponseInterface
     {
         $params = $this->parsedBody($request);
-        $deckId = (int) ($params['deck_id'] ?? 0);
+        $deckId = Input::id($params['deck_id'] ?? null);
 
         // An unknown deck (e.g. one deleted while the page was open) would fail the
         // favorite's foreign key as a 500. A pending submission
@@ -936,7 +950,7 @@ class AccountController extends AbstractController
     )]
     public function removeFavoriteDeck(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $deckId = (int) ($args['deck_id'] ?? 0);
+        $deckId = Input::id($args['deck_id'] ?? null);
 
         if ($deckId < 1) {
             return Problem::invalid($response, 'path.deck_id', 'Invalid deck ID.');

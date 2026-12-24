@@ -76,7 +76,7 @@ class DeckSystemController extends AbstractController
     )]
     public function getSystem(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $id = (int) ($args['id'] ?? 0);
+        $id = Input::id($args['id'] ?? null);
 
         $system = $this->visibleSystem($id);
         if ($system === null) {
@@ -105,7 +105,7 @@ class DeckSystemController extends AbstractController
                 properties: [
                     new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string')),
                     new OAS\Property(property: 'short_name', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'total_cards', schema: new OAS\Schema(description: '78 when left out.', type: 'integer', maximum: DeckSystem::MAX_CARDS, minimum: 1)),
+                    new OAS\Property(property: 'total_cards', schema: new OAS\Schema(description: '78 when left out.', type: 'integer', maximum: DeckSystem::MAX_CARDS, minimum: 1, nullable: true)),
                     new OAS\Property(
                         property: 'cards',
                         schema: new OAS\Schema(
@@ -148,8 +148,8 @@ class DeckSystemController extends AbstractController
         $isAdmin = $user->is_admin;
         $params  = $this->parsedBody($request);
 
-        $name      = trim(Input::string($params['name'] ?? null));
-        $shortName = trim(Input::string($params['short_name'] ?? null));
+        $name      = trim(Input::string($params['name'] ?? null, 'body.name'));
+        $shortName = trim(Input::string($params['short_name'] ?? null, 'body.short_name'));
 
         if ($name === '' || $shortName === '') {
             return Problem::respond(

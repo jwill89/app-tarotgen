@@ -89,10 +89,10 @@ final class AbstractDataTest extends TestCase
 
     public function testBoolColumnsAreCastToZeroOrOne(): void
     {
-        $this->data->callApplyUpdate('widgets', ['active' => 'yes'], ['active'], ['id' => 1], [], ['active']);
+        $this->data->callApplyUpdate('widgets', ['active' => true], ['active'], ['id' => 1], [], ['active']);
         $this->assertSame(1, $this->row()['active']);
 
-        $this->data->callApplyUpdate('widgets', ['active' => ''], ['active'], ['id' => 1], [], ['active']);
+        $this->data->callApplyUpdate('widgets', ['active' => 'false'], ['active'], ['id' => 1], [], ['active']);
         $this->assertSame(0, $this->row()['active']);
     }
 

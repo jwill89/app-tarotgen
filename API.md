@@ -1,6 +1,6 @@
 # TarotGen.io API
 
-The backend is a **PHP 8.5 / Slim 4 hybrid-REST API**, served under the `/api` base
+The backend is a **PHP 8.6 / Slim 4 hybrid-REST API**, served under the `/api` base
 path and speaking JSON. This document is the **conventions** reference; the
 authoritative, always-current **endpoint list is generated from the code** and served
 as interactive docs:

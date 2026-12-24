@@ -77,7 +77,7 @@ final class AccountFavoritesTest extends HttpTestCase
         $response = $this->post('/account/favorites', ['spread_type' => ['public'], 'spread_id' => $this->publicSpread()]);
 
         $this->assertDocumentedProblem('post', '/account/favorites', 422, $response);
-        $this->assertSame(['body.spread_type' => 'Invalid spread type or ID.'], $this->problemErrors($response));
+        $this->assertSame(['body.spread_type' => 'spread_type must be text.'], $this->problemErrors($response));
     }
 
     /**

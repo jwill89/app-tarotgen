@@ -135,7 +135,7 @@ class PasskeyController extends AbstractController
                 properties: [
                     new OAS\Property(property: 'clientDataJSON', schema: new OAS\Schema(type: 'string')),
                     new OAS\Property(property: 'attestationObject', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string', maxLength: self::NAME_MAX)),
+                    new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string', maxLength: self::NAME_MAX, nullable: true)),
                 ]
             )
         ),
@@ -171,8 +171,8 @@ class PasskeyController extends AbstractController
         }
 
         $body = $this->parsedBody($request);
-        $clientDataJSON   = self::base64UrlDecode(Input::string($body['clientDataJSON'] ?? null));
-        $attestationObject = self::base64UrlDecode(Input::string($body['attestationObject'] ?? null));
+        $clientDataJSON   = self::base64UrlDecode(Input::string($body['clientDataJSON'] ?? null, 'body.clientDataJSON'));
+        $attestationObject = self::base64UrlDecode(Input::string($body['attestationObject'] ?? null, 'body.attestationObject'));
         try {
             $name = Input::text($body['name'] ?? null, self::NAME_MAX, 'body.name');
         } catch (ApiException $e) {
@@ -247,7 +247,7 @@ class PasskeyController extends AbstractController
         description: "With an email, allowCredentials always lists credentials: the account's passkeys, or for an email with none (no account, or an account without passkeys) stand-ins that look the same and stay the same, so the answer doesn't say which emails have accounts. Without one, any discoverable passkey may answer.",
         tags: ['Passkeys'],
         requestBody: new OAS\RequestBody(
-            content: new OAS\MediaType\Json(properties: [new OAS\Property(property: 'email', schema: new OAS\Schema(type: 'string', format: 'email'))])
+            content: new OAS\MediaType\Json(properties: [new OAS\Property(property: 'email', schema: new OAS\Schema(description: 'Blank for none.', type: 'string', nullable: true))])
         ),
         responses: [
             new OAS\Response(
@@ -271,7 +271,7 @@ class PasskeyController extends AbstractController
         $this->startSession();
 
         $body  = $this->parsedBody($request);
-        $email = strtolower(trim(Input::string($body['email'] ?? null)));
+        $email = strtolower(trim(Input::string($body['email'] ?? null, 'body.email')));
 
         $credentialIds = [];
 
@@ -353,10 +353,10 @@ class PasskeyController extends AbstractController
         }
 
         $body = $this->parsedBody($request);
-        $credentialIdB64  = Input::string($body['id'] ?? null);
-        $clientDataJSON   = self::base64UrlDecode(Input::string($body['clientDataJSON'] ?? null));
-        $authenticatorData = self::base64UrlDecode(Input::string($body['authenticatorData'] ?? null));
-        $signature        = self::base64UrlDecode(Input::string($body['signature'] ?? null));
+        $credentialIdB64  = Input::string($body['id'] ?? null, 'body.id');
+        $clientDataJSON   = self::base64UrlDecode(Input::string($body['clientDataJSON'] ?? null, 'body.clientDataJSON'));
+        $authenticatorData = self::base64UrlDecode(Input::string($body['authenticatorData'] ?? null, 'body.authenticatorData'));
+        $signature        = self::base64UrlDecode(Input::string($body['signature'] ?? null, 'body.signature'));
 
         $missing = array_filter([
             'body.id'                => $credentialIdB64 === '',
@@ -475,7 +475,7 @@ class PasskeyController extends AbstractController
     {
         $userId = $this->authUserId($request);
 
-        $passkeyId = (int) ($args['id'] ?? 0);
+        $passkeyId = Input::id($args['id'] ?? null);
         $body = $this->parsedBody($request);
         try {
             $name = Input::text($body['name'] ?? null, self::NAME_MAX, 'body.name');
@@ -518,7 +518,7 @@ class PasskeyController extends AbstractController
     public function delete(Request $request, Response $response, array $args): Response|ResponseInterface
     {
         $userId    = $this->authUserId($request);
-        $passkeyId = (int) ($args['id'] ?? 0);
+        $passkeyId = Input::id($args['id'] ?? null);
         $mine      = array_map(static fn(Passkey $passkey): int => $passkey->passkey_id, $this->passkeys->getByUser($userId));
 
         // Ownership first: another account's passkey is simply not found,
@@ -542,7 +542,7 @@ class PasskeyController extends AbstractController
         security: [new OAS\Security\Requirement(scheme: 'sessionCookie')],
         requestBody: new OAS\RequestBody(
             required: true,
-            content: new OAS\MediaType\Json(properties: [new OAS\Property(property: 'disable', schema: new OAS\Schema(type: 'boolean'))])
+            content: new OAS\MediaType\Json(required: ['disable'], properties: [new OAS\Property(property: 'disable', schema: new OAS\Schema(type: 'boolean'))])
         ),
         responses: [
             new OAS\Response(
@@ -559,6 +559,7 @@ class PasskeyController extends AbstractController
             ),
             new OAS\Response(response: 401, description: 'Not authenticated'),
             new OAS\Response(response: 409, description: 'Turning it off would leave no way to sign in; the message says what to set up first'),
+            new OAS\Response(response: 422, description: 'It does not say whether to turn it on or off'),
         ]
     )]
     /**
@@ -569,7 +570,10 @@ class PasskeyController extends AbstractController
         $userId = $this->authUserId($request);
 
         $body = $this->parsedBody($request);
-        $disable = Input::bool($body['disable'] ?? null);
+        if (!isset($body['disable'])) {
+            return Problem::invalid($response, 'body.disable', 'Say whether to disable password login.');
+        }
+        $disable = Input::bool($body['disable'], 'body.disable');
 
         if ($disable) {
             $refusal = $this->signInMethods->disablePasswordLogin($userId);

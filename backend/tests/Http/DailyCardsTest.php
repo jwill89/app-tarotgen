@@ -218,7 +218,7 @@ final class DailyCardsTest extends HttpTestCase
         yield 'not zero-padded' => ['2026-1-5', $notADate];
         yield 'a word' => ['today', $notADate];
         yield 'empty' => ['', $notADate];
-        yield 'a number' => [20261030, $notADate];
+        yield 'a number' => [20261030, 'day must be text.'];
         yield 'missing' => [null, $notADate];
     }
 

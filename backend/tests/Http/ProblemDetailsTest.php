@@ -132,10 +132,11 @@ final class ProblemDetailsTest extends HttpTestCase
         yield 'an empty list' => ['[]', 'The request body must be a JSON object.'];
         yield 'a string' => ['"Crossroads"', 'The request body must be a JSON object.'];
         yield 'a number' => ['42', 'The request body must be a JSON object.'];
+        yield 'an empty object in a field' => ['{"name": "Crossroads", "positions": {}}', 'The field positions cannot be an empty object.'];
     }
 
     #[DataProvider('unreadableBodies')]
-    public function testABodyThatIsNotAJsonObjectIsA400(string $body, string $error): void
+    public function testABodyTheServerCannotReadIsA400(string $body, string $error): void
     {
         $this->signInAs($this->createUser('reader@example.test')->user_id);
 

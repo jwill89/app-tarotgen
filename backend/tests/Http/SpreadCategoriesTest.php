@@ -68,10 +68,13 @@ final class SpreadCategoriesTest extends HttpTestCase
         $this->signInAsAdmin();
         $required = 'A category needs a name.';
 
-        foreach ([[], ['name' => ''], ['name' => '   '], ['name' => ['Career']], ['name' => null]] as $body) {
+        foreach ([[], ['name' => ''], ['name' => '   '], ['name' => null]] as $body) {
             $this->assertSame($required, $this->assertProblem(422, $this->post('/admin/spread-categories', $body)), json_encode($body, JSON_THROW_ON_ERROR));
         }
         $this->assertSame(6, $this->rowCount('spread_categories'));
+
+        $list = $this->post('/admin/spread-categories', ['name' => ['Career']]);
+        $this->assertSame('name must be text.', $this->assertDocumentedProblem('post', '/admin/spread-categories', 422, $list));
 
         $long = $this->post('/admin/spread-categories', ['name' => str_repeat('é', 61)]);
         $this->assertSame('A category name can be at most 60 characters.', $this->assertDocumentedProblem('post', '/admin/spread-categories', 422, $long));

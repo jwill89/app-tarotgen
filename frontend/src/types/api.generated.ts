@@ -1710,7 +1710,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Begin a password reset (always answers 200 — no account enumeration). Rate-limited: 5/IP/hour. */
+        /** Begin a password reset (the same answer whether or not the account exists). Rate-limited: 5/IP/hour. */
         post: operations["7503c8a7c06e754ba9f789130cba405a"];
         delete?: never;
         options?: never;
@@ -1813,6 +1813,45 @@ export interface components {
             /** @description What the position asks about, e.g. "What stands in your way" — never what a card means. Trimmed; absent when it has none. */
             description?: string;
         };
+        /** @description One card slot of a layout being saved. Null counts as left out. */
+        SpreadPositionInput: {
+            /** @description 1-based: the nth card drawn goes here. */
+            order?: number | null;
+            /** @description The slot's label, e.g. "Past". Trimmed. */
+            title?: string | null;
+            /** @description Card center, % of the canvas width; 50 when left out. */
+            x?: number | null;
+            /** @description Card center, % of the canvas height; 50 when left out. */
+            y?: number | null;
+            /** @description Degrees, either way round; stored as 0–359. */
+            rotation?: number | null;
+            /** @description What the position asks about. Trimmed. */
+            description?: string | null;
+        };
+        /** @description What a new reading may be given beside its cards. `expires_in_days` is a guest's and the rest a signed-in reader's; one that isn't theirs is ignored. */
+        NewReadingOptions: {
+            reading_name?: string | null;
+            reading_notes?: string | null;
+            /** @description Show "Guest" for the reader's name. */
+            hide_user?: boolean | null;
+            question?: string | null;
+            querent?: string | null;
+            tags?: components["schemas"]["ReadingTags"];
+            /**
+             * @description Who can open it; link when left out. `password` needs a `password`.
+             * @enum {string|null}
+             */
+            visibility?: "link" | "password" | "private" | null;
+            /** @description At least 4 characters. Sent without `visibility`, it makes it a password reading. */
+            password?: string | null;
+            /**
+             * @description When to delete it; after the usual year when left out.
+             * @enum {integer|null}
+             */
+            expires_in_days?: 1 | 7 | 30 | null;
+        };
+        /** @description A list, or one comma-separated string: at most 10, of at most 30 characters each. Stored lower-case, a leading # dropped, repeats merged. */
+        ReadingTags: string[] | (string | null);
         /** @description One drawn card, in draw order. */
         DrawCard: {
             /** @description The card's number in its deck; a deck's extra cards come after its system's cards. */
@@ -2086,10 +2125,10 @@ export interface components {
         /** @description The problem a plugin's code exchange answers with when the code or verifier is wrong (400): RFC 6749's invalid_grant, which `error` names for an OAuth client. */
         InvalidGrant: components["schemas"]["ProblemDetails"] & {
             /**
-             * @description The OAuth error code.
+             * @description The OAuth error code; absent when the body wasn't a JSON object.
              * @enum {string}
              */
-            error: "invalid_grant";
+            error?: "invalid_grant";
         };
         /** @description One card and how often it was drawn. */
         CardCount: {
@@ -2619,17 +2658,17 @@ export interface operations {
                 "application/json": {
                     reading_name?: string | null;
                     reading_notes?: string | null;
-                    /** @description Up to 500 characters; blank or null clears it. */
+                    /** @description Blank or null clears it. */
                     question?: string | null;
-                    /** @description Up to 100 characters; blank or null clears it. */
+                    /** @description Blank or null clears it. */
                     querent?: string | null;
-                    /** @description Replaces every tag: at most 10, of at most 30 characters each; stored lower-case, a leading # dropped, repeats merged. [] clears them. */
-                    tags?: string[];
-                    /** @enum {string} */
-                    visibility?: "link" | "password" | "private";
-                    hide_user?: boolean;
-                    password?: string;
-                    remove_password?: boolean;
+                    /** @description Replaces every tag; [] clears them. */
+                    tags?: components["schemas"]["ReadingTags"];
+                    /** @enum {string|null} */
+                    visibility?: "link" | "password" | "private" | null;
+                    hide_user?: boolean | null;
+                    password?: string | null;
+                    remove_password?: boolean | null;
                 };
             };
         };
@@ -2801,7 +2840,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** Format: password */
-                    password?: string;
+                    password?: string | null;
                 };
             };
         };
@@ -2952,7 +2991,9 @@ export interface operations {
             content: {
                 "application/json": {
                     name: string;
-                    positions: components["schemas"]["SpreadPosition"][];
+                    /** @description Markdown. */
+                    description?: string | null;
+                    positions: components["schemas"]["SpreadPositionInput"][];
                 };
             };
         };
@@ -2986,9 +3027,15 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        /** @description The fields to change. */
+        requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": {
+                    name?: string;
+                    /** @description Markdown. */
+                    description?: string | null;
+                    positions?: components["schemas"]["SpreadPositionInput"][];
+                };
             };
         };
         responses: {
@@ -3261,7 +3308,8 @@ export interface operations {
     "6e0c556fc66e7c4b7beca2037b5a2211": {
         parameters: {
             query?: {
-                show_resolved?: number;
+                /** @description Set to "1" to include resolved reports */
+                show_resolved?: "0" | "1";
             };
             header?: never;
             path?: never;
@@ -3278,6 +3326,15 @@ export interface operations {
                     "application/json": components["schemas"]["CardReport"][];
                 };
             };
+            /** @description show_resolved is not 0 or 1 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
     aca620abc6a0ca6158ff8d80669f3b2a: {
@@ -3289,10 +3346,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
                 "application/json": {
-                    resolved?: boolean;
+                    /** @description Unchanged when left out or null. */
+                    resolved?: boolean | null;
                 };
             };
         };
@@ -3317,7 +3375,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Invalid report ID */
+            /** @description Invalid report ID, or resolved is not true or false */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3407,6 +3465,15 @@ export interface operations {
                     "application/json": components["schemas"]["Contact"][];
                 };
             };
+            /** @description show_read is not 0 or 1 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
     "27b7c177d701145299a73bc3fbf3c122": {
@@ -3418,10 +3485,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
                 "application/json": {
-                    is_read?: boolean;
+                    /** @description Unchanged when left out or null. */
+                    is_read?: boolean | null;
                 };
             };
         };
@@ -3446,7 +3514,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Invalid contact ID */
+            /** @description Invalid contact ID, or is_read is not true or false */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3572,8 +3640,8 @@ export interface operations {
             content: {
                 "application/json": {
                     name: string;
-                    artist?: string;
-                    purchase_url?: string;
+                    artist?: string | null;
+                    purchase_url?: string | null;
                     /** @description The first system (1) when left out. */
                     deck_system_id?: number;
                     additional_cards?: number;
@@ -3740,13 +3808,13 @@ export interface operations {
             content: {
                 "application/json": {
                     name?: string;
-                    artist?: string;
-                    purchase_url?: string;
+                    artist?: string | null;
+                    purchase_url?: string | null;
                     deck_system_id?: number;
                     additional_cards?: number;
                     card_aspect_w?: number;
                     card_aspect_h?: number;
-                    usable?: boolean;
+                    usable?: boolean | null;
                 };
             };
         };
@@ -3807,6 +3875,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SpecialCard"][];
+                };
+            };
+            /** @description Deck not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };
@@ -4033,9 +4110,9 @@ export interface operations {
                     /** @description Every card it has from now on. Left out, null or empty, its cards stay as they are. */
                     cards?: {
                         /** @description Its place in the list when left out. No two cards share one. */
-                        card_id?: number;
+                        card_id?: number | null;
                         name: string;
-                    }[];
+                    }[] | null;
                 };
             };
         };
@@ -4150,7 +4227,9 @@ export interface operations {
     "9e0bb3a981e8ca6879d80533c99ad472": {
         parameters: {
             query?: {
+                /** @description Page size, 50 when left out. Below 1 counts as 1. */
                 limit?: number;
+                /** @description How many readings to skip. Below 0 counts as 0. */
                 offset?: number;
             };
             header?: never;
@@ -4170,6 +4249,15 @@ export interface operations {
                         /** @description Every stored reading, across all pages. */
                         total: number;
                     };
+                };
+            };
+            /** @description limit or offset is not a whole number */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };
@@ -4463,10 +4551,11 @@ export interface operations {
             content: {
                 "application/json": {
                     name: string;
-                    description?: string;
-                    positions: components["schemas"]["SpreadPosition"][];
+                    /** @description Markdown. */
+                    description?: string | null;
+                    positions: components["schemas"]["SpreadPositionInput"][];
                     /** @description Its library category; the first category when left out. */
-                    category_id?: number;
+                    category_id?: number | null;
                 };
             };
         };
@@ -4535,10 +4624,11 @@ export interface operations {
             content: {
                 "application/json": {
                     name?: string;
-                    description?: string;
-                    positions?: components["schemas"]["SpreadPosition"][];
+                    /** @description Markdown. */
+                    description?: string | null;
+                    positions?: components["schemas"]["SpreadPositionInput"][];
                     /** @description Move it to another library category. */
-                    category_id?: number;
+                    category_id?: number | null;
                 };
             };
         };
@@ -4634,7 +4724,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @description The library category to publish it in; the first category when left out. */
-                    category_id?: number;
+                    category_id?: number | null;
                 };
             };
         };
@@ -4797,10 +4887,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
                 "application/json": {
-                    is_admin?: boolean;
+                    /** @description Unchanged when left out or null. */
+                    is_admin?: boolean | null;
                 };
             };
         };
@@ -4825,6 +4916,15 @@ export interface operations {
             };
             /** @description User not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The admin flag is not true or false */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4935,11 +5035,11 @@ export interface operations {
                 "application/json": {
                     deck_id: number;
                     card_id: number;
-                    card_name?: string;
+                    card_name?: string | null;
                     /** @description Sent by the site and current plugin builds. Older plugin builds omit it; their reports only bump the counter. */
-                    reason?: components["schemas"]["CardReportReason"];
+                    reason?: components["schemas"]["CardReportReason"] | null;
                     /** @description What is wrong, in the reporter's words. Required when reason is `other`. */
-                    details?: string;
+                    details?: string | null;
                 };
             };
         };
@@ -5025,7 +5125,7 @@ export interface operations {
                     email: string;
                     message: string;
                     /** @description Required when Turnstile is configured */
-                    turnstile_token?: string;
+                    turnstile_token?: string | null;
                 };
             };
         };
@@ -5122,7 +5222,7 @@ export interface operations {
                     day: string;
                     deck_id: number;
                     /** @description Off when omitted. */
-                    use_reversals?: boolean;
+                    use_reversals?: boolean | null;
                 };
             };
         };
@@ -5197,10 +5297,10 @@ export interface operations {
                 "application/json": {
                     name: string;
                     artist: string;
-                    purchase_url?: string;
+                    purchase_url?: string | null;
                     /** @description One of GET /deck-systems; the first system (1) when left out. */
-                    deck_system_id?: number;
-                    additional_cards?: number;
+                    deck_system_id?: number | null;
+                    additional_cards?: number | null;
                 };
             };
         };
@@ -5341,7 +5441,7 @@ export interface operations {
                     name: string;
                     short_name: string;
                     /** @description 78 when left out. */
-                    total_cards?: number;
+                    total_cards?: number | null;
                     /** @description The cards in order, numbered from 1: at least total_cards of them, each with a name. */
                     cards: {
                         name: string;
@@ -5430,13 +5530,16 @@ export interface operations {
             content: {
                 "application/json": {
                     code_challenge: string;
-                    /** @default S256 */
-                    code_challenge_method?: string;
+                    /**
+                     * @default S256
+                     * @enum {string|null}
+                     */
+                    code_challenge_method?: "S256" | null;
                     /** @description Loopback URI, e.g. http://127.0.0.1:<port>/callback */
                     redirect_uri: string;
-                    state?: string;
+                    state?: string | null;
                     /** @description Required when Turnstile is configured */
-                    turnstile_token?: string;
+                    turnstile_token?: string | null;
                 };
             };
         };
@@ -5526,8 +5629,9 @@ export interface operations {
     eac6533cfebab1e8ffaeaaadc83f09d3: {
         parameters: {
             query?: {
-                intent?: "login" | "register" | "link";
-                /** @description For `login` and `register`: the page of this site to go to once signed in, as a path starting with one `/`. Anything else counts as the home page. */
+                /** @description `login`, `register` or `link`. Anything else counts as `login`. */
+                intent?: string;
+                /** @description For `login` and `register`: the page of this site to go to once signed in, as a path starting with one `/`, of at most 2,000 characters after it. Anything else counts as the home page. */
                 redirect?: string;
             };
             header?: never;
@@ -5666,7 +5770,7 @@ export interface operations {
                 "application/json": {
                     clientDataJSON: string;
                     attestationObject: string;
-                    name?: string;
+                    name?: string | null;
                 };
             };
         };
@@ -5722,8 +5826,8 @@ export interface operations {
         requestBody?: {
             content: {
                 "application/json": {
-                    /** Format: email */
-                    email?: string;
+                    /** @description Blank for none. */
+                    email?: string | null;
                 };
             };
         };
@@ -5955,7 +6059,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    disable?: boolean;
+                    disable: boolean;
                 };
             };
         };
@@ -5993,6 +6097,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description It does not say whether to turn it on or off */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
     "301fe6924d359eff76b20d5ba0753ac7": {
@@ -6006,11 +6119,14 @@ export interface operations {
             content: {
                 "application/json": {
                     code_challenge: string;
-                    /** @default S256 */
-                    code_challenge_method?: string;
+                    /**
+                     * @default S256
+                     * @enum {string|null}
+                     */
+                    code_challenge_method?: "S256" | null;
                     /** @description Loopback URI, e.g. http://127.0.0.1:<port>/callback */
                     redirect_uri: string;
-                    state?: string;
+                    state?: string | null;
                 };
             };
         };
@@ -6198,10 +6314,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
                 "application/json": {
-                    password: string;
+                    /** @description Not needed for a reading that has none, or the requester's own. */
+                    password?: string | null;
                 };
             };
         };
@@ -6233,6 +6350,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description The password is not text */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
             /** @description Too many password attempts: 10/IP/minute, every attempt counted */
             429: {
                 headers: {
@@ -6253,10 +6379,27 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Draw spec: deck, spread or card count, and options. A `user_spread_id` counts only for its owner (signed in, or by plugin token): anyone else's is ignored, like an id that does not exist. A signed-in reader may also send `reading_name`, `reading_notes`, `hide_user`, `question` (up to 500 characters), `querent` (up to 100), `tags` (a list, or one comma-separated string: at most 10, of at most 30 characters each; stored lower-case) and `visibility` (link, password with `password`, or private); a guest's are ignored. A guest may send `expires_in_days` (1, 7 or 30) to have the reading deleted then instead of after the usual year; a signed-in reader's is ignored. When Turnstile is configured, a request with no signed-in user (a browser session, or a linked plugin's account token) needs either a passed challenge in `turnstile_token` (a signed-out visitor), or an unlinked plugin's draw key as `Authorization: Bearer tg_dk_…` (POST /plugin/draw-keys/token). When it isn't, nothing beyond the reading is required. */
-        requestBody: {
+        /** @description Draw spec: deck, spread or card count, and options. Null counts as left out. When Turnstile is configured, a request with no signed-in user (a browser session, or a linked plugin's account token) needs either a passed challenge in `turnstile_token` (a signed-out visitor), or an unlinked plugin's draw key as `Authorization: Bearer tg_dk_…` (POST /plugin/draw-keys/token). When it isn't, nothing beyond the reading is required. */
+        requestBody?: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": components["schemas"]["NewReadingOptions"] & {
+                    /** @description The first deck (1) when left out. */
+                    deck_id?: number | null;
+                    /** @description 1 when left out. At most what the deck holds: more are not drawn. A spread sets its own. */
+                    number_of_cards?: number | null;
+                    /** @description A public spread. One that no longer exists is ignored, as 0 is. */
+                    spread_id?: number | null;
+                    /** @description A personal spread, for its owner alone (signed in, or by plugin token): anyone else's is ignored, like an id that does not exist. */
+                    user_spread_id?: number | null;
+                    /** @description The spread's positions renamed: a JSON array of titles, in order, a blank one keeping its own. */
+                    position_titles?: string | null;
+                    /** @description Off when left out. */
+                    use_reversals?: boolean | null;
+                    /** @description Draw from the deck's extra cards too. Off when left out. */
+                    use_additional_cards?: boolean | null;
+                    /** @description A passed challenge's token, from a signed-out visitor when Turnstile is configured. */
+                    turnstile_token?: string | null;
+                };
             };
         };
         responses: {
@@ -6307,10 +6450,30 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description The deck, a name and the cards with their positions, plus the same owner options as POST /readings/generate (a signed-in reader's) or expiry (a guest's). When Turnstile is configured, a request with no signed-in user (a browser session, or a linked plugin's account token) needs either a passed challenge in `turnstile_token` (a signed-out visitor), or an unlinked plugin's draw key as `Authorization: Bearer tg_dk_…` (POST /plugin/draw-keys/token). When it isn't, nothing beyond the reading is required. */
+        /** @description The deck, a name and the cards with their positions, and options. Null counts as left out. When Turnstile is configured, a request with no signed-in user (a browser session, or a linked plugin's account token) needs either a passed challenge in `turnstile_token` (a signed-out visitor), or an unlinked plugin's draw key as `Authorization: Bearer tg_dk_…` (POST /plugin/draw-keys/token). When it isn't, nothing beyond the reading is required. */
         requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": components["schemas"]["NewReadingOptions"] & {
+                    deck_id: number;
+                    /** @description The layout's name; "Custom Reading" when left out. */
+                    name?: string | null;
+                    /** @description Each card once, in the order laid out. */
+                    cards: {
+                        /** @description The card's number in the deck, extra cards after the system's. */
+                        card_id: number;
+                        reversed?: boolean | null;
+                        /** @description The position's label. */
+                        title?: string | null;
+                        /** @description Card center, % of the canvas width; 50 when left out. */
+                        x?: number | null;
+                        /** @description Card center, % of the canvas height; 50 when left out. */
+                        y?: number | null;
+                        /** @description Degrees, either way round; stored as 0–359. */
+                        rotation?: number | null;
+                    }[];
+                    /** @description A passed challenge's token, from a signed-out visitor when Turnstile is configured. */
+                    turnstile_token?: string | null;
+                };
             };
         };
         responses: {
@@ -6366,8 +6529,9 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    positions: components["schemas"]["SpreadPosition"][];
-                    spread_name?: string;
+                    /** @description One for each drawn card, in the order drawn. Their `order` is ignored, and so is their `description`: a position that keeps its title keeps the spread's own. */
+                    positions: components["schemas"]["SpreadPositionInput"][];
+                    spread_name?: string | null;
                 };
             };
         };
@@ -6433,7 +6597,14 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": {
+                    /** @description 1 when left out. At most what is left in the deck: more are not drawn. */
+                    count?: number | null;
+                    /** @description Off when left out. */
+                    use_reversals?: boolean | null;
+                    /** @description Draw from the deck's extra cards too. Off when left out. */
+                    use_additional_cards?: boolean | null;
+                };
             };
         };
         responses: {
@@ -6555,9 +6726,10 @@ export interface operations {
             content: {
                 "application/json": {
                     name: string;
-                    description?: string;
+                    /** @description Markdown. */
+                    description?: string | null;
                     /** @description The spread draws one card for each. */
-                    positions: components["schemas"]["SpreadPosition"][];
+                    positions: components["schemas"]["SpreadPositionInput"][];
                 };
             };
         };
@@ -6801,6 +6973,15 @@ export interface operations {
                     };
                 };
             };
+            /** @description Not an email address */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
             /** @description Rate limit exceeded: 5 requests/IP/hour */
             429: {
                 headers: {
@@ -6831,7 +7012,7 @@ export interface operations {
                      * @description Also remove every passkey and unlink Google, for an owner who thinks someone else got into the account.
                      * @default false
                      */
-                    remove_other_sign_ins?: boolean;
+                    remove_other_sign_ins?: boolean | null;
                 };
             };
         };
@@ -6874,9 +7055,9 @@ export interface operations {
                     email: string;
                     /** Format: password */
                     password: string;
-                    remember_me?: boolean;
+                    remember_me?: boolean | null;
                     /** @description Required when Turnstile is configured */
-                    turnstile_token?: string;
+                    turnstile_token?: string | null;
                 };
             };
         };

@@ -66,24 +66,26 @@ class ReadingService
      */
     public function generate(array $params, ?int $userId = null, bool $isAdmin = false): Reading
     {
-        $number_of_cards = max(1, (int) ($params['number_of_cards'] ?? 1));
-        $deck_id         = (int) ($params['deck_id'] ?? 1);
-        $use_reversals        = Input::bool($params['use_reversals'] ?? null);
-        $use_additional_cards = Input::bool($params['use_additional_cards'] ?? null);
-        $spread_id            = $params['spread_id'] ?? null;
-        $user_spread_id       = $params['user_spread_id'] ?? null;
+        $number_of_cards = max(1, self::cardCount($params['number_of_cards'] ?? null, 'number_of_cards'));
+        $deck_id         = Input::id($params['deck_id'] ?? 1);
+        $use_reversals        = Input::bool($params['use_reversals'] ?? null, 'body.use_reversals');
+        $use_additional_cards = Input::bool($params['use_additional_cards'] ?? null, 'body.use_additional_cards');
+        $spread_id            = self::spreadId($params['spread_id'] ?? null, 'spread_id');
+        $user_spread_id       = self::spreadId($params['user_spread_id'] ?? null, 'user_spread_id');
+
+        $position_titles      = Input::string($params['position_titles'] ?? null, 'body.position_titles');
 
         // If a spread was selected, load it. The spread dictates the number of
         // cards drawn (one per position) and is snapshotted into the reading.
         $spread = null;
-        if ($spread_id !== null && $spread_id !== '' && (int) $spread_id > 0) {
-            $loaded = $this->spreads->get((int) $spread_id);
+        if ($spread_id > 0) {
+            $loaded = $this->spreads->get($spread_id);
             if ($loaded instanceof Spread) {
                 $spread          = $loaded;
                 $number_of_cards = max(1, $spread->card_count);
             }
-        } elseif ($userId !== null && $user_spread_id !== null && $user_spread_id !== '' && (int) $user_spread_id > 0) {
-            $loaded = $this->userSpreads->get($userId, (int) $user_spread_id);
+        } elseif ($userId !== null && $user_spread_id > 0) {
+            $loaded = $this->userSpreads->get($userId, $user_spread_id);
             if ($loaded instanceof UserSpread) {
                 // Wrap user spread into the same shape used for snapshots.
                 $spread          = $this->userSpreadAsSpread($loaded);
@@ -128,7 +130,7 @@ class ReadingService
         // Snapshot the spread layout so shared reading links render correctly
         // even if the spread is later edited or deleted.
         if ($spread instanceof Spread) {
-            $reading_data['spread'] = $this->buildSpreadSnapshot($spread, $params['position_titles'] ?? null);
+            $reading_data['spread'] = $this->buildSpreadSnapshot($spread, $position_titles);
         }
 
         $reading_data['draw'] = [];
@@ -165,9 +167,9 @@ class ReadingService
      */
     public function drawAdditional(array $info, array $params): array
     {
-        $count                = max(1, (int) ($params['count'] ?? 1));
-        $use_reversals        = Input::bool($params['use_reversals'] ?? null);
-        $use_additional_cards = Input::bool($params['use_additional_cards'] ?? null);
+        $count                = max(1, self::cardCount($params['count'] ?? null, 'count'));
+        $use_reversals        = Input::bool($params['use_reversals'] ?? null, 'body.use_reversals');
+        $use_additional_cards = Input::bool($params['use_additional_cards'] ?? null, 'body.use_additional_cards');
 
         // The reading's deck has been deleted since it was drawn.
         $deck = $this->decks->get((int) ($info['deck_id'] ?? 0));
@@ -238,7 +240,7 @@ class ReadingService
      */
     public function createCustom(array $params, ?int $userId = null, bool $isAdmin = false): Reading
     {
-        $deck_id = (int) ($params['deck_id'] ?? 0);
+        $deck_id = Input::id($params['deck_id'] ?? null);
 
         $name = Input::text($params['name'] ?? null, 100, 'body.name');
         if ($name === '') {
@@ -273,7 +275,7 @@ class ReadingService
                 throw new ApiException('Invalid card data.', 422, location: $at);
             }
 
-            $card_id = (int) ($card['card_id'] ?? 0);
+            $card_id = Input::id($card['card_id'] ?? null);
             if ($card_id < 1 || $card_id > $available) {
                 throw new ApiException('A selected card is not part of this deck.', 422, location: "{$at}.card_id");
             }
@@ -284,7 +286,7 @@ class ReadingService
             }
             $seen_ids[$card_id] = true;
 
-            $rotation = (int) ($card['rotation'] ?? 0) % 360;
+            $rotation = SpreadInput::whole($card['rotation'] ?? null, "{$at}.rotation") % 360;
             if ($rotation < 0) {
                 $rotation += 360;
             }
@@ -292,7 +294,7 @@ class ReadingService
             $entries[] = [
                 'order'    => $idx + 1,
                 'card_id'  => $card_id,
-                'reversed' => Input::bool($card['reversed'] ?? null),
+                'reversed' => Input::bool($card['reversed'] ?? null, "{$at}.reversed"),
                 'title'    => SpreadInput::title($card['title'] ?? null, "{$at}.title"),
                 'x'        => SpreadInput::coordinate($card['x'] ?? null, "{$at}.x"),
                 'y'        => SpreadInput::coordinate($card['y'] ?? null, "{$at}.y"),
@@ -365,11 +367,33 @@ class ReadingService
     }
 
     /**
+     * How many cards were asked for, 1 when it doesn't say. Too many isn't refused:
+     * the caller cuts it to what the deck holds.
+     *
+     * @throws ApiException 422 for anything but a whole number.
+     */
+    private static function cardCount(mixed $value, string $field): int
+    {
+        return Input::int($value ?? 1, PHP_INT_MIN, PHP_INT_MAX, "body.{$field}", $field);
+    }
+
+    /**
+     * The spread asked for by id; 0 for none.
+     *
+     * @throws ApiException 422 for anything but a whole number from 0.
+     */
+    private static function spreadId(mixed $value, string $field): int
+    {
+        return Input::int($value === '' ? 0 : $value ?? 0, 0, PHP_INT_MAX, "body.{$field}", $field);
+    }
+
+    /**
      * Resolve the owner-only options (name, notes, hidden author, the journal
      * fields, who can open it) from a request. These are honored only when a
      * user is logged in ($userId set); a guest's are ignored, so their reading
      * is anonymous and open by link. A guest may instead choose an expiry
-     * (`expires_in_days`), which a signed-in reader's reading never gets.
+     * (`expires_in_days`), which a signed-in reader's reading never gets. What is
+     * ignored must still be something the field takes.
      *
      * @param array<string,mixed> $params
      * @return array<string,mixed>
@@ -377,20 +401,28 @@ class ReadingService
      */
     private function buildOwnerOptions(?int $userId, array $params): array
     {
+        $expiresAt = ReadingInput::expiresAt($params['expires_in_days'] ?? null);
+        $journal   = [
+            'hide_user'     => Input::bool($params['hide_user'] ?? null, 'body.hide_user'),
+            'reading_name'  => ReadingInput::name($params['reading_name'] ?? null),
+            'reading_notes' => ReadingInput::notes($params['reading_notes'] ?? null),
+            'question'      => ReadingInput::question($params['question'] ?? null),
+            'querent'       => ReadingInput::querent($params['querent'] ?? null),
+            'tags'          => ReadingInput::tags($params['tags'] ?? null),
+        ];
+
         if ($userId === null) {
-            return ['expires_at' => ReadingInput::expiresAt($params['expires_in_days'] ?? null)];
+            ReadingInput::visibility($params['visibility'] ?? null);
+            Input::string($params['password'] ?? null, 'body.password');
+
+            return ['expires_at' => $expiresAt];
         }
 
         $access = ReadingInput::access($params);
 
         return [
             'user_id'       => $userId,
-            'hide_user'     => Input::bool($params['hide_user'] ?? null),
-            'reading_name'  => ReadingInput::name($params['reading_name'] ?? null),
-            'reading_notes' => ReadingInput::notes($params['reading_notes'] ?? null),
-            'question'      => ReadingInput::question($params['question'] ?? null),
-            'querent'       => ReadingInput::querent($params['querent'] ?? null),
-            'tags'          => ReadingInput::tags($params['tags'] ?? null),
+            ...$journal,
             'is_private'    => $access['is_private'] ?? false,
             'password_hash' => $access['password_hash'] ?? null,
         ];
@@ -408,12 +440,12 @@ class ReadingService
      * @return array<string,mixed>
      * @throws ApiException A title over SpreadInput::TITLE_MAX characters.
      */
-    private function buildSpreadSnapshot(Spread $spread, mixed $rawTitles): array
+    private function buildSpreadSnapshot(Spread $spread, string $rawTitles): array
     {
         $positions = $spread->positions;
 
         $custom_titles = [];
-        if (is_string($rawTitles) && $rawTitles !== '') {
+        if ($rawTitles !== '') {
             $decoded = json_decode($rawTitles, true);
             if (is_array($decoded)) {
                 $custom_titles = $decoded;

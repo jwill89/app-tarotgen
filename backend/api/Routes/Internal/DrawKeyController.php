@@ -48,10 +48,10 @@ class DrawKeyController extends AbstractController
                 required: ['code_challenge', 'redirect_uri'],
                 properties: [
                     new OAS\Property(property: 'code_challenge', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'code_challenge_method', schema: new OAS\Schema(type: 'string', default: 'S256')),
+                    new OAS\Property(property: 'code_challenge_method', schema: new OAS\Schema(type: 'string', enum: [Pkce::METHOD, null], default: Pkce::METHOD, nullable: true)),
                     new OAS\Property(property: 'redirect_uri', schema: new OAS\Schema(type: 'string', description: 'Loopback URI, e.g. http://127.0.0.1:<port>/callback')),
-                    new OAS\Property(property: 'state', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'turnstile_token', schema: new OAS\Schema(type: 'string', description: 'Required when Turnstile is configured')),
+                    new OAS\Property(property: 'state', schema: new OAS\Schema(type: 'string', nullable: true)),
+                    new OAS\Property(property: 'turnstile_token', schema: new OAS\Schema(type: 'string', description: 'Required when Turnstile is configured', nullable: true)),
                 ]
             )
         ),
@@ -76,10 +76,10 @@ class DrawKeyController extends AbstractController
         $limiter->hit($ip);
 
         $body        = $this->parsedBody($request);
-        $challenge   = trim(Input::string($body['code_challenge'] ?? null));
-        $method      = strtoupper(trim(Input::string($body['code_challenge_method'] ?? Pkce::METHOD)));
-        $redirectUri = trim(Input::string($body['redirect_uri'] ?? null));
-        $state       = Input::string($body['state'] ?? null);
+        $challenge   = trim(Input::string($body['code_challenge'] ?? null, 'body.code_challenge'));
+        $method      = strtoupper(trim(Input::string($body['code_challenge_method'] ?? Pkce::METHOD, 'body.code_challenge_method')));
+        $redirectUri = trim(Input::string($body['redirect_uri'] ?? null, 'body.redirect_uri'));
+        $state       = Input::string($body['state'] ?? null, 'body.state');
 
         if ($challenge === '' || $method !== Pkce::METHOD) {
             return Problem::invalid($response, 'body.code_challenge', 'A valid S256 code_challenge is required.');
@@ -92,11 +92,9 @@ class DrawKeyController extends AbstractController
 
         // The point of the page: a person, not a script, asks for the key. Checked
         // after the cheap checks, so a malformed request costs no call to Cloudflare.
-        if ($this->turnstile->isConfigured()) {
-            $token = Input::string($body['turnstile_token'] ?? null);
-            if (!$this->turnstile->verify($token, $ip)) {
-                return Problem::invalid($response, 'body.turnstile_token', 'Captcha verification failed. Please try again.');
-            }
+        $token = Input::string($body['turnstile_token'] ?? null, 'body.turnstile_token');
+        if ($this->turnstile->isConfigured() && !$this->turnstile->verify($token, $ip)) {
+            return Problem::invalid($response, 'body.turnstile_token', 'Captcha verification failed. Please try again.');
         }
 
         $code = $this->drawKeys->createCode($challenge);
@@ -143,7 +141,7 @@ class DrawKeyController extends AbstractController
         $limiter->hit($ip);
 
         $body = $this->parsedBody($request);
-        $key  = $this->drawKeys->exchangeCode(Input::string($body['code'] ?? null), Input::string($body['code_verifier'] ?? null));
+        $key  = $this->drawKeys->exchangeCode(Input::string($body['code'] ?? null, 'body.code'), Input::string($body['code_verifier'] ?? null, 'body.code_verifier'));
         if ($key === null) {
             return Problem::respond($response, 400, 'Invalid or expired authorization code.', extensions: ['error' => 'invalid_grant']);
         }

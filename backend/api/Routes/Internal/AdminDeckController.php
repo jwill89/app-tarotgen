@@ -15,6 +15,7 @@ use Tarot\Service\CardImageService;
 use Tarot\Service\DeckInput;
 use Tarot\Structure\Deck;
 use OpenApi\Spec as OAS;
+use Tarot\Utility\Input;
 
 /**
  * Decks: the approved list and pending submissions, create/approve/edit/delete,
@@ -78,8 +79,8 @@ class AdminDeckController extends AbstractController
                 required: ['name'],
                 properties: [
                     new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'artist', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'purchase_url', schema: new OAS\Schema(type: 'string')),
+                    new OAS\Property(property: 'artist', schema: new OAS\Schema(type: 'string', nullable: true)),
+                    new OAS\Property(property: 'purchase_url', schema: new OAS\Schema(type: 'string', nullable: true)),
                     new OAS\Property(property: 'deck_system_id', schema: new OAS\Schema(description: 'The first system (1) when left out.', type: 'integer')),
                     new OAS\Property(property: 'additional_cards', schema: new OAS\Schema(type: 'integer', maximum: Deck::MAX_ADDITIONAL_CARDS, minimum: 0)),
                 ]
@@ -138,7 +139,7 @@ class AdminDeckController extends AbstractController
     )]
     public function approveDeck(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $deck_id = (int) ($args['deck_id'] ?? 0);
+        $deck_id = Input::id($args['deck_id'] ?? null);
 
         $deck = $this->decks->update($deck_id, ['approved' => true]);
 
@@ -183,7 +184,7 @@ class AdminDeckController extends AbstractController
         @set_time_limit(0);
         ignore_user_abort(true);
 
-        $deck_id = (int) ($args['deck_id'] ?? 0);
+        $deck_id = Input::id($args['deck_id'] ?? null);
         if ($deck_id < 1) {
             return Problem::invalid($response, 'path.deck_id', 'Invalid deck ID');
         }
@@ -208,13 +209,13 @@ class AdminDeckController extends AbstractController
             content: new OAS\MediaType\Json(
                 properties: [
                     new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'artist', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'purchase_url', schema: new OAS\Schema(type: 'string')),
+                    new OAS\Property(property: 'artist', schema: new OAS\Schema(type: 'string', nullable: true)),
+                    new OAS\Property(property: 'purchase_url', schema: new OAS\Schema(type: 'string', nullable: true)),
                     new OAS\Property(property: 'deck_system_id', schema: new OAS\Schema(type: 'integer')),
                     new OAS\Property(property: 'additional_cards', schema: new OAS\Schema(type: 'integer', maximum: Deck::MAX_ADDITIONAL_CARDS, minimum: 0)),
-                    new OAS\Property(property: 'card_aspect_w', schema: new OAS\Schema(type: 'number')),
-                    new OAS\Property(property: 'card_aspect_h', schema: new OAS\Schema(type: 'number')),
-                    new OAS\Property(property: 'usable', schema: new OAS\Schema(type: 'boolean')),
+                    new OAS\Property(property: 'card_aspect_w', schema: new OAS\Schema(type: 'number', maximum: DeckInput::ASPECT_MAX, minimum: DeckInput::ASPECT_MIN)),
+                    new OAS\Property(property: 'card_aspect_h', schema: new OAS\Schema(type: 'number', maximum: DeckInput::ASPECT_MAX, minimum: DeckInput::ASPECT_MIN)),
+                    new OAS\Property(property: 'usable', schema: new OAS\Schema(type: 'boolean', nullable: true)),
                 ]
             )
         ),
@@ -231,7 +232,7 @@ class AdminDeckController extends AbstractController
     )]
     public function updateDeck(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $deck_id = (int) ($args['deck_id'] ?? 0);
+        $deck_id = Input::id($args['deck_id'] ?? null);
 
         try {
             $changes = DeckInput::deck($this->parsedBody($request));
@@ -277,7 +278,7 @@ class AdminDeckController extends AbstractController
     )]
     public function deleteDeck(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $deck_id = (int) ($args['deck_id'] ?? 0);
+        $deck_id = Input::id($args['deck_id'] ?? null);
 
         if (!$this->decks->delete($deck_id)) {
             return Problem::respond($response, 404, 'Deck not found');
@@ -305,11 +306,15 @@ class AdminDeckController extends AbstractController
                 description: 'Array of special cards',
                 content: new OAS\MediaType\Json(type: 'array', items: new OAS\Schema\Items(ref: '#/components/schemas/SpecialCard'))
             ),
+            new OAS\Response(response: 404, description: 'Deck not found'),
         ]
     )]
     public function getSpecialCards(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $deck_id = (int) ($args['deck_id'] ?? 0);
+        $deck_id = Input::id($args['deck_id'] ?? null);
+        if (!($this->decks->get($deck_id) instanceof Deck)) {
+            return Problem::respond($response, 404, 'Deck not found');
+        }
 
         return $response->withJson($this->specialCards->getAll($deck_id));
     }
@@ -348,7 +353,7 @@ class AdminDeckController extends AbstractController
     )]
     public function createSpecialCard(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $deck_id = (int) ($args['deck_id'] ?? 0);
+        $deck_id = Input::id($args['deck_id'] ?? null);
         if (!($this->decks->get($deck_id) instanceof Deck)) {
             return Problem::respond($response, 404, 'Deck not found');
         }
@@ -403,8 +408,8 @@ class AdminDeckController extends AbstractController
     )]
     public function updateSpecialCard(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $deck_id = (int) ($args['deck_id'] ?? 0);
-        $card_id = (int) ($args['card_id'] ?? 0);
+        $deck_id = Input::id($args['deck_id'] ?? null);
+        $card_id = Input::id($args['card_id'] ?? null);
 
         if ($this->specialCards->get($deck_id, $card_id) === null) {
             return Problem::respond($response, 404, 'Special card not found');
@@ -442,8 +447,8 @@ class AdminDeckController extends AbstractController
     )]
     public function deleteSpecialCard(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $deck_id = (int) ($args['deck_id'] ?? 0);
-        $card_id = (int) ($args['card_id'] ?? 0);
+        $deck_id = Input::id($args['deck_id'] ?? null);
+        $card_id = Input::id($args['card_id'] ?? null);
 
         if (!$this->specialCards->delete($deck_id, $card_id)) {
             return Problem::respond($response, 404, 'Special card not found');

@@ -9,6 +9,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use SessionHandlerInterface;
+use SessionIdInterface;
+use SessionUpdateTimestampHandlerInterface;
 use Tarot\Utility\AfterResponse;
 
 /**
@@ -98,7 +100,7 @@ final class AfterResponseTest extends TestCase
     {
         /** @var ArrayObject<string,string> $stored */
         $stored = new ArrayObject();
-        session_set_save_handler(new readonly class ($stored) implements SessionHandlerInterface {
+        session_set_save_handler(new readonly class ($stored) implements SessionHandlerInterface, SessionIdInterface, SessionUpdateTimestampHandlerInterface {
             /** @param ArrayObject<string,string> $stored */
             public function __construct(private ArrayObject $stored) {}
 
@@ -108,6 +110,21 @@ final class AfterResponseTest extends TestCase
             }
 
             public function close(): bool
+            {
+                return true;
+            }
+
+            public function create_sid(): string
+            {
+                return bin2hex(random_bytes(16));
+            }
+
+            public function validateId(string $id): bool
+            {
+                return isset($this->stored[$id]);
+            }
+
+            public function updateTimestamp(string $id, string $data): bool
             {
                 return true;
             }

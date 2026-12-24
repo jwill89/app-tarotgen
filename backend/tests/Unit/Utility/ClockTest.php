@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tarot\Tests\Unit\Utility;
 
+use DateTimeZone;
 use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -80,6 +81,16 @@ final class ClockTest extends TestCase
         $today = $this->db->prepare("SELECT date('now')");
         $today->execute();
         $this->assertSame((string) $today->fetchColumn(), Clock::today());
+    }
+
+    public function testADayIsARealDateInItsOneFormOrNone(): void
+    {
+        $zone = new DateTimeZone('Pacific/Auckland');
+
+        $this->assertSame('2026-02-28T00:00:00+13:00', Clock::day('2026-02-28', $zone)?->format(DATE_ATOM));
+        foreach (['', '2026-02-30', '2026-2-28', '28-02-2026', "2026-02-28\n", "2026-02-28\0"] as $day) {
+            $this->assertNull(Clock::day($day, $zone), json_encode($day, JSON_THROW_ON_ERROR));
+        }
     }
 
     public function testDataLayerWritesUtcTimestamps(): void

@@ -189,7 +189,7 @@ class DeckData extends AbstractData
      */
     private function clampAspect(mixed $v): float
     {
-        return max(0.1, min(100000.0, (float) $v));
+        return clamp((float) $v, 0.1, 100000.0);
     }
 
     /**

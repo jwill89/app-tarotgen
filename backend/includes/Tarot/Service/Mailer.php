@@ -53,6 +53,8 @@ class Mailer
             . "nobody can use it without this link.";
 
         $safeLink = htmlspecialchars($activationLink, ENT_QUOTES, 'UTF-8');
+        // The link is always the site's own address with a random token (AuthService).
+        /** @psalm-suppress TaintedUrlScheme */
         $htmlBody = '<p>Welcome to <strong>TarotGen.io</strong>!</p>'
             . '<p>Click the link below to choose your password and activate your account:</p>'
             . '<p><a href="' . $safeLink . '">Activate my account</a></p>'

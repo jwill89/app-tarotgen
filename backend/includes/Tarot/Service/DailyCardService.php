@@ -89,7 +89,7 @@ class DailyCardService
             $reading = $this->readingService->generate([
                 'deck_id'         => $deckId,
                 'number_of_cards' => 1,
-                'use_reversals'   => Input::bool($params['use_reversals'] ?? null),
+                'use_reversals'   => Input::bool($params['use_reversals'] ?? null, 'body.use_reversals'),
                 'reading_name'    => 'Daily card — ' . $date->format('j F Y'),
             ], $userId);
             $this->dailyCards->link($userId, $day, $reading->reading_id);
@@ -112,11 +112,8 @@ class DailyCardService
     private function drawableDay(mixed $value): DateTimeImmutable
     {
         $utc = new DateTimeZone('UTC');
-        $day = is_string($value) ? $value : '';
-        $date = DateTimeImmutable::createFromFormat('!Y-m-d', $day, $utc);
-        if ($date === false || $date->format('Y-m-d') !== $day) {
-            throw new ApiException('day must be a date, as YYYY-MM-DD.', 422, location: 'body.day');
-        }
+        $date = Clock::day(Input::string($value, 'body.day'), $utc)
+            ?? throw new ApiException('day must be a date, as YYYY-MM-DD.', 422, location: 'body.day');
 
         $today = new DateTimeImmutable(Clock::today(), $utc);
         if (abs($date->getTimestamp() - $today->getTimestamp()) > self::MAX_DAYS_FROM_UTC * 86400) {

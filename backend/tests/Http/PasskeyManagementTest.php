@@ -225,6 +225,22 @@ final class PasskeyManagementTest extends HttpTestCase
         $this->assertJsonResponse(200, $this->post('/auth/login', $signIn));
     }
 
+    public function testARequestThatDoesNotSayOnOrOffLeavesPasswordSignInAsItIs(): void
+    {
+        $reader = $this->createUser('reader@example.test');
+        $this->addPasskey($reader, 'Laptop');
+        $this->signInAs($reader->user_id);
+        $this->assertJsonResponse(200, $this->request('PATCH', '/auth/passkeys/password-login', ['disable' => true]));
+
+        foreach ([[], ['disable' => null], ['disable' => 'yes']] as $body) {
+            $refused = $this->request('PATCH', '/auth/passkeys/password-login', $body);
+            $this->assertDocumentedProblem('patch', '/auth/passkeys/password-login', 422, $refused);
+            $this->assertSame(['body.disable'], array_keys($this->problemErrors($refused)));
+        }
+
+        $this->assertSame([['password_login_disabled' => 1]], $this->rows('SELECT password_login_disabled FROM users'));
+    }
+
     public function testTheLastPasskeyStaysWhilePasswordSignInIsOff(): void
     {
         $reader = $this->createUser('reader@example.test');

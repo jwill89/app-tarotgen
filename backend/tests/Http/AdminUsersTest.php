@@ -139,6 +139,30 @@ final class AdminUsersTest extends HttpTestCase
         $this->assertSame(['helper@example.test', true, false], [$same['email'], $same['is_active'], $same['is_admin']]);
     }
 
+    public function testOnlyTrueMakesAnAccountAnAdmin(): void
+    {
+        $helper = $this->createUser('helper@example.test');
+        $helperPath = "/admin/users/{$helper->user_id}";
+
+        $asAForm = $this->assertJsonResponse(200, $this->request('PATCH', $helperPath, ['is_admin' => 'false']));
+        $this->assertFalse($asAForm['is_admin']);
+
+        foreach (['no', 1, [true]] as $value) {
+            $refused = $this->request('PATCH', $helperPath, ['is_admin' => $value]);
+            $this->assertSame('is_admin must be true or false.', $this->assertDocumentedProblem('patch', '/admin/users/{user_id}', 422, $refused));
+        }
+        $this->assertSame([['is_admin' => 0]], $this->rows("SELECT is_admin FROM users WHERE email = 'helper@example.test'"));
+    }
+
+    public function testNullLeavesAnAdminAnAdmin(): void
+    {
+        $helper = $this->createUser('helper@example.test', admin: true);
+
+        $same = $this->assertJsonResponse(200, $this->request('PATCH', "/admin/users/{$helper->user_id}", ['is_admin' => null]));
+
+        $this->assertTrue($same['is_admin']);
+    }
+
     public function testAnAccountThatDoesNotExistIsNotFound(): void
     {
         $notFound = 'User not found';

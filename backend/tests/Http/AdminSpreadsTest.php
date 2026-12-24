@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tarot\Tests\Http;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\CoversTrait;
 use Routes\Internal\AdminSpreadController;
 use Tarot\Data\FavoriteSpreadData;
@@ -163,14 +164,29 @@ final class AdminSpreadsTest extends HttpTestCase
         $this->assertSame([['name' => 'Three Card', 'card_count' => 3]], $this->rows('SELECT name, card_count FROM spreads'));
     }
 
-    public function testTextThatIsNotTextIsStoredAsNone(): void
+    /**
+     * @return iterable<string,array{array<string,mixed>,string}>
+     */
+    public static function valuesOfTheWrongKind(): iterable
     {
-        $created = $this->assertJsonResponse(201, $this->post('/admin/spreads', [
-            'name' => ' Odd ', 'description' => ['a', 'list'], 'positions' => [['order' => 1, 'title' => ['a', 'list'], 'description' => true]],
-        ]));
+        yield 'a name' => [['name' => 7], 'body.name'];
+        yield 'a description' => [['description' => ['a', 'list']], 'body.description'];
+        yield 'a position\'s title' => [['positions' => [['order' => 1, 'title' => ['a', 'list']]]], 'body.positions[0].title'];
+        yield 'a position\'s description' => [['positions' => [['order' => 1, 'description' => true]]], 'body.positions[0].description'];
+        yield 'a position\'s order' => [['positions' => [['order' => 'first']]], 'body.positions[0].order'];
+        yield 'a position\'s turn' => [['positions' => [['order' => 1, 'rotation' => 1.5]]], 'body.positions[0].rotation'];
+        yield 'a category' => [['category_id' => 1.5], 'body.category_id'];
+    }
 
-        $this->assertSame(['Odd', ''], [$created['name'], $created['description']]);
-        $this->assertSame([['order' => 1, 'title' => '', 'x' => 50, 'y' => 50, 'rotation' => 0]], $created['positions']);
+    /** @param array<string,mixed> $field */
+    #[DataProvider('valuesOfTheWrongKind')]
+    public function testAValueOfTheWrongKindIsRefusedNotStoredAsSomethingElse(array $field, string $location): void
+    {
+        $response = $this->post('/admin/spreads', $field + ['name' => 'Odd', 'positions' => [['order' => 1]]]);
+
+        $this->assertDocumentedProblem('post', '/admin/spreads', 422, $response);
+        $this->assertSame([$location], array_keys($this->problemErrors($response)));
+        $this->assertSame(0, $this->rowCount('spreads'));
     }
 
     public function testAnUpdateWithNothingToChangeIsRefusedAndOneForNoSpreadIsNotFound(): void

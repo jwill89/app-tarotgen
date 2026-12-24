@@ -158,6 +158,31 @@ final class RateLimiterTest extends TestCase
         $this->assertTrue($limiter->isLimited($ip));
     }
 
+    public function testAReadWaitsForAWriteThatHasEmptiedTheFile(): void
+    {
+        $count = json_encode(['1.2.3.4' => ['count' => 1, 'first' => time()]], JSON_THROW_ON_ERROR);
+        file_put_contents($this->backingFile(), $count);
+        // Another request, part way through its write: the file is locked and empty.
+        $write = <<<'PHP'
+            $fp = fopen($argv[1], 'c+');
+            flock($fp, LOCK_EX);
+            ftruncate($fp, 0);
+            echo "emptied\n";
+            usleep(300_000);
+            fwrite($fp, $argv[2]);
+            fclose($fp);
+            PHP;
+        $writer = proc_open([PHP_BINARY, '-r', $write, '--', $this->backingFile(), $count], [1 => ['pipe', 'w']], $pipes);
+        $this->assertIsResource($writer);
+        $this->assertSame("emptied\n", fgets($pipes[1]));
+
+        $limited = new RateLimiter($this->namespace, 1, 3600)->isLimited('1.2.3.4');
+
+        fclose($pipes[1]);
+        proc_close($writer);
+        $this->assertTrue($limited);
+    }
+
     public function testMaxHitsAndWindowAreFlooredToOne(): void
     {
         // Constructor floors maxHits/window to >= 1; a "0 max" limiter still

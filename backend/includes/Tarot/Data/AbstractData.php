@@ -135,19 +135,21 @@ abstract class AbstractData
         $fields = [];
         $params = [];
 
-        foreach ($data as $key => $value) {
-            if (!in_array($key, $allowed, true)) {
+        // The names that go in the SQL are the allow-list's own, never the request's keys.
+        foreach ($allowed as $column) {
+            if (!array_key_exists($column, $data)) {
                 continue;
             }
 
-            $fields[] = "{$key} = :{$key}";
+            $value = $data[$column];
+            $fields[] = "{$column} = :{$column}";
 
-            if (in_array($key, $boolCols, true)) {
-                $params[":{$key}"] = (int) Input::bool($value);
-            } elseif (in_array($key, $intCols, true)) {
-                $params[":{$key}"] = (int) $value;
+            if (in_array($column, $boolCols, true)) {
+                $params[":{$column}"] = (int) Input::bool($value);
+            } elseif (in_array($column, $intCols, true)) {
+                $params[":{$column}"] = (int) $value;
             } else {
-                $params[":{$key}"] = $value;
+                $params[":{$column}"] = $value;
             }
         }
 

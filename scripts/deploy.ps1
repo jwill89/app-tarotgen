@@ -106,7 +106,7 @@
     scripts/deploy.config.ps1 (copy scripts/deploy.config.example.ps1). Nothing about the
     host's address, user or key is in this file.
 
-    Needs PowerShell 7.4 and PuTTY's plink 0.85 or later, with a
+    Needs PowerShell 7.6 and PuTTY's plink 0.85 or later, with a
     key that has a passphrase loaded into Pageant first: pageant.exe "<KeyPath>". The SSH
     user must be root. The host needs composer, php, sqlite3, gzip and runuser. The whole
     run is one SSH connection (plus one only if it drops and reconnects), which stays
@@ -494,7 +494,7 @@ fi
 # and the code with them.
 $cronArchivePath = 'host/tarotgen.cron'
 $poolArchivePath = 'host/php-fpm.conf'
-$afterSwap += "`n" + (Install-HostConfig -AsStep -Name 'tarotgen' -PhpPool $poolArchivePath -PhpVersion '8.5' -CronFile $cronArchivePath -NoBackup:$NoBackup)
+$afterSwap += "`n" + (Install-HostConfig -AsStep -Name 'tarotgen' -PhpPool $poolArchivePath -PhpVersion '8.6' -CronFile $cronArchivePath -NoBackup:$NoBackup)
 
 # A frontend or plugin run swaps a folder inside public/, which the backend's step makes; on a
 # site still on the flat layout it refuses before anything changes. The vhost a frontend run
@@ -504,8 +504,8 @@ if [ ! -d '__WEB__/public' ]; then
   echo 'The site has no public/ folder yet: deploy the backend first (task deploy does), which moves it onto that layout. Nothing was changed.' >&2
   exit 3
 fi
-if [ ! -f /etc/php/8.5/fpm/pool.d/tarotgen.conf ]; then
-  echo 'The site has no PHP-FPM pool of its own yet: deploy the backend first (task deploy does), which installs it. Nothing was changed.' >&2
+if [ ! -f /etc/php/8.6/fpm/pool.d/tarotgen.conf ]; then
+  echo 'The site has no PHP-FPM pool of its own on PHP 8.6 yet: deploy the backend first (task deploy does), which installs it. Nothing was changed.' >&2
   exit 3
 fi
 '@

@@ -7,6 +7,8 @@ use OpenApi\Builder;
 use OpenApi\Spec as OAS;
 use OpenApi\Utils\Pipeline;
 use Psr\Log\LoggerInterface;
+use Tarot\Service\ReadingInput;
+use Tarot\Service\SpreadInput;
 
 /**
  * Root OpenAPI document metadata: API info, the same-origin server, the session
@@ -21,7 +23,7 @@ use Psr\Log\LoggerInterface;
     version: '3.0.0',
     title: 'TarotGen.io API',
     description: <<<'MD'
-        The backend for **TarotGen.io** — a PHP 8.5 / Slim 4 hybrid-REST API.
+        The backend for **TarotGen.io** — a PHP 8.6 / Slim 4 hybrid-REST API.
 
         - Resources are plural nouns (`/decks`, `/readings`); items are `/{id}`.
         - `GET` reads, `POST` creates (→`201`) or runs a command, `PUT` replaces,
@@ -88,6 +90,43 @@ use Psr\Log\LoggerInterface;
         new OAS\Property(property: 'y', schema: new OAS\Schema(description: 'Card center, % of the canvas height.', type: 'number', maximum: 100, minimum: 0)),
         new OAS\Property(property: 'rotation', schema: new OAS\Schema(description: 'Degrees, 0–359.', type: 'integer', maximum: 359, minimum: 0)),
         new OAS\Property(property: 'description', schema: new OAS\Schema(description: 'What the position asks about, e.g. "What stands in your way" — never what a card means. Trimmed; absent when it has none.', type: 'string', maxLength: 280)),
+    ]
+)]
+// The same slot as a client may send it, read by Tarot\Service\SpreadInput.
+#[OAS\Schema(
+    component: 'SpreadPositionInput',
+    description: 'One card slot of a layout being saved. Null counts as left out.',
+    properties: [
+        new OAS\Property(property: 'order', schema: new OAS\Schema(description: '1-based: the nth card drawn goes here.', type: 'integer', nullable: true)),
+        new OAS\Property(property: 'title', schema: new OAS\Schema(description: 'The slot\'s label, e.g. "Past". Trimmed.', type: 'string', maxLength: SpreadInput::TITLE_MAX, nullable: true)),
+        new OAS\Property(property: 'x', schema: new OAS\Schema(description: 'Card center, % of the canvas width; 50 when left out.', type: 'number', maximum: 100, minimum: 0, nullable: true)),
+        new OAS\Property(property: 'y', schema: new OAS\Schema(description: 'Card center, % of the canvas height; 50 when left out.', type: 'number', maximum: 100, minimum: 0, nullable: true)),
+        new OAS\Property(property: 'rotation', schema: new OAS\Schema(description: 'Degrees, either way round; stored as 0–359.', type: 'integer', nullable: true)),
+        new OAS\Property(property: 'description', schema: new OAS\Schema(description: 'What the position asks about. Trimmed.', type: 'string', maxLength: SpreadInput::DESCRIPTION_MAX, nullable: true)),
+    ]
+)]
+// What both ways of making a reading take beside the cards (ReadingService::buildOwnerOptions).
+#[OAS\Schema(
+    component: 'NewReadingOptions',
+    description: "What a new reading may be given beside its cards. `expires_in_days` is a guest's and the rest a signed-in reader's; one that isn't theirs is ignored.",
+    properties: [
+        new OAS\Property(property: 'reading_name', schema: new OAS\Schema(type: 'string', maxLength: ReadingInput::NAME_MAX, nullable: true)),
+        new OAS\Property(property: 'reading_notes', schema: new OAS\Schema(type: 'string', maxLength: ReadingInput::NOTES_MAX, nullable: true)),
+        new OAS\Property(property: 'hide_user', schema: new OAS\Schema(description: "Show \"Guest\" for the reader's name.", type: 'boolean', nullable: true)),
+        new OAS\Property(property: 'question', schema: new OAS\Schema(type: 'string', maxLength: ReadingInput::QUESTION_MAX, nullable: true)),
+        new OAS\Property(property: 'querent', schema: new OAS\Schema(type: 'string', maxLength: ReadingInput::QUERENT_MAX, nullable: true)),
+        new OAS\Property(property: 'tags', schema: new OAS\Schema(ref: '#/components/schemas/ReadingTags')),
+        new OAS\Property(property: 'visibility', schema: new OAS\Schema(description: 'Who can open it; link when left out. `password` needs a `password`.', type: 'string', enum: ['link', 'password', 'private', null], nullable: true)),
+        new OAS\Property(property: 'password', schema: new OAS\Schema(description: 'At least ' . ReadingInput::PASSWORD_MIN . ' characters. Sent without `visibility`, it makes it a password reading.', type: 'string', nullable: true)),
+        new OAS\Property(property: 'expires_in_days', schema: new OAS\Schema(description: 'When to delete it; after the usual year when left out.', type: 'integer', enum: [...ReadingInput::EXPIRY_DAYS, null], nullable: true)),
+    ]
+)]
+#[OAS\Schema(
+    component: 'ReadingTags',
+    description: 'A list, or one comma-separated string: at most ' . ReadingInput::TAGS_MAX . ', of at most ' . ReadingInput::TAG_MAX . ' characters each. Stored lower-case, a leading # dropped, repeats merged.',
+    oneOf: [
+        new OAS\Schema(type: 'array', items: new OAS\Schema\Items(type: 'string')),
+        new OAS\Schema(type: 'string', nullable: true),
     ]
 )]
 // What a reading holds (its reading_info JSON) and the two shapes the reading
@@ -359,9 +398,8 @@ use Psr\Log\LoggerInterface;
         new OAS\Schema(ref: '#/components/schemas/ProblemDetails'),
         new OAS\Schema(
             type: 'object',
-            required: ['error'],
             properties: [
-                new OAS\Property(property: 'error', schema: new OAS\Schema(description: 'The OAuth error code.', type: 'string', enum: ['invalid_grant'])),
+                new OAS\Property(property: 'error', schema: new OAS\Schema(description: "The OAuth error code; absent when the body wasn't a JSON object.", type: 'string', enum: ['invalid_grant'])),
             ]
         ),
     ]

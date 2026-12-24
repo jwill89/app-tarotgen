@@ -131,7 +131,7 @@ The plugin shows the site's own images: the 400 px WebP copy (`assets/decks/{dec
 
 ## Backend it talks to
 
-PHP **8.5 / Slim 4** on one DigitalOcean droplet — **Apache (event MPM) + PHP-FPM**, SQLite (WAL),
+PHP **8.6 / Slim 4** on one DigitalOcean droplet — **Apache (event MPM) + PHP-FPM**, SQLite (WAL),
 behind **Cloudflare**. The plugin calls `/decks`, `/spreads`, `/readings/*`, `/account/readings`, `/card-reports` and the `/plugin/*` code exchanges; browse the live reference at
 [`/api/docs`](https://tarotgen.io/api/docs).
 

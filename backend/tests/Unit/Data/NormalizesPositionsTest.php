@@ -108,12 +108,10 @@ final class NormalizesPositionsTest extends TestCase
         $result = $this->normalize([
             ['description' => '  What stands in your way  '],
             ['description' => str_repeat('é', 300)],
-            ['description' => 42],
         ]);
 
         $this->assertSame('What stands in your way', $result[0]['description'] ?? null);
         $this->assertSame(str_repeat('é', 280), $result[1]['description'] ?? null);
-        $this->assertSame('42', $result[2]['description'] ?? null);
     }
 
     public function testABlankOrNonTextDescriptionIsLeftOut(): void
@@ -121,6 +119,7 @@ final class NormalizesPositionsTest extends TestCase
         $result = $this->normalize([
             ['description' => '   '],
             ['description' => ['a', 'list']],
+            ['description' => 42],
             ['description' => null],
             [],
         ]);

@@ -51,7 +51,7 @@ shared/     shared-tooling — git submodule: the lint, test, CI and deploy piec
 
 ## Quickstart (local dev)
 
-Requires Node 26+ (the LTS; `frontend/.nvmrc`), PHP 8.5+, Composer, and the
+Requires Node 26+ (the LTS; `frontend/.nvmrc`), PHP 8.6+, Composer, and the
 FontAwesome Pro registry token in your user `~/.npmrc` (the tracked
 `frontend/.npmrc` names the registry; see `AGENTS.md` §6). Fetch the submodule
 once (`git submodule update --init`, or clone with `--recurse-submodules`) and

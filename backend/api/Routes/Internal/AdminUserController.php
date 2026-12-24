@@ -11,6 +11,7 @@ use Tarot\Repository\UserRepository;
 use Tarot\Service\AccountProtection;
 use Tarot\Service\AuthService;
 use Tarot\Structure\User;
+use Tarot\Utility\Input;
 use Tarot\Utility\Session;
 use OpenApi\Spec as OAS;
 
@@ -88,7 +89,7 @@ class AdminUserController extends AbstractController
     )]
     public function activateUser(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $user_id = (int) ($args['user_id'] ?? 0);
+        $user_id = Input::id($args['user_id'] ?? null);
 
         if ($user_id < 1 || $this->users->findById($user_id) === null) {
             return Problem::respond($response, 404, 'User not found');
@@ -115,10 +116,9 @@ class AdminUserController extends AbstractController
             new OAS\Parameter(name: 'user_id', in: 'path', required: true, schema: new OAS\Schema(type: 'integer')),
         ],
         requestBody: new OAS\RequestBody(
-            required: true,
             content: new OAS\MediaType\Json(
                 properties: [
-                    new OAS\Property(property: 'is_admin', schema: new OAS\Schema(type: 'boolean')),
+                    new OAS\Property(property: 'is_admin', schema: new OAS\Schema(description: 'Unchanged when left out or null.', type: 'boolean', nullable: true)),
                 ]
             )
         ),
@@ -130,11 +130,12 @@ class AdminUserController extends AbstractController
             ),
             new OAS\Response(response: 403, description: 'Removing your own admin flag, or a protected account\'s'),
             new OAS\Response(response: 404, description: 'User not found'),
+            new OAS\Response(response: 422, description: 'The admin flag is not true or false'),
         ]
     )]
     public function updateUser(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $user_id = (int) ($args['user_id'] ?? 0);
+        $user_id = Input::id($args['user_id'] ?? null);
         $target  = $user_id < 1 ? null : $this->users->findById($user_id);
 
         if ($target === null) {
@@ -143,8 +144,8 @@ class AdminUserController extends AbstractController
 
         $params = $this->parsedBody($request);
 
-        if (array_key_exists('is_admin', $params)) {
-            $isAdmin = (bool) $params['is_admin'];
+        if (isset($params['is_admin'])) {
+            $isAdmin = Input::bool($params['is_admin'], 'body.is_admin');
 
             $refusal = $target->is_admin && !$isAdmin ? $this->protection->refuseDemotion($this->adminId(), $target) : null;
             if ($refusal !== null) {
@@ -188,7 +189,7 @@ class AdminUserController extends AbstractController
     )]
     public function resendActivation(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $user_id = (int) ($args['user_id'] ?? 0);
+        $user_id = Input::id($args['user_id'] ?? null);
 
         $result = $this->auth->resendActivation($user_id);
 
@@ -230,7 +231,7 @@ class AdminUserController extends AbstractController
     )]
     public function deleteUser(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $user_id = (int) ($args['user_id'] ?? 0);
+        $user_id = Input::id($args['user_id'] ?? null);
         $target  = $user_id < 1 ? null : $this->users->findById($user_id);
 
         if ($target === null) {

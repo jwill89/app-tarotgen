@@ -116,6 +116,8 @@ final class AccountReadingFiltersTest extends HttpTestCase
         yield 'to' => ['to=yesterday', 'to must be a date, as YYYY-MM-DD.'];
         yield 'backwards' => ['from=2026-03-10&to=2026-03-01', 'from must be on or before to.'];
         yield 'time zone' => ['from=2026-03-01&tz=Mars/Olympus', 'tz must be a time zone, such as Europe/London.'];
+        yield 'a time zone with a null byte' => ['tz=UT%00C', 'tz must be a time zone, such as Europe/London.'];
+        yield 'a day with a null byte' => ['from=2026-03%00-01', 'from must be a date, as YYYY-MM-DD.'];
         yield 'daily' => ['daily=sometimes', 'daily must be only or exclude.'];
         yield 'a list' => ['tag[]=career&tag[]=love', 'tag must be sent once, as text.'];
     }

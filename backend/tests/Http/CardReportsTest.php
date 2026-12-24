@@ -81,10 +81,10 @@ final class CardReportsTest extends HttpTestCase
     public function testIncompleteReportsAreRefused(): void
     {
         $missingCard = $this->post('/card-reports', ['deck_id' => $this->deckId]);
-        $this->assertSame('A valid deck and card are required.', $this->assertProblem(422, $missingCard));
+        $this->assertSame('card_id must be a whole number from 0 to 400.', $this->assertProblem(422, $missingCard));
 
         $noSuchCard = $this->post('/card-reports', ['deck_id' => $this->deckId, 'card_id' => Deck::MAX_CARD_ID + 1]);
-        $this->assertSame('A valid deck and card are required.', $this->assertProblem(422, $noSuchCard));
+        $this->assertProblem(422, $noSuchCard);
         $this->assertSame(['body.card_id'], array_keys($this->problemErrors($noSuchCard)));
 
         $missingDeck = $this->post('/card-reports', ['card_id' => 1]);

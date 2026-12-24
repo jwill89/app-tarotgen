@@ -69,7 +69,7 @@ class DailyCardController extends AbstractController
                 properties: [
                     new OAS\Property(property: 'day', schema: new OAS\Schema(description: 'The local date, YYYY-MM-DD.', type: 'string', format: 'date', examples: ['2026-11-07'])),
                     new OAS\Property(property: 'deck_id', schema: new OAS\Schema(type: 'integer')),
-                    new OAS\Property(property: 'use_reversals', schema: new OAS\Schema(description: 'Off when omitted.', type: 'boolean')),
+                    new OAS\Property(property: 'use_reversals', schema: new OAS\Schema(description: 'Off when omitted.', type: 'boolean', nullable: true)),
                 ]
             )
         ),

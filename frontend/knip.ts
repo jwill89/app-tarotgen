@@ -12,6 +12,8 @@ const config: KnipConfig = {
     // Generated from backend/openapi.json; its unused exports are the generator's.
     'src/types/api.generated.ts',
   ],
+  // PHP serves the end-to-end runs (e2e/server) and comes from no package.
+  ignoreBinaries: ['php'],
   compilers: {
     // Bulma is pulled in by Sass @use, which Knip doesn't read: hand it the same
     // specifiers as imports (Sass built-ins like `sass:math` aren't packages).

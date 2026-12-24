@@ -9,6 +9,7 @@ use Slim\Http\Response;
 use Tarot\Exception\NameTakenException;
 use Tarot\Repository\SpreadCategoryRepository;
 use OpenApi\Spec as OAS;
+use Tarot\Utility\Input;
 
 /**
  * The spread library's categories: add, rename, reorder, remove.
@@ -133,7 +134,7 @@ class AdminSpreadCategoryController extends AbstractController
         }
 
         try {
-            $category = $this->categories->rename((int) ($args['category_id'] ?? 0), $name);
+            $category = $this->categories->rename(Input::id($args['category_id'] ?? null), $name);
         } catch (NameTakenException) {
             return Problem::respond($response, 409, self::NAME_TAKEN);
         }
@@ -199,7 +200,7 @@ class AdminSpreadCategoryController extends AbstractController
     )]
     public function delete(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $categoryId = (int) ($args['category_id'] ?? 0);
+        $categoryId = Input::id($args['category_id'] ?? null);
         if ($this->categories->delete($categoryId)) {
             return $response->withStatus(204);
         }
@@ -233,9 +234,7 @@ class AdminSpreadCategoryController extends AbstractController
      */
     private static function name(array $params): string
     {
-        $name = $params['name'] ?? null;
-
-        return is_scalar($name) ? trim((string) $name) : '';
+        return trim(Input::string($params['name'] ?? null, 'body.name'));
     }
 
     /** Why $name can't be a category's name; null when it can. */

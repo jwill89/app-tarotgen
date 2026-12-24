@@ -323,6 +323,15 @@ final class PasswordResetTest extends HttpTestCase
         $this->assertJsonResponse(200, $this->signIn('another new passphrase'));
     }
 
+    public function testAnAddressThatIsNoEmailIsRefusedSoATypoIsNotMistakenForASentLink(): void
+    {
+        foreach (['', 'reader', 'reader@'] as $email) {
+            $refused = $this->forgot($email);
+            $this->assertSame('Please enter a valid email address.', $this->assertDocumentedProblem('post', '/auth/forgot-password', 422, $refused));
+            $this->assertSame(['body.email'], array_keys($this->problemErrors($refused)));
+        }
+    }
+
     private function createUserWithPassword(bool $active = true): void
     {
         $user = $this->createUser(self::EMAIL, active: $active);

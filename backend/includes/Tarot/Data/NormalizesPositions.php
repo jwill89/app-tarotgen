@@ -2,8 +2,6 @@
 
 namespace Tarot\Data;
 
-use Tarot\Utility\Input;
-
 /**
  * Shared sanitizer for spread position payloads, used by SpreadData,
  * PendingSpreadData and UserSpreadData so the official, submitted and personal
@@ -44,13 +42,13 @@ trait NormalizesPositions
 
             $position = [
                 'order'    => (int) ($p['order'] ?? 0),
-                'title'    => mb_substr(trim(Input::string($p['title'] ?? null)), 0, self::TITLE_MAX_LENGTH),
-                'x'        => max(0.0, min(100.0, round((float) ($p['x'] ?? 50), 2))),
-                'y'        => max(0.0, min(100.0, round((float) ($p['y'] ?? 50), 2))),
+                'title'    => self::positionText($p['title'] ?? null, self::TITLE_MAX_LENGTH),
+                'x'        => clamp(round((float) ($p['x'] ?? 50), 2), 0.0, 100.0),
+                'y'        => clamp(round((float) ($p['y'] ?? 50), 2), 0.0, 100.0),
                 'rotation' => $rotation,
             ];
 
-            $description = mb_substr(trim(Input::string($p['description'] ?? null)), 0, self::DESCRIPTION_MAX_LENGTH);
+            $description = self::positionText($p['description'] ?? null, self::DESCRIPTION_MAX_LENGTH);
             if ($description !== '') {
                 $position['description'] = $description;
             }
@@ -59,5 +57,11 @@ trait NormalizesPositions
         }
 
         return $out;
+    }
+
+    /** Text trimmed and cut to $max characters; '' for anything that isn't text. */
+    private static function positionText(mixed $value, int $max): string
+    {
+        return is_string($value) ? mb_substr(trim($value), 0, $max) : '';
     }
 }

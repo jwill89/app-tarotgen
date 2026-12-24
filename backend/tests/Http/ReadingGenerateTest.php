@@ -73,6 +73,42 @@ final class ReadingGenerateTest extends HttpTestCase
         $this->assertSame(0, $this->rowCount('readings'));
     }
 
+    public function testAFormsTextIsReadAsTheFlagsAndNumbersItNames(): void
+    {
+        $response = $this->postForm('/readings/generate', [
+            'deck_id' => (string) $this->deckId, 'number_of_cards' => '3', 'spread_id' => '', 'use_reversals' => 'false', 'use_additional_cards' => 'true',
+        ]);
+
+        $info = $this->assertJsonResponse(201, $response)['reading_info'] ?? null;
+        $this->assertIsArray($info);
+        $this->assertSame([false, false, false], array_column($info['draw'], 'reversed'));
+    }
+
+    /**
+     * @return iterable<string,array{string,mixed,string}>
+     */
+    public static function valuesOfTheWrongKind(): iterable
+    {
+        yield 'a flag that is another word' => ['use_reversals', 'maybe', 'use_reversals must be true or false.'];
+        yield 'a count that is no number' => ['number_of_cards', 'many', 'number_of_cards must be a whole number.'];
+        yield 'a spread that is no number' => ['spread_id', 'celtic', 'spread_id must be a whole number of 0 or more.'];
+        yield 'a list for text' => ['position_titles', ['Past'], 'position_titles must be text.'];
+        // A guest's question is ignored, but what the field takes is the same for everyone.
+        yield 'a number for text a guest cannot set' => ['question', 5, 'question must be text.'];
+        yield 'an audience a guest cannot choose' => ['visibility', 5, 'Choose who can open the reading: link, password or private.'];
+        yield 'a list for a password a guest cannot set' => ['password', ['abcd'], 'password must be text.'];
+    }
+
+    #[DataProvider('valuesOfTheWrongKind')]
+    public function testAValueOfTheWrongKindIsRefusedNotReadAsAnother(string $field, mixed $value, string $error): void
+    {
+        $response = $this->post('/readings/generate', ['deck_id' => $this->deckId, $field => $value]);
+
+        $this->assertSame($error, $this->assertDocumentedProblem('post', '/readings/generate', 422, $response));
+        $this->assertSame(["body.{$field}"], array_keys($this->problemErrors($response)));
+        $this->assertSame(0, $this->rowCount('readings'));
+    }
+
     public function testASignedInReadingKeepsItsOwnersOptions(): void
     {
         $owner = $this->createUser('owner@example.test');

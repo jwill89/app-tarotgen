@@ -17,6 +17,7 @@ use Tarot\Structure\UserSpread;
 use Tarot\Utility\RateLimiter;
 use Tarot\Utility\Session;
 use OpenApi\Spec as OAS;
+use Tarot\Utility\Input;
 
 class SpreadController extends AbstractController
 {
@@ -84,9 +85,9 @@ class SpreadController extends AbstractController
             content: new OAS\MediaType\Json(
                 required: ['name', 'positions'],
                 properties: [
-                    new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'description', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'positions', schema: new OAS\Schema(description: 'The spread draws one card for each.', type: 'array', items: new OAS\Schema\Items(ref: '#/components/schemas/SpreadPosition'), maxItems: SpreadInput::POSITIONS_MAX, minItems: 1)),
+                    new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string', maxLength: SpreadInput::NAME_MAX)),
+                    new OAS\Property(property: 'description', schema: new OAS\Schema(description: 'Markdown.', type: 'string', nullable: true)),
+                    new OAS\Property(property: 'positions', schema: new OAS\Schema(description: 'The spread draws one card for each.', type: 'array', items: new OAS\Schema\Items(ref: '#/components/schemas/SpreadPositionInput'), maxItems: SpreadInput::POSITIONS_MAX, minItems: 1)),
                 ]
             )
         ),
@@ -125,6 +126,7 @@ class SpreadController extends AbstractController
             if (SpreadInput::name($params['name'] ?? null) === '') {
                 return Problem::invalid($response, 'body.name', $required);
             }
+            SpreadInput::description($params['description'] ?? null);
             SpreadInput::layout($params['positions'] ?? null, $required);
         } catch (ApiException $e) {
             return Problem::fromException($response, $e);
@@ -166,7 +168,7 @@ class SpreadController extends AbstractController
     )]
     public function copySpread(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $copy = $this->copies->copyToAccount((int) ($args['spread_id'] ?? 0), $this->authUserId($request));
+        $copy = $this->copies->copyToAccount(Input::id($args['spread_id'] ?? null), $this->authUserId($request));
 
         if (!($copy instanceof UserSpread)) {
             return Problem::respond($response, 404, 'Spread not found.');

@@ -13,14 +13,16 @@ site='<site folder>'
 data='<data folder>'
 account='<service user>'
 
-# PHP 8.5 and the extensions the app and its packages need (ctype, filter, iconv, openssl,
+# PHP 8.6 and the extensions the app and its packages need (ctype, filter, iconv, openssl,
 # pdo and session come with PHP itself), the tools the deploy runs, and Apache's modules.
-apt-get install -y php8.5-fpm php8.5-curl php8.5-gd php8.5-gmp php8.5-mbstring php8.5-sqlite3 php8.5-xml composer sqlite3
+apt-get install -y php8.6-fpm php8.6-curl php8.6-gd php8.6-gmp php8.6-mbstring php8.6-sqlite3 php8.6-xml composer sqlite3
+update-alternatives --set php /usr/bin/php8.6
 a2enmod rewrite headers ssl remoteip setenvif http2 proxy_fcgi
 
 # PHP-FPM's pools share one cache of compiled files; this has it check that a pool's account may read a file before handing it over.
-grep -qs '^opcache.validate_permission=1' /etc/php/8.5/fpm/conf.d/99-site-accounts.ini \
-  || { echo 'opcache.validate_permission=1' > /etc/php/8.5/fpm/conf.d/99-site-accounts.ini && systemctl restart php8.5-fpm; }
+grep -qs '^opcache.validate_permission=1' /etc/php/8.6/fpm/conf.d/99-site-accounts.ini \
+  || { echo 'opcache.validate_permission=1' > /etc/php/8.6/fpm/conf.d/99-site-accounts.ini && systemctl restart php8.6-fpm; }
+systemctl enable --now php8.6-fpm
 
 # The site's account: a locked system account with a group of its own, no home and no shell.
 id -u "$account" >/dev/null 2>&1 || useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$account"
@@ -290,7 +292,7 @@ Run only the lines for the parts that went wrong. The previous vhost comes back 
 
 ## Logs
 
-- PHP and Apache errors: `/var/log/apache2/error.log` (`AH01071 … PHP message:` lines) and `/var/log/php8.5-fpm.log`, beside the droplet's other sites': filter by `<site folder>`. Requests: `/var/log/apache2/access.log`.
+- PHP and Apache errors: `/var/log/apache2/error.log` (`AH01071 … PHP message:` lines) and `/var/log/php8.6-fpm.log`, beside the droplet's other sites': filter by `<site folder>`. Requests: `/var/log/apache2/access.log`.
 - The daily backup: `journalctl -u tarotgen-backup`.
 - Retention: `journalctl -t tarotgen-retention` (a run, or a skip when that day's backup is missing).
 - A deploy prints its own steps; the host keeps nothing of them beyond the release it recorded (`~/.shared-deploy/tarotgen-backend` and `-frontend` of the SSH user).

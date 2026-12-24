@@ -177,7 +177,8 @@ final class ReadingInput
     public static function access(array $params, bool $hasPassword = false): array
     {
         $visibility = self::visibility($params['visibility'] ?? null);
-        $password = is_scalar($params['password'] ?? null) ? (string) $params['password'] : '';
+        $password = Input::string($params['password'] ?? null, 'body.password');
+        $remove = Input::bool($params['remove_password'] ?? null, 'body.remove_password');
 
         if ($visibility === 'private' || $visibility === 'link') {
             return ['is_private' => $visibility === 'private', 'password_hash' => null];
@@ -185,7 +186,7 @@ final class ReadingInput
 
         if ($visibility === null) {
             // No visibility sent, so the password fields decide: removing wins over a password sent alongside.
-            if (Input::bool($params['remove_password'] ?? null)) {
+            if ($remove) {
                 return ['password_hash' => null];
             }
             if ($password === '') {
@@ -232,10 +233,14 @@ final class ReadingInput
         };
 
         $tzName = self::queryString($query, 'tz');
+        $noZone = new ApiException('tz must be a time zone, such as Europe/London.', 422, location: 'query.tz');
+        if (str_contains($tzName, "\0")) {
+            throw $noZone; // DateTimeZone throws an Error on one, not an Exception
+        }
         try {
             $zone = new DateTimeZone($tzName === '' ? 'UTC' : $tzName);
         } catch (Exception) {
-            throw new ApiException('tz must be a time zone, such as Europe/London.', 422, location: 'query.tz');
+            throw $noZone;
         }
         $from = self::localDay($query, 'from', $zone);
         $to = self::localDay($query, 'to', $zone);
@@ -288,11 +293,7 @@ final class ReadingInput
             return null;
         }
 
-        $date = DateTimeImmutable::createFromFormat('!Y-m-d', $day, $zone);
-        if ($date === false || $date->format('Y-m-d') !== $day) {
-            throw new ApiException("{$name} must be a date, as YYYY-MM-DD.", 422, location: "query.{$name}");
-        }
-
-        return $date;
+        return Clock::day($day, $zone)
+            ?? throw new ApiException("{$name} must be a date, as YYYY-MM-DD.", 422, location: "query.{$name}");
     }
 }

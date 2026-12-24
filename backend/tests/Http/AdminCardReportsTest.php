@@ -60,6 +60,9 @@ final class AdminCardReportsTest extends HttpTestCase
 
         $all = $this->assertJsonResponse(200, $this->get('/admin/card-reports?show_resolved=1'));
         $this->assertSame(['The Magician', 'The High Priestess', 'The Empress'], array_column($all, 'card_name'));
+
+        $unclear = $this->get('/admin/card-reports?show_resolved=yes');
+        $this->assertSame('show_resolved must be 0 or 1.', $this->assertDocumentedProblem('get', '/admin/card-reports', 422, $unclear));
     }
 
     public function testResolvingAReportClosesItUntilItIsReopened(): void

@@ -7,6 +7,7 @@ use Routes\Problem;
 use Slim\Http\ServerRequest as Request;
 use Slim\Http\Response;
 use Tarot\Repository\ReadingRepository;
+use Tarot\Utility\Input;
 use OpenApi\Spec as OAS;
 
 /**
@@ -24,8 +25,8 @@ class AdminReadingController extends AbstractController
         tags: ['Admin · Readings'],
         security: [new OAS\Security\Requirement(scheme: 'sessionCookie')],
         parameters: [
-            new OAS\Parameter(name: 'limit', in: 'query', required: false, schema: new OAS\Schema(type: 'integer')),
-            new OAS\Parameter(name: 'offset', in: 'query', required: false, schema: new OAS\Schema(type: 'integer')),
+            new OAS\Parameter(name: 'limit', in: 'query', required: false, description: 'Page size, 50 when left out. Below 1 counts as 1.', schema: new OAS\Schema(type: 'integer')),
+            new OAS\Parameter(name: 'offset', in: 'query', required: false, description: 'How many readings to skip. Below 0 counts as 0.', schema: new OAS\Schema(type: 'integer')),
         ],
         responses: [
             new OAS\Response(
@@ -40,13 +41,14 @@ class AdminReadingController extends AbstractController
                     type: 'object'
                 )
             ),
+            new OAS\Response(response: 422, description: 'limit or offset is not a whole number'),
         ]
     )]
     public function getReadings(Request $request, Response $response): Response|ResponseInterface
     {
         $params = $request->getQueryParams();
-        $limit  = max(1, (int) ($params['limit'] ?? 50));
-        $offset = max(0, (int) ($params['offset'] ?? 0));
+        $limit  = max(1, Input::int($params['limit'] ?? 50, PHP_INT_MIN, PHP_INT_MAX, 'query.limit', 'limit'));
+        $offset = max(0, Input::int($params['offset'] ?? 0, PHP_INT_MIN, PHP_INT_MAX, 'query.offset', 'offset'));
 
         return $response->withJson($this->readings->listAll($limit, $offset));
     }

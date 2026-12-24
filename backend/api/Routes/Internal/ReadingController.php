@@ -58,6 +58,7 @@ class ReadingController extends AbstractController
         . 'session, or a linked plugin\'s account token) needs either a passed challenge in `turnstile_token` (a signed-out '
         . 'visitor), or an unlinked plugin\'s draw key as `Authorization: Bearer tg_dk_…` (POST /plugin/draw-keys/token). '
         . 'When it isn\'t, nothing beyond the reading is required.';
+    private const string TURNSTILE_DOC = "A passed challenge's token, from a signed-out visitor when Turnstile is configured.";
     private const string DRAW_REFUSED_DOC = 'or, with Turnstile on, neither a signed-in user nor a draw key nor a passed '
         . 'challenge ("' . self::CAPTCHA_FAILED . '"; from a plugin too old for draw keys: "' . self::PLUGIN_NEEDS_KEY . '")';
     private const string DRAW_CREDENTIAL_DOC = 'With Turnstile on: a draw key that is unknown or revoked ("' . self::KEY_INVALID
@@ -150,11 +151,9 @@ class ReadingController extends AbstractController
             new OAS\Parameter(name: 'reading_id', in: 'path', required: true, schema: new OAS\Schema(type: 'string')),
         ],
         requestBody: new OAS\RequestBody(
-            required: true,
-            content: new OAS\MediaType\Json(
-                required: ['password'],
-                properties: [new OAS\Property(property: 'password', schema: new OAS\Schema(type: 'string'))]
-            )
+            content: new OAS\MediaType\Json(properties: [
+                new OAS\Property(property: 'password', schema: new OAS\Schema(description: "Not needed for a reading that has none, or the requester's own.", type: 'string', nullable: true)),
+            ])
         ),
         responses: [
             new OAS\Response(
@@ -164,6 +163,7 @@ class ReadingController extends AbstractController
             ),
             new OAS\Response(response: 403, description: 'Incorrect password'),
             new OAS\Response(response: 404, description: "InvalidReadingID: no such reading, one past its expiry, or someone else's private reading"),
+            new OAS\Response(response: 422, description: 'The password is not text'),
             new OAS\Response(response: 429, description: 'Too many password attempts: 10/IP/minute, every attempt counted'),
         ]
     )]
@@ -181,6 +181,7 @@ class ReadingController extends AbstractController
         }
         $limiter->hit($ip);
 
+        $password   = Input::string($this->parsedBody($request)['password'] ?? null, 'body.password');
         $reading_id = $args['reading_id'] ?? '';
         $reading    = $reading_id !== '' ? $this->readings->get($reading_id) : null;
 
@@ -199,8 +200,7 @@ class ReadingController extends AbstractController
                 ->withHeader('Cache-Control', 'private, no-store');
         }
 
-        $password = (string) (($this->parsedBody($request))['password'] ?? '');
-        $unlock   = $this->readings->unlock($reading_id, $password);
+        $unlock = $this->readings->unlock($reading_id, $password);
         if ($unlock === null) {
             return Problem::respond($response, 403, 'Incorrect password.');
         }
@@ -221,15 +221,20 @@ class ReadingController extends AbstractController
         summary: 'Generate a random reading from a draw spec',
         tags: ['Readings'],
         requestBody: new OAS\RequestBody(
-            required: true,
-            description: 'Draw spec: deck, spread or card count, and options. A `user_spread_id` counts only for '
-                . 'its owner (signed in, or by plugin token): anyone else\'s is ignored, like an id that does not exist. '
-                . 'A signed-in reader may also send `reading_name`, `reading_notes`, `hide_user`, `question` (up to 500 '
-                . 'characters), `querent` (up to 100), `tags` (a list, or one comma-separated string: at most 10, of at most '
-                . '30 characters each; stored lower-case) and `visibility` (link, password with `password`, or private); a '
-                . 'guest\'s are ignored. A guest may send `expires_in_days` (1, 7 or 30) to have the reading deleted then '
-                . 'instead of after the usual year; a signed-in reader\'s is ignored. ' . self::DRAW_ACCESS_DOC,
-            content: new OAS\MediaType\Json(type: 'object')
+            description: 'Draw spec: deck, spread or card count, and options. Null counts as left out. ' . self::DRAW_ACCESS_DOC,
+            content: new OAS\MediaType\Json(schema: new OAS\Schema(allOf: [
+                new OAS\Schema(ref: '#/components/schemas/NewReadingOptions'),
+                new OAS\Schema(properties: [
+                    new OAS\Property(property: 'deck_id', schema: new OAS\Schema(description: 'The first deck (1) when left out.', type: 'integer', nullable: true)),
+                    new OAS\Property(property: 'number_of_cards', schema: new OAS\Schema(description: '1 when left out. At most what the deck holds: more are not drawn. A spread sets its own.', type: 'integer', nullable: true)),
+                    new OAS\Property(property: 'spread_id', schema: new OAS\Schema(description: 'A public spread. One that no longer exists is ignored, as 0 is.', type: 'integer', minimum: 0, nullable: true)),
+                    new OAS\Property(property: 'user_spread_id', schema: new OAS\Schema(description: "A personal spread, for its owner alone (signed in, or by plugin token): anyone else's is ignored, like an id that does not exist.", type: 'integer', minimum: 0, nullable: true)),
+                    new OAS\Property(property: 'position_titles', schema: new OAS\Schema(description: "The spread's positions renamed: a JSON array of titles, in order, a blank one keeping its own.", type: 'string', nullable: true)),
+                    new OAS\Property(property: 'use_reversals', schema: new OAS\Schema(description: 'Off when left out.', type: 'boolean', nullable: true)),
+                    new OAS\Property(property: 'use_additional_cards', schema: new OAS\Schema(description: "Draw from the deck's extra cards too. Off when left out.", type: 'boolean', nullable: true)),
+                    new OAS\Property(property: 'turnstile_token', schema: new OAS\Schema(description: self::TURNSTILE_DOC, type: 'string', nullable: true)),
+                ]),
+            ]))
         ),
         responses: [
             new OAS\Response(
@@ -280,9 +285,29 @@ class ReadingController extends AbstractController
         tags: ['Readings'],
         requestBody: new OAS\RequestBody(
             required: true,
-            description: 'The deck, a name and the cards with their positions, plus the same owner options as '
-                . 'POST /readings/generate (a signed-in reader\'s) or expiry (a guest\'s). ' . self::DRAW_ACCESS_DOC,
-            content: new OAS\MediaType\Json(type: 'object')
+            description: 'The deck, a name and the cards with their positions, and options. Null counts as left out. ' . self::DRAW_ACCESS_DOC,
+            content: new OAS\MediaType\Json(schema: new OAS\Schema(allOf: [
+                new OAS\Schema(ref: '#/components/schemas/NewReadingOptions'),
+                new OAS\Schema(
+                    required: ['deck_id', 'cards'],
+                    properties: [
+                        new OAS\Property(property: 'deck_id', schema: new OAS\Schema(type: 'integer')),
+                        new OAS\Property(property: 'name', schema: new OAS\Schema(description: "The layout's name; \"Custom Reading\" when left out.", type: 'string', maxLength: 100, nullable: true)),
+                        new OAS\Property(property: 'cards', schema: new OAS\Schema(description: 'Each card once, in the order laid out.', type: 'array', items: new OAS\Schema\Items(
+                            required: ['card_id'],
+                            properties: [
+                                new OAS\Property(property: 'card_id', schema: new OAS\Schema(description: "The card's number in the deck, extra cards after the system's.", type: 'integer', minimum: 1)),
+                                new OAS\Property(property: 'reversed', schema: new OAS\Schema(type: 'boolean', nullable: true)),
+                                new OAS\Property(property: 'title', schema: new OAS\Schema(description: "The position's label.", type: 'string', maxLength: SpreadInput::TITLE_MAX, nullable: true)),
+                                new OAS\Property(property: 'x', schema: new OAS\Schema(description: 'Card center, % of the canvas width; 50 when left out.', type: 'number', maximum: 100, minimum: 0, nullable: true)),
+                                new OAS\Property(property: 'y', schema: new OAS\Schema(description: 'Card center, % of the canvas height; 50 when left out.', type: 'number', maximum: 100, minimum: 0, nullable: true)),
+                                new OAS\Property(property: 'rotation', schema: new OAS\Schema(description: 'Degrees, either way round; stored as 0–359.', type: 'integer', nullable: true)),
+                            ]
+                        ), minItems: 1)),
+                        new OAS\Property(property: 'turnstile_token', schema: new OAS\Schema(description: self::TURNSTILE_DOC, type: 'string', nullable: true)),
+                    ]
+                ),
+            ]))
         ),
         responses: [
             new OAS\Response(
@@ -332,8 +357,8 @@ class ReadingController extends AbstractController
             content: new OAS\MediaType\Json(
                 required: ['positions'],
                 properties: [
-                    new OAS\Property(property: 'positions', schema: new OAS\Schema(type: 'array', items: new OAS\Schema\Items(ref: '#/components/schemas/SpreadPosition'))),
-                    new OAS\Property(property: 'spread_name', schema: new OAS\Schema(type: 'string', maxLength: 100)),
+                    new OAS\Property(property: 'positions', schema: new OAS\Schema(description: "One for each drawn card, in the order drawn. Their `order` is ignored, and so is their `description`: a position that keeps its title keeps the spread's own.", type: 'array', items: new OAS\Schema\Items(ref: '#/components/schemas/SpreadPositionInput'), minItems: 1)),
+                    new OAS\Property(property: 'spread_name', schema: new OAS\Schema(type: 'string', maxLength: 100, nullable: true)),
                 ]
             )
         ),
@@ -394,6 +419,7 @@ class ReadingController extends AbstractController
         $existingSpread = is_array($info['spread'] ?? null) ? $info['spread'] : null;
         try {
             $spreadName = Input::text($params['spread_name'] ?? null, 100, 'body.spread_name');
+            SpreadInput::positions($positions);
         } catch (ApiException $e) {
             return Problem::fromException($response, $e);
         }
@@ -408,12 +434,12 @@ class ReadingController extends AbstractController
                 return Problem::invalid($response, "body.positions[{$idx}]", 'Invalid position data.');
             }
 
-            $rotation = (int) ($pos['rotation'] ?? 0) % 360;
-            if ($rotation < 0) {
-                $rotation += 360;
-            }
-
             try {
+                $rotation = SpreadInput::whole($pos['rotation'] ?? null, "body.positions[{$idx}].rotation") % 360;
+                if ($rotation < 0) {
+                    $rotation += 360;
+                }
+
                 $snapped = [
                     'order'    => $idx + 1,
                     'title'    => SpreadInput::title($pos['title'] ?? null, "body.positions[{$idx}].title"),
@@ -466,7 +492,11 @@ class ReadingController extends AbstractController
         parameters: [
             new OAS\Parameter(name: 'reading_id', in: 'path', required: true, schema: new OAS\Schema(type: 'string')),
         ],
-        requestBody: new OAS\RequestBody(content: new OAS\MediaType\Json(type: 'object')),
+        requestBody: new OAS\RequestBody(content: new OAS\MediaType\Json(properties: [
+            new OAS\Property(property: 'count', schema: new OAS\Schema(description: '1 when left out. At most what is left in the deck: more are not drawn.', type: 'integer', nullable: true)),
+            new OAS\Property(property: 'use_reversals', schema: new OAS\Schema(description: 'Off when left out.', type: 'boolean', nullable: true)),
+            new OAS\Property(property: 'use_additional_cards', schema: new OAS\Schema(description: "Draw from the deck's extra cards too. Off when left out.", type: 'boolean', nullable: true)),
+        ])),
         responses: [
             new OAS\Response(
                 response: 200,
@@ -636,6 +666,7 @@ class ReadingController extends AbstractController
      */
     private function refuseDraw(Request $request, Response $response, ?int $userId): ?ResponseInterface
     {
+        $token = Input::string($this->parsedBody($request)['turnstile_token'] ?? null, 'body.turnstile_token');
         if ($userId !== null || !$this->turnstile->isConfigured()) {
             return null;
         }
@@ -657,7 +688,7 @@ class ReadingController extends AbstractController
         }
 
         $ip = $this->clientIp($request);
-        if ($this->turnstile->verify((string) ($this->parsedBody($request)['turnstile_token'] ?? ''), $ip)) {
+        if ($this->turnstile->verify($token, $ip)) {
             return null;
         }
 

@@ -12,7 +12,6 @@ use Tarot\Service\GoogleAccounts;
 use Tarot\Service\GoogleOAuthService;
 use Tarot\Service\SignInMethods;
 use Tarot\Structure\User;
-use Tarot\Utility\Input;
 use Tarot\Utility\Session;
 use OpenApi\Spec as OAS;
 
@@ -52,14 +51,15 @@ class GoogleAuthController extends AbstractController
                 name: 'intent',
                 in: 'query',
                 required: false,
-                schema: new OAS\Schema(type: 'string', enum: ['login', 'register', 'link'])
+                description: '`login`, `register` or `link`. Anything else counts as `login`.',
+                schema: new OAS\Schema(type: 'string')
             ),
             new OAS\Parameter(
                 name: 'redirect',
-                description: 'For `login` and `register`: the page of this site to go to once signed in, as a path starting with one `/`. Anything else counts as the home page.',
+                description: 'For `login` and `register`: the page of this site to go to once signed in, as a path starting with one `/`, of at most 2,000 characters after it. Anything else counts as the home page.',
                 in: 'query',
                 required: false,
-                schema: new OAS\Schema(type: 'string', maxLength: 2001)
+                schema: new OAS\Schema(type: 'string')
             ),
         ],
         responses: [
@@ -142,8 +142,8 @@ class GoogleAuthController extends AbstractController
         $this->startSession();
 
         $params = $request->getQueryParams();
-        $code   = Input::string($params['code'] ?? null);
-        $state  = Input::string($params['state'] ?? null);
+        $code   = self::text($params['code'] ?? null);
+        $state  = self::text($params['state'] ?? null);
 
         // What the flow started with, good for one callback: the CSRF state, what
         // it was for, and where it goes on to.
@@ -161,7 +161,7 @@ class GoogleAuthController extends AbstractController
 
         if ($code === '') {
             // User canceled or Google returned an error.
-            return $refuse(Input::string($params['error'] ?? 'OAuth was canceled.'));
+            return $refuse(self::text($params['error'] ?? 'OAuth was canceled.'));
         }
 
         // Exchange code for access token.
@@ -275,6 +275,12 @@ class GoogleAuthController extends AbstractController
     private static function returnPath(mixed $value): string
     {
         return is_string($value) && preg_match(self::RETURN_PATH, $value) === 1 ? $value : '/';
+    }
+
+    /** A query value, '' when it isn't text: a page the browser went to redirects whatever it was sent. */
+    private static function text(mixed $value): string
+    {
+        return is_string($value) ? $value : '';
     }
 
     private function startSession(): void

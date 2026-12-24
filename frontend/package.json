@@ -1,7 +1,7 @@
 {
   "name": "tarot-site",
   "private": true,
-  "version": "6.3.3",
+  "version": "6.4.0",
   "license": "UNLICENSED",
   "type": "module",
   "engines": {
@@ -25,6 +25,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
+    "test:api": "playwright test -c playwright.api.config.ts",
     "gen:types": "npx --yes openapi-typescript@^7 ../backend/openapi.json -o src/types/api.generated.ts",
     "gen:check": "npm run gen:types && git diff --exit-code src/types/api.generated.ts"
   },
@@ -69,6 +70,9 @@
     "vue-tsc": "3.4.3"
   },
   "overrides": {
+    "htmlparser2": {
+      "domutils": "^4.1.0"
+    },
     "js-beautify": {
       "editorconfig": "^4.0.3",
       "glob": "^14.0.6"

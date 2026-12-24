@@ -15,6 +15,7 @@ use Tarot\Service\SpreadInput;
 use Tarot\Structure\PendingSpread;
 use Tarot\Structure\Spread;
 use OpenApi\Spec as OAS;
+use Tarot\Utility\Input;
 
 /**
  * Public spreads, and the user submissions waiting to become one.
@@ -74,7 +75,7 @@ class AdminSpreadController extends AbstractController
     )]
     public function getSpread(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $spread = $this->spreads->get((int) ($args['spread_id'] ?? 0));
+        $spread = $this->spreads->get(Input::id($args['spread_id'] ?? null));
 
         if (!($spread instanceof Spread)) {
             return Problem::respond($response, 404, 'Spread not found');
@@ -93,10 +94,10 @@ class AdminSpreadController extends AbstractController
             content: new OAS\MediaType\Json(
                 required: ['name', 'positions'],
                 properties: [
-                    new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'description', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'positions', schema: new OAS\Schema(type: 'array', items: new OAS\Schema\Items(ref: '#/components/schemas/SpreadPosition'), maxItems: SpreadInput::POSITIONS_MAX, minItems: 1)),
-                    new OAS\Property(property: 'category_id', schema: new OAS\Schema(description: 'Its library category; the first category when left out.', type: 'integer')),
+                    new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string', maxLength: SpreadInput::NAME_MAX)),
+                    new OAS\Property(property: 'description', schema: new OAS\Schema(description: 'Markdown.', type: 'string', nullable: true)),
+                    new OAS\Property(property: 'positions', schema: new OAS\Schema(type: 'array', items: new OAS\Schema\Items(ref: '#/components/schemas/SpreadPositionInput'), maxItems: SpreadInput::POSITIONS_MAX, minItems: 1)),
+                    new OAS\Property(property: 'category_id', schema: new OAS\Schema(description: 'Its library category; the first category when left out.', type: 'integer', nullable: true)),
                 ]
             )
         ),
@@ -117,6 +118,7 @@ class AdminSpreadController extends AbstractController
             if (SpreadInput::name($params['name'] ?? null) === '') {
                 return Problem::invalid($response, 'body.name', 'Name is required');
             }
+            SpreadInput::description($params['description'] ?? null);
             SpreadInput::layout($params['positions'] ?? null, self::NEEDS_POSITIONS);
 
             return $this->knownCategory($params)
@@ -144,10 +146,10 @@ class AdminSpreadController extends AbstractController
             required: true,
             content: new OAS\MediaType\Json(
                 properties: [
-                    new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'description', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'positions', schema: new OAS\Schema(type: 'array', items: new OAS\Schema\Items(ref: '#/components/schemas/SpreadPosition'), maxItems: SpreadInput::POSITIONS_MAX, minItems: 1)),
-                    new OAS\Property(property: 'category_id', schema: new OAS\Schema(description: 'Move it to another library category.', type: 'integer')),
+                    new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string', maxLength: SpreadInput::NAME_MAX)),
+                    new OAS\Property(property: 'description', schema: new OAS\Schema(description: 'Markdown.', type: 'string', nullable: true)),
+                    new OAS\Property(property: 'positions', schema: new OAS\Schema(type: 'array', items: new OAS\Schema\Items(ref: '#/components/schemas/SpreadPositionInput'), maxItems: SpreadInput::POSITIONS_MAX, minItems: 1)),
+                    new OAS\Property(property: 'category_id', schema: new OAS\Schema(description: 'Move it to another library category.', type: 'integer', nullable: true)),
                 ]
             )
         ),
@@ -163,7 +165,7 @@ class AdminSpreadController extends AbstractController
     )]
     public function updateSpread(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $spread_id = (int) ($args['spread_id'] ?? 0);
+        $spread_id = Input::id($args['spread_id'] ?? null);
         $params = $this->parsedBody($request);
 
         // A rename may not blank the name, any more than a create may leave it out.
@@ -171,6 +173,7 @@ class AdminSpreadController extends AbstractController
             if (array_key_exists('name', $params) && SpreadInput::name($params['name']) === '') {
                 return Problem::invalid($response, 'body.name', 'Name is required');
             }
+            SpreadInput::description($params['description'] ?? null);
             if (array_key_exists('positions', $params)) {
                 SpreadInput::layout($params['positions'], self::NEEDS_POSITIONS);
             }
@@ -213,7 +216,7 @@ class AdminSpreadController extends AbstractController
     )]
     public function deleteSpread(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        if (!$this->spreads->delete((int) ($args['spread_id'] ?? 0))) {
+        if (!$this->spreads->delete(Input::id($args['spread_id'] ?? null))) {
             return Problem::respond($response, 404, 'Spread not found');
         }
 
@@ -255,7 +258,7 @@ class AdminSpreadController extends AbstractController
             required: false,
             content: new OAS\MediaType\Json(
                 properties: [
-                    new OAS\Property(property: 'category_id', schema: new OAS\Schema(description: 'The library category to publish it in; the first category when left out.', type: 'integer')),
+                    new OAS\Property(property: 'category_id', schema: new OAS\Schema(description: 'The library category to publish it in; the first category when left out.', type: 'integer', nullable: true)),
                 ]
             )
         ),
@@ -271,7 +274,7 @@ class AdminSpreadController extends AbstractController
     )]
     public function approvePendingSpread(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $pending_id = (int) ($args['pending_id'] ?? 0);
+        $pending_id = Input::id($args['pending_id'] ?? null);
 
         if (!($this->pendingSpreads->get($pending_id) instanceof PendingSpread)) {
             return Problem::respond($response, 404, 'Pending spread not found');
@@ -286,7 +289,7 @@ class AdminSpreadController extends AbstractController
         try {
             $spread = $this->pendingSpreads->approve(
                 $pending_id,
-                is_numeric($categoryId) ? (int) $categoryId : null
+                $categoryId === null ? null : Input::id($categoryId)
             );
         } catch (UnknownReferenceException) {
             return Problem::invalid($response, 'body.category_id', self::UNKNOWN_CATEGORY);
@@ -317,7 +320,7 @@ class AdminSpreadController extends AbstractController
     )]
     public function rejectPendingSpread(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        if (!$this->pendingSpreads->reject((int) ($args['pending_id'] ?? 0))) {
+        if (!$this->pendingSpreads->reject(Input::id($args['pending_id'] ?? null))) {
             return Problem::respond($response, 404, 'Pending spread not found');
         }
 
@@ -337,6 +340,6 @@ class AdminSpreadController extends AbstractController
             return true;
         }
 
-        return is_numeric($categoryId) && $this->categories->find((int) $categoryId) !== null;
+        return $this->categories->find(Input::id($categoryId)) !== null;
     }
 }

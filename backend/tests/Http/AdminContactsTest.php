@@ -38,6 +38,9 @@ final class AdminContactsTest extends HttpTestCase
         $all = $this->assertJsonResponse(200, $this->get('/admin/contacts?show_read=1'));
         $this->assertSame(['New', 'Handled', 'Old'], array_column($all, 'message'));
         $this->assertSame([0, 1, 0], array_column($all, 'is_read'));
+
+        $unclear = $this->get('/admin/contacts?show_read=yes');
+        $this->assertSame('show_read must be 0 or 1.', $this->assertDocumentedProblem('get', '/admin/contacts', 422, $unclear));
     }
 
     public function testASignedInSenderIsShownByTheirAccount(): void
@@ -77,6 +80,7 @@ final class AdminContactsTest extends HttpTestCase
         $id = $this->message('Hello', '2026-01-01T09:00:00Z', read: true);
 
         $this->assertSame(['success' => true], $this->assertJsonResponse(200, $this->request('PATCH', "/admin/contacts/{$id}", ['message' => 'Edited'])));
+        $this->assertJsonResponse(200, $this->request('PATCH', "/admin/contacts/{$id}", ['is_read' => null]));
 
         $this->assertSame([['message' => 'Hello', 'is_read' => 1]], $this->rows('SELECT message, is_read FROM contacts'));
     }

@@ -11,6 +11,8 @@
  */
 
 return new PhpCsFixer\Config()
+    // PHP CS Fixer 3.95 stops on a PHP newer than 8.5 without this; it can go once it supports 8.6.
+    ->setUnsupportedPhpVersionAllowed(true)
     ->setRules([
         ...require __DIR__ . '/../shared/lint/php/php-cs-fixer-rules.php',
         '@PHP8x5Migration' => true,

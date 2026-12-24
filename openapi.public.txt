@@ -1,0 +1,150 @@
+# Every field a visitor who isn't signed in can be sent, from the API's OpenAPI document.
+# `task shared:api:public` fails when the two differ, and with `-- -Update` writes this file.
+# Before adding a field here, make sure anyone at all may see it.
+
+Deck.additional_cards
+Deck.approved
+Deck.artist
+Deck.card_aspect_h
+Deck.card_aspect_w
+Deck.deck_id
+Deck.deck_system_id
+Deck.name
+Deck.purchase_url
+Deck.submitted_by # left out for anyone but an admin
+Deck.system_short_name
+Deck.system_total_cards
+Deck.usable
+DeckSystem.approved
+DeckSystem.deck_system_id
+DeckSystem.name
+DeckSystem.short_name
+DeckSystem.submitted_by # left out for anyone but an admin
+DeckSystem.total_cards
+DeckSystemCard.advice
+DeckSystemCard.card_id
+DeckSystemCard.deck_system_id
+DeckSystemCard.keywords
+DeckSystemCard.meaning
+DeckSystemCard.name
+DeckSystemCard.reversed_advice
+DeckSystemCard.reversed_keywords
+DeckSystemCard.reversed_meaning
+DeckSystemWithCards.cards
+DrawCard.card_id
+DrawCard.card_name
+DrawCard.reversed
+GET /config (200).turnstile_sitekey
+GET /decks/{deck_id}/cards (200)[].card_id
+GET /decks/{deck_id}/cards (200)[].name
+InvalidGrant.error
+LockedReading.locked
+LockedReading.reading_id
+LockedReading.reading_name
+POST /auth/activate (200).message
+POST /auth/activate (200).success
+POST /auth/forgot-password (200).message
+POST /auth/forgot-password (200).reset_link # never in production
+POST /auth/forgot-password (200).success
+POST /auth/login (200).success
+POST /auth/login (200).user
+POST /auth/logout (200).success
+POST /auth/passkeys/login (200).success
+POST /auth/passkeys/login (200).user
+POST /auth/passkeys/login/options (200).publicKey
+POST /auth/passkeys/login/options (200).publicKey.* (any)
+POST /auth/register (201).activation_link # never in production
+POST /auth/register (201).message
+POST /auth/register (201).success
+POST /auth/reset-password (200).message
+POST /auth/reset-password (200).success
+POST /card-reports (200).status
+POST /card-reports (201).status
+POST /contacts (201).success
+POST /plugin/draw-keys/authorize (200).redirect_uri
+POST /plugin/draw-keys/token (200).key
+POST /plugin/token (200).display_name
+POST /plugin/token (200).scope
+POST /plugin/token (200).token
+POST /plugin/token (200).token_type
+POST /spreads (201).success
+PUT /readings/{reading_id}/placement (200).reading_id
+PUT /readings/{reading_id}/placement (200).success
+ProblemDetails.detail
+ProblemDetails.errors
+ProblemDetails.exception # never in production
+ProblemDetails.exception[].code # never in production
+ProblemDetails.exception[].file # never in production
+ProblemDetails.exception[].line # never in production
+ProblemDetails.exception[].message # never in production
+ProblemDetails.exception[].type # never in production
+ProblemDetails.status
+ProblemDetails.title
+ProblemDetails.type
+ProblemFieldError.location
+ProblemFieldError.message
+Reading.daily_card_day
+Reading.expires_at
+Reading.hide_user
+Reading.is_final
+Reading.password_protected
+Reading.querent
+Reading.question
+Reading.reading_id
+Reading.reading_info
+Reading.reading_name
+Reading.reading_notes
+Reading.reading_time
+Reading.tags
+Reading.user_id
+Reading.visibility
+ReadingInfo.deck_id
+ReadingInfo.draw
+ReadingInfo.origin
+ReadingInfo.spread
+ReadingView.can_arrange
+ReadingView.can_draw_more
+ReadingView.expires_at
+ReadingView.hide_user
+ReadingView.is_final
+ReadingView.is_owner
+ReadingView.locked
+ReadingView.querent
+ReadingView.question
+ReadingView.reader
+ReadingView.reading_id
+ReadingView.reading_info
+ReadingView.reading_name
+ReadingView.reading_notes
+ReadingView.reading_time
+ReadingView.tags
+ReadingView.visibility
+Spread.card_count
+Spread.category_id
+Spread.category_name
+Spread.category_sort_order
+Spread.description
+Spread.name
+Spread.positions
+Spread.spread_id
+SpreadPosition.description
+SpreadPosition.order
+SpreadPosition.rotation
+SpreadPosition.title
+SpreadPosition.x
+SpreadPosition.y
+SpreadSnapshot.description
+SpreadSnapshot.name
+SpreadSnapshot.positions
+SpreadSnapshot.spread_id
+User.display_name
+User.email
+User.google_linked
+User.has_passkeys
+User.has_password
+User.is_active
+User.is_admin
+User.last_login_at
+User.password_login_disabled
+User.registered_at
+User.user_id

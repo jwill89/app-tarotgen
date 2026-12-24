@@ -77,7 +77,7 @@ class DeckController extends AbstractController
             return $this->cacheable($response->withJson($data), true);
         }
 
-        $deck = $this->visibleDeck((int) $deck_id);
+        $deck = $this->visibleDeck(Input::id($deck_id));
         if ($deck === null) {
             return Problem::respond($response, 404, 'InvalidDeckID');
         }
@@ -116,7 +116,7 @@ class DeckController extends AbstractController
     )]
     public function getDeckCards(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $deck = $this->visibleDeck((int) ($args['deck_id'] ?? 0));
+        $deck = $this->visibleDeck(Input::id($args['deck_id'] ?? null));
         if ($deck === null) {
             return Problem::respond($response, 404, 'InvalidDeckID');
         }
@@ -148,9 +148,9 @@ class DeckController extends AbstractController
                 properties: [
                     new OAS\Property(property: 'name', schema: new OAS\Schema(type: 'string')),
                     new OAS\Property(property: 'artist', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'purchase_url', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'deck_system_id', schema: new OAS\Schema(description: 'One of GET /deck-systems; the first system (1) when left out.', type: 'integer')),
-                    new OAS\Property(property: 'additional_cards', schema: new OAS\Schema(type: 'integer', maximum: Deck::MAX_ADDITIONAL_CARDS, minimum: 0)),
+                    new OAS\Property(property: 'purchase_url', schema: new OAS\Schema(type: 'string', nullable: true)),
+                    new OAS\Property(property: 'deck_system_id', schema: new OAS\Schema(description: 'One of GET /deck-systems; the first system (1) when left out.', type: 'integer', nullable: true)),
+                    new OAS\Property(property: 'additional_cards', schema: new OAS\Schema(type: 'integer', maximum: Deck::MAX_ADDITIONAL_CARDS, minimum: 0, nullable: true)),
                 ]
             )
         ),
@@ -183,8 +183,8 @@ class DeckController extends AbstractController
 
         $params = $this->parsedBody($request);
 
-        $name   = trim(Input::string($params['name'] ?? null));
-        $artist = trim(Input::string($params['artist'] ?? null));
+        $name   = trim(Input::string($params['name'] ?? null, 'body.name'));
+        $artist = trim(Input::string($params['artist'] ?? null, 'body.artist'));
 
         if ($name === '' || $artist === '') {
             return Problem::respond(
@@ -202,7 +202,7 @@ class DeckController extends AbstractController
             $fields = DeckInput::deck([
                 'name'             => $name,
                 'artist'           => $artist,
-                'purchase_url'     => trim(Input::string($params['purchase_url'] ?? null)),
+                'purchase_url'     => trim(Input::string($params['purchase_url'] ?? null, 'body.purchase_url')),
                 'deck_system_id'   => $params['deck_system_id'] ?? 1,
                 'additional_cards' => $params['additional_cards'] ?? 0,
                 'approved'         => false,

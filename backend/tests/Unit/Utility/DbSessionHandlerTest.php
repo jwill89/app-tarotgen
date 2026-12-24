@@ -279,4 +279,13 @@ final class DbSessionHandlerTest extends TestCase
             @unlink($logFile);
         }
     }
+
+    public function testANewSessionIdIsRandomAndUnknownToTheStore(): void
+    {
+        $id = $this->handler->create_sid();
+
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{32}$/', $id);
+        $this->assertNotSame($id, $this->handler->create_sid());
+        $this->assertFalse($this->handler->validateId($id));
+    }
 }

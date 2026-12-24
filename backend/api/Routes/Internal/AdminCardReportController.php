@@ -11,6 +11,7 @@ use Tarot\Repository\DeckRepository;
 use Tarot\Service\CardImageService;
 use Tarot\Structure\Deck;
 use OpenApi\Spec as OAS;
+use Tarot\Utility\Input;
 
 /**
  * Card image problems reported from the lightbox, and their resolution.
@@ -33,7 +34,8 @@ class AdminCardReportController extends AbstractController
                 name: 'show_resolved',
                 in: 'query',
                 required: false,
-                schema: new OAS\Schema(type: 'integer')
+                description: 'Set to "1" to include resolved reports',
+                schema: new OAS\Schema(type: 'string', enum: ['0', '1'])
             ),
         ],
         responses: [
@@ -42,13 +44,17 @@ class AdminCardReportController extends AbstractController
                 description: 'Array of card reports',
                 content: new OAS\MediaType\Json(type: 'array', items: new OAS\Schema\Items(ref: '#/components/schemas/CardReport'))
             ),
+            new OAS\Response(response: 422, description: 'show_resolved is not 0 or 1'),
         ]
     )]
     public function getCardReports(Request $request, Response $response): Response|ResponseInterface
     {
-        $includeResolved = ($request->getQueryParams()['show_resolved'] ?? '0') === '1';
+        $asked = $request->getQueryParams()['show_resolved'] ?? '0';
+        if (!in_array($asked, ['0', '1'], true)) {
+            return Problem::invalid($response, 'query.show_resolved', 'show_resolved must be 0 or 1.');
+        }
 
-        return $response->withJson($this->cardReports->get($includeResolved));
+        return $response->withJson($this->cardReports->get($asked === '1'));
     }
 
     /**
@@ -63,8 +69,7 @@ class AdminCardReportController extends AbstractController
             new OAS\Parameter(name: 'report_id', in: 'path', required: true, schema: new OAS\Schema(type: 'integer')),
         ],
         requestBody: new OAS\RequestBody(
-            required: true,
-            content: new OAS\MediaType\Json(properties: [new OAS\Property(property: 'resolved', schema: new OAS\Schema(type: 'boolean'))])
+            content: new OAS\MediaType\Json(properties: [new OAS\Property(property: 'resolved', schema: new OAS\Schema(description: 'Unchanged when left out or null.', type: 'boolean', nullable: true))])
         ),
         responses: [
             new OAS\Response(
@@ -73,12 +78,12 @@ class AdminCardReportController extends AbstractController
                 content: new OAS\MediaType\Json(required: ['success'], properties: [new OAS\Property(property: 'success', schema: new OAS\Schema(type: 'boolean'))])
             ),
             new OAS\Response(response: 404, description: 'Report not found'),
-            new OAS\Response(response: 422, description: 'Invalid report ID'),
+            new OAS\Response(response: 422, description: 'Invalid report ID, or resolved is not true or false'),
         ]
     )]
     public function updateCardReport(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $reportId = (int) ($args['report_id'] ?? 0);
+        $reportId = Input::id($args['report_id'] ?? null);
 
         if ($reportId < 1) {
             return Problem::invalid($response, 'path.report_id', 'Invalid report ID');
@@ -90,8 +95,8 @@ class AdminCardReportController extends AbstractController
 
         $params = $this->parsedBody($request);
 
-        if (array_key_exists('resolved', $params)) {
-            $this->cardReports->setResolved($reportId, (bool) $params['resolved']);
+        if (isset($params['resolved'])) {
+            $this->cardReports->setResolved($reportId, Input::bool($params['resolved'], 'body.resolved'));
         }
 
         return $response->withJson(['success' => true]);
@@ -127,7 +132,7 @@ class AdminCardReportController extends AbstractController
     )]
     public function regenerateCard(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $reportId = (int) ($args['report_id'] ?? 0);
+        $reportId = Input::id($args['report_id'] ?? null);
 
         if ($reportId < 1) {
             return Problem::invalid($response, 'path.report_id', 'Invalid report ID');

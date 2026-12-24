@@ -276,6 +276,9 @@ final class ReadingChangesTest extends HttpTestCase
             'body.positions[1].y'     => [[[], ['y' => -1]], null],
             'body.positions[0].title' => [[['title' => str_repeat('t', 101)], []], null],
             'body.positions[1]'       => [[[], 'not a position'], null],
+            // Neither is used, but neither may be sent as something else.
+            'body.positions[0].order'       => [[['order' => ['first']], []], null],
+            'body.positions[1].description' => [[[], ['description' => 5]], null],
             'body.spread_name'        => [[[], []], str_repeat('s', 101)],
         ];
 

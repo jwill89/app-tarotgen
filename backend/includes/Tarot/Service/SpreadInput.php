@@ -57,6 +57,8 @@ final class SpreadInput
                 throw new ApiException('Invalid position data.', 422, location: $at);
             }
 
+            self::whole($position['order'] ?? null, "{$at}.order");
+            self::whole($position['rotation'] ?? null, "{$at}.rotation");
             self::title($position['title'] ?? null, "{$at}.title");
             Input::text($position['description'] ?? null, self::DESCRIPTION_MAX, "{$at}.description");
             self::coordinate($position['x'] ?? null, "{$at}.x");
@@ -72,6 +74,16 @@ final class SpreadInput
     public static function name(mixed $value, string $location = 'body.name'): string
     {
         return Input::text($value, self::NAME_MAX, $location);
+    }
+
+    /**
+     * A spread's description, as it was sent: '' when there is none.
+     *
+     * @throws ApiException 422 for anything but text.
+     */
+    public static function description(mixed $value): string
+    {
+        return Input::string($value, 'body.description');
     }
 
     /**
@@ -92,7 +104,7 @@ final class SpreadInput
      */
     public static function coordinate(mixed $value, string $location): float
     {
-        if ($value === null || $value === '') {
+        if ($value === null) {
             return 50.0;
         }
 
@@ -103,5 +115,15 @@ final class SpreadInput
         }
 
         return $rounded;
+    }
+
+    /**
+     * A position's place in the order or its turn in degrees; 0 when it is absent.
+     *
+     * @throws ApiException 422 for anything but a whole number.
+     */
+    public static function whole(mixed $value, string $location): int
+    {
+        return Input::int($value ?? 0, PHP_INT_MIN, PHP_INT_MAX, $location, substr($location, (int) strrpos($location, '.') + 1));
     }
 }

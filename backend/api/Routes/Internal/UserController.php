@@ -9,6 +9,7 @@ use Slim\Http\Response;
 use Tarot\Config\Env;
 use Tarot\Repository\UserRepository;
 use Tarot\Service\AuthService;
+use Tarot\Service\PasswordPolicy;
 use Tarot\Service\TurnstileService;
 use Tarot\Utility\RateLimiter;
 use Tarot\Utility\Input;
@@ -56,7 +57,7 @@ class UserController extends AbstractController
                 required: ['email', 'display_name'],
                 properties: [
                     new OAS\Property(property: 'email', schema: new OAS\Schema(type: 'string', format: 'email')),
-                    new OAS\Property(property: 'display_name', schema: new OAS\Schema(type: 'string')),
+                    new OAS\Property(property: 'display_name', schema: new OAS\Schema(type: 'string', maxLength: 30, minLength: 3)),
                 ]
             )
         ),
@@ -89,8 +90,8 @@ class UserController extends AbstractController
         }
 
         $params      = $this->parsedBody($request);
-        $email       = Input::string($params['email'] ?? null);
-        $displayName = Input::string($params['display_name'] ?? null);
+        $email       = Input::string($params['email'] ?? null, 'body.email');
+        $displayName = Input::string($params['display_name'] ?? null, 'body.display_name');
 
         $result = $this->auth->register($email, $displayName);
 
@@ -132,7 +133,7 @@ class UserController extends AbstractController
                 required: ['token', 'password'],
                 properties: [
                     new OAS\Property(property: 'token', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'password', schema: new OAS\Schema(type: 'string', format: 'password', minLength: 12)),
+                    new OAS\Property(property: 'password', schema: new OAS\Schema(type: 'string', format: 'password', maxLength: PasswordPolicy::MAX_LENGTH, minLength: PasswordPolicy::MIN_LENGTH)),
                 ]
             )
         ),
@@ -154,8 +155,8 @@ class UserController extends AbstractController
     public function activate(Request $request, Response $response): Response|ResponseInterface
     {
         $params   = $this->parsedBody($request);
-        $token    = Input::string($params['token'] ?? null);
-        $password = Input::string($params['password'] ?? null);
+        $token    = Input::string($params['token'] ?? null, 'body.token');
+        $password = Input::string($params['password'] ?? null, 'body.password');
 
         $result = $this->auth->activate($token, $password);
 
@@ -175,7 +176,7 @@ class UserController extends AbstractController
 
     #[OAS\Operation\Post(
         path: '/auth/forgot-password',
-        summary: 'Begin a password reset (always answers 200 — no account enumeration). Rate-limited: 5/IP/hour.',
+        summary: 'Begin a password reset (the same answer whether or not the account exists). Rate-limited: 5/IP/hour.',
         tags: ['Authentication'],
         requestBody: new OAS\RequestBody(
             required: true,
@@ -194,6 +195,7 @@ class UserController extends AbstractController
                     ]
                 )
             ),
+            new OAS\Response(response: 422, description: 'Not an email address'),
             new OAS\Response(response: 429, description: 'Rate limit exceeded: 5 requests/IP/hour'),
         ]
     )]
@@ -207,7 +209,10 @@ class UserController extends AbstractController
         }
 
         $params = $this->parsedBody($request);
-        $email  = Input::string($params['email'] ?? null);
+        $email  = trim(Input::string($params['email'] ?? null, 'body.email'));
+        if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            return Problem::invalid($response, 'body.email', 'Please enter a valid email address.');
+        }
 
         $result = $this->auth->requestPasswordReset($email);
 
@@ -241,8 +246,8 @@ class UserController extends AbstractController
                 required: ['token', 'password'],
                 properties: [
                     new OAS\Property(property: 'token', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'password', schema: new OAS\Schema(type: 'string', format: 'password')),
-                    new OAS\Property(property: 'remove_other_sign_ins', schema: new OAS\Schema(description: 'Also remove every passkey and unlink Google, for an owner who thinks someone else got into the account.', type: 'boolean', default: false)),
+                    new OAS\Property(property: 'password', schema: new OAS\Schema(type: 'string', format: 'password', maxLength: PasswordPolicy::MAX_LENGTH, minLength: PasswordPolicy::MIN_LENGTH)),
+                    new OAS\Property(property: 'remove_other_sign_ins', schema: new OAS\Schema(description: 'Also remove every passkey and unlink Google, for an owner who thinks someone else got into the account.', type: 'boolean', default: false, nullable: true)),
                 ]
             )
         ),
@@ -264,10 +269,10 @@ class UserController extends AbstractController
     public function resetPassword(Request $request, Response $response): Response|ResponseInterface
     {
         $params   = $this->parsedBody($request);
-        $token    = Input::string($params['token'] ?? null);
-        $password = Input::string($params['password'] ?? null);
+        $token    = Input::string($params['token'] ?? null, 'body.token');
+        $password = Input::string($params['password'] ?? null, 'body.password');
 
-        $result = $this->auth->resetPassword($token, $password, Input::bool($params['remove_other_sign_ins'] ?? null));
+        $result = $this->auth->resetPassword($token, $password, Input::bool($params['remove_other_sign_ins'] ?? null, 'body.remove_other_sign_ins'));
 
         if ($result['status'] === 'weak') {
             return Problem::invalid($response, 'body.password', $result['error'] ?? 'Password is too weak.');
@@ -294,8 +299,8 @@ class UserController extends AbstractController
                 properties: [
                     new OAS\Property(property: 'email', schema: new OAS\Schema(type: 'string', format: 'email')),
                     new OAS\Property(property: 'password', schema: new OAS\Schema(type: 'string', format: 'password')),
-                    new OAS\Property(property: 'remember_me', schema: new OAS\Schema(type: 'boolean')),
-                    new OAS\Property(property: 'turnstile_token', schema: new OAS\Schema(type: 'string', description: 'Required when Turnstile is configured')),
+                    new OAS\Property(property: 'remember_me', schema: new OAS\Schema(type: 'boolean', nullable: true)),
+                    new OAS\Property(property: 'turnstile_token', schema: new OAS\Schema(type: 'string', description: 'Required when Turnstile is configured', nullable: true)),
                 ]
             )
         ),
@@ -327,17 +332,15 @@ class UserController extends AbstractController
         }
 
         $params     = $this->parsedBody($request);
-        $email      = Input::string($params['email'] ?? null);
-        $password   = Input::string($params['password'] ?? null);
-        $rememberMe = Input::bool($params['remember_me'] ?? null);
+        $email      = Input::string($params['email'] ?? null, 'body.email');
+        $password   = Input::string($params['password'] ?? null, 'body.password');
+        $rememberMe = Input::bool($params['remember_me'] ?? null, 'body.remember_me');
 
         // Bot/abuse guard: when Turnstile is configured, a valid challenge token
         // is required before we even check credentials.
-        if ($this->turnstile->isConfigured()) {
-            $token = Input::string($params['turnstile_token'] ?? null);
-            if (!$this->turnstile->verify($token, $ip)) {
-                return Problem::invalid($response, 'body.turnstile_token', 'Captcha verification failed. Please try again.');
-            }
+        $token = Input::string($params['turnstile_token'] ?? null, 'body.turnstile_token');
+        if ($this->turnstile->isConfigured() && !$this->turnstile->verify($token, $ip)) {
+            return Problem::invalid($response, 'body.turnstile_token', 'Captcha verification failed. Please try again.');
         }
 
         // An email nobody has counts the same, so the limit doesn't say who has

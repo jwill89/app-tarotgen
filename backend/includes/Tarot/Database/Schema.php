@@ -126,6 +126,8 @@ final class Schema
 
     private static function run(PDO $db, string $sql): PDOStatement
     {
+        // Runs only on the empty database build() makes, whose table names the migrations gave.
+        /** @psalm-suppress TaintedSql */
         $stmt = $db->query($sql);
         if ($stmt === false) {
             throw new RuntimeException('Query failed: ' . $sql);

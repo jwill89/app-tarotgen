@@ -155,7 +155,6 @@ final class SpreadsTest extends HttpTestCase
             ['order' => 1, 'title' => 'Here', 'description' => '  What stands in your way  '],
             ['order' => 2, 'title' => 'There', 'description' => str_repeat('a', 280)],
             ['order' => 3, 'title' => 'Blank', 'description' => '   '],
-            ['order' => 4, 'title' => 'Odd', 'description' => ['not', 'text']],
         ]]));
 
         $stored = $this->rows('SELECT positions FROM pending_spreads')[0]['positions'];
@@ -164,9 +163,8 @@ final class SpreadsTest extends HttpTestCase
         $this->assertIsArray($positions);
         $this->assertSame('What stands in your way', $positions[0]['description']);
         $this->assertSame(str_repeat('a', 280), $positions[1]['description']);
-        // None stored for a blank or non-text description: a position without one.
+        // None stored for a blank description: a position without one.
         $this->assertArrayNotHasKey('description', $positions[2]);
-        $this->assertArrayNotHasKey('description', $positions[3]);
     }
 
     public function testASignedInReaderCopiesASpreadIntoTheirOwn(): void

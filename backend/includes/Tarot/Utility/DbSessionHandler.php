@@ -4,6 +4,7 @@ namespace Tarot\Utility;
 
 use PDO;
 use SessionHandlerInterface;
+use SessionIdInterface;
 use SessionUpdateTimestampHandlerInterface;
 use Throwable;
 
@@ -37,7 +38,7 @@ use Throwable;
  * it ended saves nothing (write()): putting the row back would sign in again
  * whoever the password change, the reset or the sign-out just shut out.
  */
-final class DbSessionHandler implements SessionHandlerInterface, SessionUpdateTimestampHandlerInterface
+final class DbSessionHandler implements SessionHandlerInterface, SessionIdInterface, SessionUpdateTimestampHandlerInterface
 {
     /**
      * Slide an idle session's stored expiry at most once every WRITE_THROTTLE
@@ -64,6 +65,17 @@ final class DbSessionHandler implements SessionHandlerInterface, SessionUpdateTi
     public function close(): bool
     {
         return true;
+    }
+
+    /**
+     * A new session's id: 128 random bits, as PHP's own ids hold. PHP 8.6 warns
+     * about a handler without this. Not session_create_id(), which would call back
+     * here while a session is active.
+     */
+    #[\Override]
+    public function create_sid(): string
+    {
+        return bin2hex(random_bytes(16));
     }
 
     /** Return the stored payload for a live session, or '' (new/expired). */

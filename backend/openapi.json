@@ -2,7 +2,7 @@
     "openapi": "3.1.0",
     "info": {
         "title": "TarotGen.io API",
-        "description": "The backend for **TarotGen.io** — a PHP 8.5 / Slim 4 hybrid-REST API.\n\n- Resources are plural nouns (`/decks`, `/readings`); items are `/{id}`.\n- `GET` reads, `POST` creates (→`201`) or runs a command, `PUT` replaces,\n  `PATCH` applies a partial update / flag toggle, `DELETE` removes (→`204`).\n- State transitions that aren't a plain field-set are `POST …/{id}/{verb}`\n  (e.g. `…/finalize`, `…/approve`, `…/draw`).\n- Every error is RFC 9457 problem details (`application/problem+json`, the\n  `ProblemDetails` schema), whatever the request's `Accept`: `detail` says\n  why, in words to show the user. A failed validation answers `422` and lists\n  each field it refused in `errors` (`message`, and `location` such as\n  `body.email` or `query.limit`); `400` is only for a body that isn't a JSON\n  object, and for a plugin code exchange's `invalid_grant` (RFC 6749). `401`\n  is not signed in, `403` signed in but not allowed, `404` an\n  unknown id or one the requester may not see, `409` a conflict, and `429` a\n  rate limit, with `Retry-After`.\n- Auth is a session cookie (`__Host-tarotgen`) set by the `/auth/*` endpoints —\n  there are no API keys or bearer tokens for first-party calls.",
+        "description": "The backend for **TarotGen.io** — a PHP 8.6 / Slim 4 hybrid-REST API.\n\n- Resources are plural nouns (`/decks`, `/readings`); items are `/{id}`.\n- `GET` reads, `POST` creates (→`201`) or runs a command, `PUT` replaces,\n  `PATCH` applies a partial update / flag toggle, `DELETE` removes (→`204`).\n- State transitions that aren't a plain field-set are `POST …/{id}/{verb}`\n  (e.g. `…/finalize`, `…/approve`, `…/draw`).\n- Every error is RFC 9457 problem details (`application/problem+json`, the\n  `ProblemDetails` schema), whatever the request's `Accept`: `detail` says\n  why, in words to show the user. A failed validation answers `422` and lists\n  each field it refused in `errors` (`message`, and `location` such as\n  `body.email` or `query.limit`); `400` is only for a body that isn't a JSON\n  object, and for a plugin code exchange's `invalid_grant` (RFC 6749). `401`\n  is not signed in, `403` signed in but not allowed, `404` an\n  unknown id or one the requester may not see, `409` a conflict, and `429` a\n  rate limit, with `Retry-After`.\n- Auth is a session cookie (`__Host-tarotgen`) set by the `/auth/*` endpoints —\n  there are no API keys or bearer tokens for first-party calls.",
         "version": "3.0.0"
     },
     "servers": [
@@ -265,38 +265,50 @@
                                             "string",
                                             "null"
                                         ],
-                                        "description": "Up to 500 characters; blank or null clears it."
+                                        "description": "Blank or null clears it.",
+                                        "maxLength": 500
                                     },
                                     "querent": {
                                         "type": [
                                             "string",
                                             "null"
                                         ],
-                                        "description": "Up to 100 characters; blank or null clears it."
+                                        "description": "Blank or null clears it.",
+                                        "maxLength": 100
                                     },
                                     "tags": {
-                                        "type": "array",
-                                        "description": "Replaces every tag: at most 10, of at most 30 characters each; stored lower-case, a leading # dropped, repeats merged. [] clears them.",
-                                        "items": {
-                                            "type": "string"
-                                        }
+                                        "$ref": "#/components/schemas/ReadingTags",
+                                        "description": "Replaces every tag; [] clears them."
                                     },
                                     "visibility": {
-                                        "type": "string",
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
                                         "enum": [
                                             "link",
                                             "password",
-                                            "private"
+                                            "private",
+                                            null
                                         ]
                                     },
                                     "hide_user": {
-                                        "type": "boolean"
+                                        "type": [
+                                            "boolean",
+                                            "null"
+                                        ]
                                     },
                                     "password": {
-                                        "type": "string"
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
                                     },
                                     "remove_password": {
-                                        "type": "boolean"
+                                        "type": [
+                                            "boolean",
+                                            "null"
+                                        ]
                                     }
                                 }
                             }
@@ -461,7 +473,9 @@
                                 "type": "object",
                                 "properties": {
                                     "display_name": {
-                                        "type": "string"
+                                        "type": "string",
+                                        "minLength": 3,
+                                        "maxLength": 30
                                     }
                                 }
                             }
@@ -600,7 +614,10 @@
                                 "type": "object",
                                 "properties": {
                                     "password": {
-                                        "type": "string",
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
                                         "format": "password"
                                     }
                                 }
@@ -670,7 +687,9 @@
                                     },
                                     "new_password": {
                                         "type": "string",
-                                        "format": "password"
+                                        "format": "password",
+                                        "minLength": 12,
+                                        "maxLength": 128
                                     }
                                 },
                                 "required": [
@@ -836,12 +855,20 @@
                                 "type": "object",
                                 "properties": {
                                     "name": {
-                                        "type": "string"
+                                        "type": "string",
+                                        "maxLength": 200
+                                    },
+                                    "description": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "description": "Markdown."
                                     },
                                     "positions": {
                                         "type": "array",
                                         "items": {
-                                            "$ref": "#/components/schemas/SpreadPosition"
+                                            "$ref": "#/components/schemas/SpreadPositionInput"
                                         },
                                         "minItems": 1,
                                         "maxItems": 200
@@ -904,13 +931,36 @@
                     }
                 ],
                 "requestBody": {
+                    "description": "The fields to change.",
                     "content": {
                         "application/json": {
                             "schema": {
-                                "type": "object"
+                                "type": "object",
+                                "properties": {
+                                    "name": {
+                                        "type": "string",
+                                        "maxLength": 200
+                                    },
+                                    "description": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "description": "Markdown."
+                                    },
+                                    "positions": {
+                                        "type": "array",
+                                        "items": {
+                                            "$ref": "#/components/schemas/SpreadPositionInput"
+                                        },
+                                        "minItems": 1,
+                                        "maxItems": 200
+                                    }
+                                }
                             }
                         }
-                    }
+                    },
+                    "required": true
                 },
                 "responses": {
                     "200": {
@@ -1334,9 +1384,14 @@
                     {
                         "name": "show_resolved",
                         "in": "query",
+                        "description": "Set to \"1\" to include resolved reports",
                         "required": false,
                         "schema": {
-                            "type": "integer"
+                            "type": "string",
+                            "enum": [
+                                "0",
+                                "1"
+                            ]
                         }
                     }
                 ],
@@ -1350,6 +1405,16 @@
                                     "items": {
                                         "$ref": "#/components/schemas/CardReport"
                                     }
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "show_resolved is not 0 or 1",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetails"
                                 }
                             }
                         }
@@ -1386,13 +1451,16 @@
                                 "type": "object",
                                 "properties": {
                                     "resolved": {
-                                        "type": "boolean"
+                                        "type": [
+                                            "boolean",
+                                            "null"
+                                        ],
+                                        "description": "Unchanged when left out or null."
                                     }
                                 }
                             }
                         }
-                    },
-                    "required": true
+                    }
                 },
                 "responses": {
                     "200": {
@@ -1424,7 +1492,7 @@
                         }
                     },
                     "422": {
-                        "description": "Invalid report ID",
+                        "description": "Invalid report ID, or resolved is not true or false",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -1553,6 +1621,16 @@
                                 }
                             }
                         }
+                    },
+                    "422": {
+                        "description": "show_read is not 0 or 1",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetails"
+                                }
+                            }
+                        }
                     }
                 },
                 "security": [
@@ -1587,13 +1665,16 @@
                                 "type": "object",
                                 "properties": {
                                     "is_read": {
-                                        "type": "boolean"
+                                        "type": [
+                                            "boolean",
+                                            "null"
+                                        ],
+                                        "description": "Unchanged when left out or null."
                                     }
                                 }
                             }
                         }
-                    },
-                    "required": true
+                    }
                 },
                 "responses": {
                     "200": {
@@ -1625,7 +1706,7 @@
                         }
                     },
                     "422": {
-                        "description": "Invalid contact ID",
+                        "description": "Invalid contact ID, or is_read is not true or false",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -1837,10 +1918,16 @@
                                         "type": "string"
                                     },
                                     "artist": {
-                                        "type": "string"
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
                                     },
                                     "purchase_url": {
-                                        "type": "string"
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
                                     },
                                     "deck_system_id": {
                                         "type": "integer",
@@ -2068,10 +2155,16 @@
                                         "type": "string"
                                     },
                                     "artist": {
-                                        "type": "string"
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
                                     },
                                     "purchase_url": {
-                                        "type": "string"
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
                                     },
                                     "deck_system_id": {
                                         "type": "integer"
@@ -2082,13 +2175,20 @@
                                         "maximum": 200
                                     },
                                     "card_aspect_w": {
-                                        "type": "number"
+                                        "type": "number",
+                                        "minimum": 0.1,
+                                        "maximum": 100000
                                     },
                                     "card_aspect_h": {
-                                        "type": "number"
+                                        "type": "number",
+                                        "minimum": 0.1,
+                                        "maximum": 100000
                                     },
                                     "usable": {
-                                        "type": "boolean"
+                                        "type": [
+                                            "boolean",
+                                            "null"
+                                        ]
                                     }
                                 }
                             }
@@ -2209,6 +2309,16 @@
                                     "items": {
                                         "$ref": "#/components/schemas/SpecialCard"
                                     }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Deck not found",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetails"
                                 }
                             }
                         }
@@ -2573,13 +2683,19 @@
                                         "maximum": 200
                                     },
                                     "cards": {
-                                        "type": "array",
+                                        "type": [
+                                            "array",
+                                            "null"
+                                        ],
                                         "description": "Every card it has from now on. Left out, null or empty, its cards stay as they are.",
                                         "items": {
                                             "type": "object",
                                             "properties": {
                                                 "card_id": {
-                                                    "type": "integer",
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ],
                                                     "description": "Its place in the list when left out. No two cards share one.",
                                                     "minimum": 1,
                                                     "maximum": 200
@@ -2753,6 +2869,7 @@
                     {
                         "name": "limit",
                         "in": "query",
+                        "description": "Page size, 50 when left out. Below 1 counts as 1.",
                         "required": false,
                         "schema": {
                             "type": "integer"
@@ -2761,6 +2878,7 @@
                     {
                         "name": "offset",
                         "in": "query",
+                        "description": "How many readings to skip. Below 0 counts as 0.",
                         "required": false,
                         "schema": {
                             "type": "integer"
@@ -2790,6 +2908,16 @@
                                         "rows",
                                         "total"
                                     ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "limit or offset is not a whole number",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetails"
                                 }
                             }
                         }
@@ -3234,21 +3362,29 @@
                                 "type": "object",
                                 "properties": {
                                     "name": {
-                                        "type": "string"
+                                        "type": "string",
+                                        "maxLength": 200
                                     },
                                     "description": {
-                                        "type": "string"
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "description": "Markdown."
                                     },
                                     "positions": {
                                         "type": "array",
                                         "items": {
-                                            "$ref": "#/components/schemas/SpreadPosition"
+                                            "$ref": "#/components/schemas/SpreadPositionInput"
                                         },
                                         "minItems": 1,
                                         "maxItems": 200
                                     },
                                     "category_id": {
-                                        "type": "integer",
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ],
                                         "description": "Its library category; the first category when left out."
                                     }
                                 },
@@ -3359,21 +3495,29 @@
                                 "type": "object",
                                 "properties": {
                                     "name": {
-                                        "type": "string"
+                                        "type": "string",
+                                        "maxLength": 200
                                     },
                                     "description": {
-                                        "type": "string"
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "description": "Markdown."
                                     },
                                     "positions": {
                                         "type": "array",
                                         "items": {
-                                            "$ref": "#/components/schemas/SpreadPosition"
+                                            "$ref": "#/components/schemas/SpreadPositionInput"
                                         },
                                         "minItems": 1,
                                         "maxItems": 200
                                     },
                                     "category_id": {
-                                        "type": "integer",
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ],
                                         "description": "Move it to another library category."
                                     }
                                 }
@@ -3511,7 +3655,10 @@
                                 "type": "object",
                                 "properties": {
                                     "category_id": {
-                                        "type": "integer",
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ],
                                         "description": "The library category to publish it in; the first category when left out."
                                     }
                                 }
@@ -3706,13 +3853,16 @@
                                 "type": "object",
                                 "properties": {
                                     "is_admin": {
-                                        "type": "boolean"
+                                        "type": [
+                                            "boolean",
+                                            "null"
+                                        ],
+                                        "description": "Unchanged when left out or null."
                                     }
                                 }
                             }
                         }
-                    },
-                    "required": true
+                    }
                 },
                 "responses": {
                     "200": {
@@ -3737,6 +3887,16 @@
                     },
                     "404": {
                         "description": "User not found",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetails"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "The admin flag is not true or false",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -3963,15 +4123,29 @@
                                         "type": "integer"
                                     },
                                     "card_name": {
-                                        "type": "string",
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
                                         "maxLength": 120
                                     },
                                     "reason": {
-                                        "$ref": "#/components/schemas/CardReportReason",
+                                        "oneOf": [
+                                            {
+                                                "$ref": "#/components/schemas/CardReportReason",
+                                                "description": "Sent by the site and current plugin builds. Older plugin builds omit it; their reports only bump the counter."
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ],
                                         "description": "Sent by the site and current plugin builds. Older plugin builds omit it; their reports only bump the counter."
                                     },
                                     "details": {
-                                        "type": "string",
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
                                         "description": "What is wrong, in the reporter's words. Required when reason is `other`.",
                                         "maxLength": 500
                                     }
@@ -4113,7 +4287,10 @@
                                         "type": "string"
                                     },
                                     "turnstile_token": {
-                                        "type": "string",
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
                                         "description": "Required when Turnstile is configured"
                                     }
                                 },
@@ -4262,7 +4439,10 @@
                                         "type": "integer"
                                     },
                                     "use_reversals": {
-                                        "type": "boolean",
+                                        "type": [
+                                            "boolean",
+                                            "null"
+                                        ],
                                         "description": "Off when omitted."
                                     }
                                 },
@@ -4367,14 +4547,23 @@
                                         "type": "string"
                                     },
                                     "purchase_url": {
-                                        "type": "string"
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
                                     },
                                     "deck_system_id": {
-                                        "type": "integer",
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ],
                                         "description": "One of GET /deck-systems; the first system (1) when left out."
                                     },
                                     "additional_cards": {
-                                        "type": "integer",
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ],
                                         "minimum": 0,
                                         "maximum": 200
                                     }
@@ -4575,7 +4764,10 @@
                                         "type": "string"
                                     },
                                     "total_cards": {
-                                        "type": "integer",
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ],
                                         "description": "78 when left out.",
                                         "minimum": 1,
                                         "maximum": 200
@@ -4715,7 +4907,14 @@
                                         "type": "string"
                                     },
                                     "code_challenge_method": {
-                                        "type": "string",
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "enum": [
+                                            "S256",
+                                            null
+                                        ],
                                         "default": "S256"
                                     },
                                     "redirect_uri": {
@@ -4723,10 +4922,16 @@
                                         "description": "Loopback URI, e.g. http://127.0.0.1:<port>/callback"
                                     },
                                     "state": {
-                                        "type": "string"
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
                                     },
                                     "turnstile_token": {
-                                        "type": "string",
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
                                         "description": "Required when Turnstile is configured"
                                     }
                                 },
@@ -4882,24 +5087,19 @@
                     {
                         "name": "intent",
                         "in": "query",
+                        "description": "`login`, `register` or `link`. Anything else counts as `login`.",
                         "required": false,
                         "schema": {
-                            "type": "string",
-                            "enum": [
-                                "login",
-                                "register",
-                                "link"
-                            ]
+                            "type": "string"
                         }
                     },
                     {
                         "name": "redirect",
                         "in": "query",
-                        "description": "For `login` and `register`: the page of this site to go to once signed in, as a path starting with one `/`. Anything else counts as the home page.",
+                        "description": "For `login` and `register`: the page of this site to go to once signed in, as a path starting with one `/`, of at most 2,000 characters after it. Anything else counts as the home page.",
                         "required": false,
                         "schema": {
-                            "type": "string",
-                            "maxLength": 2001
+                            "type": "string"
                         }
                     }
                 ],
@@ -5096,7 +5296,10 @@
                                         "type": "string"
                                     },
                                     "name": {
-                                        "type": "string",
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
                                         "maxLength": 50
                                     }
                                 },
@@ -5185,8 +5388,11 @@
                                 "type": "object",
                                 "properties": {
                                     "email": {
-                                        "type": "string",
-                                        "format": "email"
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "description": "Blank for none."
                                     }
                                 }
                             }
@@ -5530,7 +5736,10 @@
                                     "disable": {
                                         "type": "boolean"
                                     }
-                                }
+                                },
+                                "required": [
+                                    "disable"
+                                ]
                             }
                         }
                     },
@@ -5584,6 +5793,16 @@
                                 }
                             }
                         }
+                    },
+                    "422": {
+                        "description": "It does not say whether to turn it on or off",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetails"
+                                }
+                            }
+                        }
                     }
                 },
                 "security": [
@@ -5610,7 +5829,14 @@
                                         "type": "string"
                                     },
                                     "code_challenge_method": {
-                                        "type": "string",
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "enum": [
+                                            "S256",
+                                            null
+                                        ],
                                         "default": "S256"
                                     },
                                     "redirect_uri": {
@@ -5618,7 +5844,10 @@
                                         "description": "Loopback URI, e.g. http://127.0.0.1:<port>/callback"
                                     },
                                     "state": {
-                                        "type": "string"
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
                                     }
                                 },
                                 "required": [
@@ -5928,16 +6157,16 @@
                                 "type": "object",
                                 "properties": {
                                     "password": {
-                                        "type": "string"
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "description": "Not needed for a reading that has none, or the requester's own."
                                     }
-                                },
-                                "required": [
-                                    "password"
-                                ]
+                                }
                             }
                         }
-                    },
-                    "required": true
+                    }
                 },
                 "responses": {
                     "200": {
@@ -5962,6 +6191,16 @@
                     },
                     "404": {
                         "description": "InvalidReadingID: no such reading, one past its expiry, or someone else's private reading",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetails"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "The password is not text",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -6000,15 +6239,81 @@
                 "summary": "Generate a random reading from a draw spec",
                 "operationId": "d8750b5a23fd03c315941e4facfd28ee",
                 "requestBody": {
-                    "description": "Draw spec: deck, spread or card count, and options. A `user_spread_id` counts only for its owner (signed in, or by plugin token): anyone else's is ignored, like an id that does not exist. A signed-in reader may also send `reading_name`, `reading_notes`, `hide_user`, `question` (up to 500 characters), `querent` (up to 100), `tags` (a list, or one comma-separated string: at most 10, of at most 30 characters each; stored lower-case) and `visibility` (link, password with `password`, or private); a guest's are ignored. A guest may send `expires_in_days` (1, 7 or 30) to have the reading deleted then instead of after the usual year; a signed-in reader's is ignored. When Turnstile is configured, a request with no signed-in user (a browser session, or a linked plugin's account token) needs either a passed challenge in `turnstile_token` (a signed-out visitor), or an unlinked plugin's draw key as `Authorization: Bearer tg_dk_…` (POST /plugin/draw-keys/token). When it isn't, nothing beyond the reading is required.",
+                    "description": "Draw spec: deck, spread or card count, and options. Null counts as left out. When Turnstile is configured, a request with no signed-in user (a browser session, or a linked plugin's account token) needs either a passed challenge in `turnstile_token` (a signed-out visitor), or an unlinked plugin's draw key as `Authorization: Bearer tg_dk_…` (POST /plugin/draw-keys/token). When it isn't, nothing beyond the reading is required.",
                     "content": {
                         "application/json": {
                             "schema": {
-                                "type": "object"
+                                "allOf": [
+                                    {
+                                        "$ref": "#/components/schemas/NewReadingOptions"
+                                    },
+                                    {
+                                        "type": "object",
+                                        "properties": {
+                                            "deck_id": {
+                                                "type": [
+                                                    "integer",
+                                                    "null"
+                                                ],
+                                                "description": "The first deck (1) when left out."
+                                            },
+                                            "number_of_cards": {
+                                                "type": [
+                                                    "integer",
+                                                    "null"
+                                                ],
+                                                "description": "1 when left out. At most what the deck holds: more are not drawn. A spread sets its own."
+                                            },
+                                            "spread_id": {
+                                                "type": [
+                                                    "integer",
+                                                    "null"
+                                                ],
+                                                "description": "A public spread. One that no longer exists is ignored, as 0 is.",
+                                                "minimum": 0
+                                            },
+                                            "user_spread_id": {
+                                                "type": [
+                                                    "integer",
+                                                    "null"
+                                                ],
+                                                "description": "A personal spread, for its owner alone (signed in, or by plugin token): anyone else's is ignored, like an id that does not exist.",
+                                                "minimum": 0
+                                            },
+                                            "position_titles": {
+                                                "type": [
+                                                    "string",
+                                                    "null"
+                                                ],
+                                                "description": "The spread's positions renamed: a JSON array of titles, in order, a blank one keeping its own."
+                                            },
+                                            "use_reversals": {
+                                                "type": [
+                                                    "boolean",
+                                                    "null"
+                                                ],
+                                                "description": "Off when left out."
+                                            },
+                                            "use_additional_cards": {
+                                                "type": [
+                                                    "boolean",
+                                                    "null"
+                                                ],
+                                                "description": "Draw from the deck's extra cards too. Off when left out."
+                                            },
+                                            "turnstile_token": {
+                                                "type": [
+                                                    "string",
+                                                    "null"
+                                                ],
+                                                "description": "A passed challenge's token, from a signed-out visitor when Turnstile is configured."
+                                            }
+                                        }
+                                    }
+                                ]
                             }
                         }
-                    },
-                    "required": true
+                    }
                 },
                 "responses": {
                     "201": {
@@ -6071,11 +6376,99 @@
                 "summary": "Create a custom reading from explicitly chosen cards/positions",
                 "operationId": "3e30d906e6fde22906f101631e2f600d",
                 "requestBody": {
-                    "description": "The deck, a name and the cards with their positions, plus the same owner options as POST /readings/generate (a signed-in reader's) or expiry (a guest's). When Turnstile is configured, a request with no signed-in user (a browser session, or a linked plugin's account token) needs either a passed challenge in `turnstile_token` (a signed-out visitor), or an unlinked plugin's draw key as `Authorization: Bearer tg_dk_…` (POST /plugin/draw-keys/token). When it isn't, nothing beyond the reading is required.",
+                    "description": "The deck, a name and the cards with their positions, and options. Null counts as left out. When Turnstile is configured, a request with no signed-in user (a browser session, or a linked plugin's account token) needs either a passed challenge in `turnstile_token` (a signed-out visitor), or an unlinked plugin's draw key as `Authorization: Bearer tg_dk_…` (POST /plugin/draw-keys/token). When it isn't, nothing beyond the reading is required.",
                     "content": {
                         "application/json": {
                             "schema": {
-                                "type": "object"
+                                "allOf": [
+                                    {
+                                        "$ref": "#/components/schemas/NewReadingOptions"
+                                    },
+                                    {
+                                        "type": "object",
+                                        "properties": {
+                                            "deck_id": {
+                                                "type": "integer"
+                                            },
+                                            "name": {
+                                                "type": [
+                                                    "string",
+                                                    "null"
+                                                ],
+                                                "description": "The layout's name; \"Custom Reading\" when left out.",
+                                                "maxLength": 100
+                                            },
+                                            "cards": {
+                                                "type": "array",
+                                                "description": "Each card once, in the order laid out.",
+                                                "items": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "card_id": {
+                                                            "type": "integer",
+                                                            "description": "The card's number in the deck, extra cards after the system's.",
+                                                            "minimum": 1
+                                                        },
+                                                        "reversed": {
+                                                            "type": [
+                                                                "boolean",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "title": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ],
+                                                            "description": "The position's label.",
+                                                            "maxLength": 100
+                                                        },
+                                                        "x": {
+                                                            "type": [
+                                                                "number",
+                                                                "null"
+                                                            ],
+                                                            "description": "Card center, % of the canvas width; 50 when left out.",
+                                                            "minimum": 0,
+                                                            "maximum": 100
+                                                        },
+                                                        "y": {
+                                                            "type": [
+                                                                "number",
+                                                                "null"
+                                                            ],
+                                                            "description": "Card center, % of the canvas height; 50 when left out.",
+                                                            "minimum": 0,
+                                                            "maximum": 100
+                                                        },
+                                                        "rotation": {
+                                                            "type": [
+                                                                "integer",
+                                                                "null"
+                                                            ],
+                                                            "description": "Degrees, either way round; stored as 0–359."
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "card_id"
+                                                    ]
+                                                },
+                                                "minItems": 1
+                                            },
+                                            "turnstile_token": {
+                                                "type": [
+                                                    "string",
+                                                    "null"
+                                                ],
+                                                "description": "A passed challenge's token, from a signed-out visitor when Turnstile is configured."
+                                            }
+                                        },
+                                        "required": [
+                                            "deck_id",
+                                            "cards"
+                                        ]
+                                    }
+                                ]
                             }
                         }
                     },
@@ -6160,12 +6553,17 @@
                                 "properties": {
                                     "positions": {
                                         "type": "array",
+                                        "description": "One for each drawn card, in the order drawn. Their `order` is ignored, and so is their `description`: a position that keeps its title keeps the spread's own.",
                                         "items": {
-                                            "$ref": "#/components/schemas/SpreadPosition"
-                                        }
+                                            "$ref": "#/components/schemas/SpreadPositionInput"
+                                        },
+                                        "minItems": 1
                                     },
                                     "spread_name": {
-                                        "type": "string",
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
                                         "maxLength": 100
                                     }
                                 },
@@ -6265,7 +6663,30 @@
                     "content": {
                         "application/json": {
                             "schema": {
-                                "type": "object"
+                                "type": "object",
+                                "properties": {
+                                    "count": {
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ],
+                                        "description": "1 when left out. At most what is left in the deck: more are not drawn."
+                                    },
+                                    "use_reversals": {
+                                        "type": [
+                                            "boolean",
+                                            "null"
+                                        ],
+                                        "description": "Off when left out."
+                                    },
+                                    "use_additional_cards": {
+                                        "type": [
+                                            "boolean",
+                                            "null"
+                                        ],
+                                        "description": "Draw from the deck's extra cards too. Off when left out."
+                                    }
+                                }
                             }
                         }
                     }
@@ -6413,16 +6834,21 @@
                                 "type": "object",
                                 "properties": {
                                     "name": {
-                                        "type": "string"
+                                        "type": "string",
+                                        "maxLength": 200
                                     },
                                     "description": {
-                                        "type": "string"
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "description": "Markdown."
                                     },
                                     "positions": {
                                         "type": "array",
                                         "description": "The spread draws one card for each.",
                                         "items": {
-                                            "$ref": "#/components/schemas/SpreadPosition"
+                                            "$ref": "#/components/schemas/SpreadPositionInput"
                                         },
                                         "minItems": 1,
                                         "maxItems": 200
@@ -6605,7 +7031,9 @@
                                         "format": "email"
                                     },
                                     "display_name": {
-                                        "type": "string"
+                                        "type": "string",
+                                        "minLength": 3,
+                                        "maxLength": 30
                                     }
                                 },
                                 "required": [
@@ -6707,7 +7135,8 @@
                                     "password": {
                                         "type": "string",
                                         "format": "password",
-                                        "minLength": 12
+                                        "minLength": 12,
+                                        "maxLength": 128
                                     }
                                 },
                                 "required": [
@@ -6761,7 +7190,7 @@
                 "tags": [
                     "Authentication"
                 ],
-                "summary": "Begin a password reset (always answers 200 — no account enumeration). Rate-limited: 5/IP/hour.",
+                "summary": "Begin a password reset (the same answer whether or not the account exists). Rate-limited: 5/IP/hour.",
                 "operationId": "7503c8a7c06e754ba9f789130cba405a",
                 "requestBody": {
                     "content": {
@@ -6810,6 +7239,16 @@
                             }
                         }
                     },
+                    "422": {
+                        "description": "Not an email address",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetails"
+                                }
+                            }
+                        }
+                    },
                     "429": {
                         "description": "Rate limit exceeded: 5 requests/IP/hour",
                         "headers": {
@@ -6851,10 +7290,15 @@
                                     },
                                     "password": {
                                         "type": "string",
-                                        "format": "password"
+                                        "format": "password",
+                                        "minLength": 12,
+                                        "maxLength": 128
                                     },
                                     "remove_other_sign_ins": {
-                                        "type": "boolean",
+                                        "type": [
+                                            "boolean",
+                                            "null"
+                                        ],
                                         "description": "Also remove every passkey and unlink Google, for an owner who thinks someone else got into the account.",
                                         "default": false
                                     }
@@ -6927,10 +7371,16 @@
                                         "format": "password"
                                     },
                                     "remember_me": {
-                                        "type": "boolean"
+                                        "type": [
+                                            "boolean",
+                                            "null"
+                                        ]
                                     },
                                     "turnstile_token": {
-                                        "type": "string",
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
                                         "description": "Required when Turnstile is configured"
                                     }
                                 },
@@ -7157,6 +7607,154 @@
                     "x",
                     "y",
                     "rotation"
+                ]
+            },
+            "SpreadPositionInput": {
+                "type": "object",
+                "description": "One card slot of a layout being saved. Null counts as left out.",
+                "properties": {
+                    "order": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "description": "1-based: the nth card drawn goes here."
+                    },
+                    "title": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "description": "The slot's label, e.g. \"Past\". Trimmed.",
+                        "maxLength": 100
+                    },
+                    "x": {
+                        "type": [
+                            "number",
+                            "null"
+                        ],
+                        "description": "Card center, % of the canvas width; 50 when left out.",
+                        "minimum": 0,
+                        "maximum": 100
+                    },
+                    "y": {
+                        "type": [
+                            "number",
+                            "null"
+                        ],
+                        "description": "Card center, % of the canvas height; 50 when left out.",
+                        "minimum": 0,
+                        "maximum": 100
+                    },
+                    "rotation": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "description": "Degrees, either way round; stored as 0–359."
+                    },
+                    "description": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "description": "What the position asks about. Trimmed.",
+                        "maxLength": 280
+                    }
+                }
+            },
+            "NewReadingOptions": {
+                "type": "object",
+                "description": "What a new reading may be given beside its cards. `expires_in_days` is a guest's and the rest a signed-in reader's; one that isn't theirs is ignored.",
+                "properties": {
+                    "reading_name": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 100
+                    },
+                    "reading_notes": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 20000
+                    },
+                    "hide_user": {
+                        "type": [
+                            "boolean",
+                            "null"
+                        ],
+                        "description": "Show \"Guest\" for the reader's name."
+                    },
+                    "question": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 500
+                    },
+                    "querent": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 100
+                    },
+                    "tags": {
+                        "$ref": "#/components/schemas/ReadingTags"
+                    },
+                    "visibility": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "description": "Who can open it; link when left out. `password` needs a `password`.",
+                        "enum": [
+                            "link",
+                            "password",
+                            "private",
+                            null
+                        ]
+                    },
+                    "password": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "description": "At least 4 characters. Sent without `visibility`, it makes it a password reading."
+                    },
+                    "expires_in_days": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "description": "When to delete it; after the usual year when left out.",
+                        "enum": [
+                            1,
+                            7,
+                            30,
+                            null
+                        ]
+                    }
+                }
+            },
+            "ReadingTags": {
+                "description": "A list, or one comma-separated string: at most 10, of at most 30 characters each. Stored lower-case, a leading # dropped, repeats merged.",
+                "oneOf": [
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    }
                 ]
             },
             "DrawCard": {
@@ -7891,15 +8489,12 @@
                         "properties": {
                             "error": {
                                 "type": "string",
-                                "description": "The OAuth error code.",
+                                "description": "The OAuth error code; absent when the body wasn't a JSON object.",
                                 "enum": [
                                     "invalid_grant"
                                 ]
                             }
-                        },
-                        "required": [
-                            "error"
-                        ]
+                        }
                     }
                 ]
             },

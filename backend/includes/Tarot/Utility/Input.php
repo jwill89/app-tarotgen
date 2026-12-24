@@ -5,34 +5,61 @@ namespace Tarot\Utility;
 use Tarot\Exception\ApiException;
 
 /**
- * Small, stateless helpers for coercing and bounding untrusted request input.
+ * Small, stateless helpers for reading and bounding untrusted request input.
  *
- * Centralizes the idioms that recur across services and controllers — a boolean
- * from a possibly-stringy flag, a whole number in its range, a trimmed text field
- * with a length limit — so they behave identically everywhere and the intent
- * reads at a glance.
+ * Centralizes the idioms that recur across services and controllers — a yes or
+ * no, an id, a whole number in its range, a trimmed text field with a length
+ * limit — so they behave identically everywhere and the intent reads at a glance.
+ *
+ * A value of another kind than the field takes is refused with a 422, never read
+ * as something near it: "false" would otherwise turn a flag on, and a list would
+ * be saved as blank text. Null counts as left out. A form can only send text, so
+ * a flag is also taken as "true" or "false", and a number as its digits.
  */
 final class Input
 {
     /**
-     * Interpret a request value as a boolean. Unlike a plain `(bool)` cast, the
-     * strings "false"/"0"/"off"/"" are read as false (via FILTER_VALIDATE_BOOLEAN),
-     * which matches how flags arrive from JSON/urlencoded bodies. A missing
-     * (null) value yields $default.
+     * A yes or no; $default when there is none.
+     *
+     * @param string $location Where the field was sent (`body.hide_user`), named in the refusal.
+     * @throws ApiException 422, for anything else.
      */
-    public static function bool(mixed $value, bool $default = false): bool
+    public static function bool(mixed $value, string $location = 'body', bool $default = false): bool
     {
-        if ($value === null) {
-            return $default;
-        }
-
-        return filter_var($value, FILTER_VALIDATE_BOOLEAN);
+        return match ($value) {
+            null          => $default,
+            true, 'true'  => true,
+            false, 'false' => false,
+            default       => throw new ApiException(self::field($location) . ' must be true or false.', 422, location: $location),
+        };
     }
 
-    /** A string, or a number as one; anything else (a list, an object) counts as empty. */
-    public static function string(mixed $value): string
+    /**
+     * Text as it was sent; '' when there is none.
+     *
+     * @param string $location Where the field was sent (`body.email`), named in the refusal.
+     * @throws ApiException 422, for anything else.
+     */
+    public static function string(mixed $value, string $location = 'body'): string
     {
-        return is_string($value) || is_int($value) || is_float($value) ? (string) $value : '';
+        if ($value === null) {
+            return '';
+        }
+        if (!is_string($value)) {
+            throw new ApiException(self::field($location) . ' must be text.', 422, location: $location);
+        }
+
+        return $value;
+    }
+
+    /** An id, sent as a number or as its digits; 0, which nothing has, for anything else. */
+    public static function id(mixed $value): int
+    {
+        return match (true) {
+            is_int($value)                           => $value,
+            is_string($value) && ctype_digit($value) => (int) $value,
+            default                                  => 0,
+        };
     }
 
     /**
@@ -47,8 +74,12 @@ final class Input
         // A boolean would pass for 1 or an empty string.
         $number = is_bool($value) ? false : filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => $min, 'max_range' => $max]]);
         if ($number === false) {
-            $range = $max === PHP_INT_MAX ? "of {$min} or more" : "from {$min} to {$max}";
-            throw new ApiException("{$label} must be a whole number {$range}.", 422, location: $location);
+            $range = match (true) {
+                $max !== PHP_INT_MAX => " from {$min} to {$max}",
+                $min !== PHP_INT_MIN => " of {$min} or more",
+                default              => '',
+            };
+            throw new ApiException("{$label} must be a whole number{$range}.", 422, location: $location);
         }
 
         return $number;
@@ -56,23 +87,22 @@ final class Input
 
     /**
      * A text field as a string: trimmed unless $trim is false, and refused when
-     * longer than $maxLen characters (multibyte-safe), never cut short. Anything
-     * but a string or a number counts as empty.
+     * longer than $maxLen characters (multibyte-safe), never cut short; '' when
+     * there is none.
      *
      * @param string $location Where the field was sent (`body.reading_name`), named in the refusal.
-     * @throws ApiException 422, when it is too long.
+     * @throws ApiException 422, when it is too long or not text.
      */
     public static function text(mixed $value, int $maxLen, string $location, bool $trim = true): string
     {
-        $string = self::string($value);
+        $string = self::string($value, $location);
 
         if ($trim) {
             $string = trim($string);
         }
 
         if (mb_strlen($string) > $maxLen) {
-            $field = substr($location, (int) strrpos($location, '.') + 1);
-            throw new ApiException("{$field} can be at most {$maxLen} characters.", 422, location: $location);
+            throw new ApiException(self::field($location) . " can be at most {$maxLen} characters.", 422, location: $location);
         }
 
         return $string;
@@ -83,12 +113,20 @@ final class Input
      * null — for optional columns that should store NULL rather than an empty
      * string. The stored value itself is only trimmed when $trim is true.
      *
-     * @throws ApiException 422, when it is too long.
+     * @throws ApiException 422, when it is too long or not text.
      */
     public static function nullableText(mixed $value, int $maxLen, string $location, bool $trim = true): ?string
     {
         $string = self::text($value, $maxLen, $location, $trim);
 
         return trim($string) === '' ? null : $string;
+    }
+
+    /** The name of the field sent at $location: `email` for `body.email`. */
+    private static function field(string $location): string
+    {
+        $dot = strrpos($location, '.');
+
+        return $dot === false ? $location : substr($location, $dot + 1);
     }
 }

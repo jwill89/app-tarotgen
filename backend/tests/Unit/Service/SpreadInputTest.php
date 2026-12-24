@@ -32,6 +32,8 @@ final class SpreadInputTest extends TestCase
         yield 'not an object' => [[['order' => 1], 'text'], 'body.positions[1]', 'Invalid position data.'];
         yield 'off the canvas' => [[['x' => 100.01]], 'body.positions[0].x', 'x must be a number from 0 to 100.'];
         yield 'not a number' => [[['y' => 'top']], 'body.positions[0].y', 'y must be a number from 0 to 100.'];
+        yield 'blank text' => [[['y' => '']], 'body.positions[0].y', 'y must be a number from 0 to 100.'];
+        yield 'a turn that is no whole number' => [[['rotation' => 'left']], 'body.positions[0].rotation', 'rotation must be a whole number.'];
         yield 'a long title' => [[['title' => str_repeat('t', 101)]], 'body.positions[0].title', 'title can be at most 100 characters.'];
         yield 'a long description' => [[['description' => str_repeat('d', 281)]], 'body.positions[0].description', 'description can be at most 280 characters.'];
     }
@@ -52,7 +54,6 @@ final class SpreadInputTest extends TestCase
     {
         $this->assertSame(25.56, SpreadInput::coordinate(25.555, 'body.x'));
         $this->assertSame(50.0, SpreadInput::coordinate(null, 'body.x'));
-        $this->assertSame(50.0, SpreadInput::coordinate('', 'body.x'));
         // Rounded onto the canvas edge is on it.
         $this->assertSame(100.0, SpreadInput::coordinate(100.004, 'body.x'));
     }

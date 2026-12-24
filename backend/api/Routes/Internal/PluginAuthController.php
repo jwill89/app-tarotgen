@@ -46,9 +46,9 @@ class PluginAuthController extends AbstractController
                 required: ['code_challenge', 'redirect_uri'],
                 properties: [
                     new OAS\Property(property: 'code_challenge', schema: new OAS\Schema(type: 'string')),
-                    new OAS\Property(property: 'code_challenge_method', schema: new OAS\Schema(type: 'string', default: 'S256')),
+                    new OAS\Property(property: 'code_challenge_method', schema: new OAS\Schema(type: 'string', enum: [Pkce::METHOD, null], default: Pkce::METHOD, nullable: true)),
                     new OAS\Property(property: 'redirect_uri', schema: new OAS\Schema(type: 'string', description: 'Loopback URI, e.g. http://127.0.0.1:<port>/callback')),
-                    new OAS\Property(property: 'state', schema: new OAS\Schema(type: 'string')),
+                    new OAS\Property(property: 'state', schema: new OAS\Schema(type: 'string', nullable: true)),
                 ]
             )
         ),
@@ -71,10 +71,10 @@ class PluginAuthController extends AbstractController
         }
 
         $body        = $this->parsedBody($request);
-        $challenge   = trim(Input::string($body['code_challenge'] ?? null));
-        $method      = strtoupper(trim(Input::string($body['code_challenge_method'] ?? 'S256')));
-        $redirectUri = trim(Input::string($body['redirect_uri'] ?? null));
-        $state       = Input::string($body['state'] ?? null);
+        $challenge   = trim(Input::string($body['code_challenge'] ?? null, 'body.code_challenge'));
+        $method      = strtoupper(trim(Input::string($body['code_challenge_method'] ?? Pkce::METHOD, 'body.code_challenge_method')));
+        $redirectUri = trim(Input::string($body['redirect_uri'] ?? null, 'body.redirect_uri'));
+        $state       = Input::string($body['state'] ?? null, 'body.state');
 
         if ($challenge === '' || $method !== Pkce::METHOD) {
             return Problem::invalid($response, 'body.code_challenge', 'A valid S256 code_challenge is required.');
@@ -135,8 +135,8 @@ class PluginAuthController extends AbstractController
         $limiter->hit($ip);
 
         $body     = $this->parsedBody($request);
-        $code     = Input::string($body['code'] ?? null);
-        $verifier = Input::string($body['code_verifier'] ?? null);
+        $code     = Input::string($body['code'] ?? null, 'body.code');
+        $verifier = Input::string($body['code_verifier'] ?? null, 'body.code_verifier');
 
         $token = $this->pluginTokens->exchangeCode($code, $verifier);
         if ($token === null) {
@@ -198,7 +198,7 @@ class PluginAuthController extends AbstractController
     )]
     public function revokeToken(Request $request, Response $response, array $args): Response|ResponseInterface
     {
-        $tokenId = (int) ($args['id'] ?? 0);
+        $tokenId = Input::id($args['id'] ?? null);
 
         if (!$this->pluginTokens->revoke($this->authUserId($request), $tokenId)) {
             return Problem::respond($response, 404, 'Token not found.');

@@ -54,15 +54,15 @@ class CardReportController extends AbstractController
                 properties: [
                     new OAS\Property(property: 'deck_id', schema: new OAS\Schema(type: 'integer')),
                     new OAS\Property(property: 'card_id', schema: new OAS\Schema(type: 'integer')),
-                    new OAS\Property(property: 'card_name', schema: new OAS\Schema(type: 'string', maxLength: self::CARD_NAME_MAX_LENGTH)),
+                    new OAS\Property(property: 'card_name', schema: new OAS\Schema(type: 'string', maxLength: self::CARD_NAME_MAX_LENGTH, nullable: true)),
                     new OAS\Property(
                         property: 'reason',
                         schema: new OAS\Schema(ref: CardReportReason::class, description: 'Sent by the site and current plugin builds. Older plugin builds omit it; '
-                            . 'their reports only bump the counter.')
+                            . 'their reports only bump the counter.', nullable: true)
                     ),
                     new OAS\Property(
                         property: 'details',
-                        schema: new OAS\Schema(type: 'string', maxLength: self::DETAILS_MAX_LENGTH, description: 'What is wrong, in the reporter\'s words. Required when reason is `other`.')
+                        schema: new OAS\Schema(type: 'string', maxLength: self::DETAILS_MAX_LENGTH, description: 'What is wrong, in the reporter\'s words. Required when reason is `other`.', nullable: true)
                     ),
                 ]
             )
@@ -99,10 +99,10 @@ class CardReportController extends AbstractController
         }
 
         $body   = $this->parsedBody($request);
-        $deckId = (int) ($body['deck_id'] ?? 0);
-        $cardId = (int) ($body['card_id'] ?? -1);
+        $deckId = Input::id($body['deck_id'] ?? null);
 
         try {
+            $cardId    = Input::int($body['card_id'] ?? null, 0, Deck::MAX_CARD_ID, 'body.card_id', 'card_id');
             $cardName  = Input::text($body['card_name'] ?? null, self::CARD_NAME_MAX_LENGTH, 'body.card_name');
             $reasonKey = Input::text($body['reason'] ?? null, PHP_INT_MAX, 'body.reason');
             $details   = Input::text($body['details'] ?? null, self::DETAILS_MAX_LENGTH, 'body.details');
@@ -116,9 +116,6 @@ class CardReportController extends AbstractController
         // build) would otherwise fail the foreign key as a 500.
         if ($deckId < 1 || !$this->decks->get($deckId) instanceof Deck) {
             return Problem::invalid($response, 'body.deck_id', 'A valid deck and card are required.');
-        }
-        if ($cardId < 0 || $cardId > Deck::MAX_CARD_ID) {
-            return Problem::invalid($response, 'body.card_id', 'A valid deck and card are required.');
         }
 
         // No reason at all is an older plugin build, accepted as a bare count bump;
