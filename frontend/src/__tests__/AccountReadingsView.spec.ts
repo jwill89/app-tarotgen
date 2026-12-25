@@ -681,7 +681,7 @@ describe('AccountReadingsView', () => {
       serve(() => [named('a', 'Morning reflection')], {
         'PATCH /account/readings/a': {
           status: 422,
-          body: problem('Choose a password of at least 4 characters for this reading.'),
+          body: problem('Choose a password of at least 8 characters for this reading.'),
         },
       })
       await open()
@@ -691,7 +691,7 @@ describe('AccountReadingsView', () => {
       await click(button('Save'))
 
       expect(editDialog()?.textContent).toContain(
-        'Choose a password of at least 4 characters for this reading.',
+        'Choose a password of at least 8 characters for this reading.',
       )
       expect(toastMessages()).toEqual([])
     })

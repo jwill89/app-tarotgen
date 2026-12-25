@@ -7,7 +7,6 @@ use Tarot\Structure\ReadingSpread;
 use Tarot\Structure\ReadingSummary;
 use Tarot\Structure\ReadingTag;
 use Tarot\Utility\Clock;
-use Throwable;
 
 /**
  * The readings table and its child reading_tags: a reading's tags are written
@@ -394,28 +393,12 @@ class ReadingData extends AbstractData
     /**
      * The nightly retention run (scripts/retention.php): delete guest readings
      * past their chosen expiry, then those older than $days, in one transaction.
-     * A dry run does exactly that and rolls it back, so its counts are what a
-     * real run would delete.
      *
      * @return array{expired: int, aged: int}
      */
     public function purgeGuests(int $days, bool $dryRun): array
     {
-        $this->db->beginTransaction();
-        try {
-            $counts = ['expired' => $this->deleteExpiredGuest(), 'aged' => $this->cleanGuestOlderThan($days)];
-        } catch (Throwable $e) {
-            $this->db->rollBack();
-            throw $e;
-        }
-
-        if ($dryRun) {
-            $this->db->rollBack();
-        } else {
-            $this->db->commit();
-        }
-
-        return $counts;
+        return $this->purging($dryRun, fn(): array => ['expired' => $this->deleteExpiredGuest(), 'aged' => $this->cleanGuestOlderThan($days)]);
     }
 
     /**

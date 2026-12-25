@@ -17,6 +17,7 @@ use Tarot\Service\DrawKeyService;
 use Tarot\Service\PluginTokenService;
 use Tarot\Service\TurnstileService;
 use Tarot\Utility\BearerToken;
+use Tarot\Utility\Clock;
 use Tarot\Utility\Pkce;
 use Tarot\Utility\RateLimiter;
 
@@ -76,7 +77,7 @@ final class DrawAccessTest extends HttpTestCase
     public function testWithoutTurnstileAnyoneDrawsWithNothingMore(string $route): void
     {
         $this->assertJsonResponse(201, $this->draw($route));
-        // Not even a key is looked at: one nobody issued doesn't matter.
+        // Not even a key is needed: one nobody issued doesn't matter.
         $this->assertJsonResponse(201, $this->draw($route, [], ['Authorization' => 'Bearer tg_dk_' . str_repeat('0', 64)]));
 
         $this->assertSame(2, $this->rowCount('readings'));
@@ -185,23 +186,39 @@ final class DrawAccessTest extends HttpTestCase
         ));
     }
 
+    public function testAKeyDrawnWithWhileTurnstileIsOffCountsAsUsed(): void
+    {
+        // Else a key in use could end while the site asked for none.
+        $key = $this->issueKey();
+        $this->db->exec("UPDATE plugin_draw_keys SET issued_at = '" . Clock::in(-179 * 86400) . "'");
+
+        $this->assertJsonResponse(201, $this->draw('/readings/generate', [], ['Authorization' => "Bearer {$key}"]));
+
+        $this->assertGreaterThan(Clock::in(-60), $this->rows('SELECT last_used_at FROM plugin_draw_keys')[0]['last_used_at']);
+    }
+
     /**
-     * @return iterable<string,array{string,bool}>
+     * What makes a key a dead one; '' for a key nobody issued.
+     *
+     * @return iterable<string,array{string,string}>
      */
     public static function deadKeys(): iterable
     {
         foreach (self::routes() as $name => [$route]) {
-            yield "{$name}, a key nobody issued" => [$route, false];
-            yield "{$name}, a revoked key" => [$route, true];
+            yield "{$name}, a key nobody issued" => [$route, ''];
+            yield "{$name}, a revoked key" => [$route, "revoked_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"];
+            yield "{$name}, a key unused for 180 days" => [$route, "last_used_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-181 days')"];
         }
     }
 
     #[DataProvider('deadKeys')]
-    public function testAKeyThatIsNotLiveIsRefusedSoThePluginGetsANewOne(string $route, bool $revoked): void
+    public function testAKeyThatIsNotLiveIsRefusedSoThePluginGetsANewOne(string $route, string $ended): void
     {
         $this->configureTurnstile();
-        $key = $revoked ? $this->issueKey() : 'tg_dk_' . bin2hex(random_bytes(32));
-        $this->db->exec("UPDATE plugin_draw_keys SET revoked_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')");
+        $key = $ended === '' ? 'tg_dk_' . bin2hex(random_bytes(32)) : $this->issueKey();
+        if ($ended !== '') {
+            $this->db->exec("UPDATE plugin_draw_keys SET {$ended}");
+        }
 
         // A passed challenge alongside doesn't rescue a dead key: the key is what was offered.
         $response = $this->draw($route, ['turnstile_token' => self::PASSED], ['Authorization' => "Bearer {$key}"]);

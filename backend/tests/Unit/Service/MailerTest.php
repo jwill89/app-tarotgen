@@ -10,13 +10,14 @@ use Tarot\Service\Mailer;
 
 /**
  * The mailer never throws into a sign-up or reset: without SMTP it logs the
- * message (so a dev can still follow the link) and reports false, and a message
+ * message (so a dev can still follow the link; in production without its text)
+ * and reports false, and a message
  * PHPMailer refuses is a logged false too. Nothing here opens a connection.
  */
 #[CoversClass(Mailer::class)]
 final class MailerTest extends TestCase
 {
-    private const array KEYS = ['SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'SMTP_SECURE', 'MAIL_FROM', 'MAIL_FROM_NAME', 'APP_URL'];
+    private const array KEYS = ['SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'SMTP_SECURE', 'MAIL_FROM', 'MAIL_FROM_NAME', 'APP_URL', 'APP_ENV'];
 
     /** @var array<string,mixed> */
     private array $saved = [];
@@ -99,6 +100,21 @@ final class MailerTest extends TestCase
         $this->assertStringContainsString('would send "Someone tried to sign up with your email on TarotGen.io" to reader@example.test', $logged);
         $this->assertStringContainsString('https://tarotgen.test/login', $logged);
         $this->assertStringContainsString('https://tarotgen.test/forgot-password', $logged);
+    }
+
+    public function testInProductionTheLogSaysWhatWasNotSentWithoutItsLink(): void
+    {
+        $_ENV['APP_ENV'] = 'production';
+        $mailer = new Mailer();
+
+        $this->assertFalse($mailer->sendActivation('reader@example.test', 'Reader', 'https://tarotgen.test/activate?token=abc123'));
+        $this->assertFalse($mailer->sendPasswordReset('reader@example.test', 'Reader', 'https://tarotgen.test/reset-password?token=def456'));
+
+        $logged = (string) file_get_contents($this->log);
+        $this->assertStringContainsString('SMTP not configured; would send "Activate your TarotGen.io account" to reader@example.test.', $logged);
+        $this->assertStringContainsString('would send "Reset your TarotGen.io password" to reader@example.test.', $logged);
+        $this->assertStringNotContainsString('token=', $logged);
+        $this->assertStringNotContainsString('Body:', $logged);
     }
 
     public function testWithoutSmtpTheAdminTestEmailReportsThatNothingWasSent(): void

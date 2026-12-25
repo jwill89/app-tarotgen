@@ -3,10 +3,11 @@
 /**
  * Nightly data retention. Deletes guest readings — saved without an account —
  * past the expiry their maker chose (1, 7 or 30 days), and any a year after they
- * were created, as the privacy policy's "Data Retention" section states. Also
- * deletes plugin draw-key codes that expired without being redeemed. Then
- * refreshes SQLite's query-planner statistics. (Reads treat an expired reading or
- * code as gone the moment it expires; this frees the rows.)
+ * were created, and contact messages a year after they were sent, as the privacy
+ * policy's "Data Retention" section states. Also deletes plugin draw-key codes
+ * that expired without being redeemed. Then refreshes SQLite's query-planner
+ * statistics. (Reads treat an expired reading or code as gone the moment it
+ * expires; this frees the rows.)
  *
  * Run by /etc/cron.d/tarotgen straight after a successful nightly backup, as the
  * web-server user, who owns the database files:
@@ -19,26 +20,32 @@
 
 require_once __DIR__ . '/../vendor/autoload.php';
 
+use Tarot\Data\ContactData;
 use Tarot\Data\DrawKeyData;
 use Tarot\Data\ReadingData;
 use Tarot\Database\Connection;
+use Tarot\Repository\ContactRepository;
 use Tarot\Repository\DrawKeyRepository;
 use Tarot\Repository\ReadingRepository;
 
-/** The window the privacy policy promises — change both together. */
+/** The windows the privacy policy promises — change both together. */
 const GUEST_READING_DAYS = 365;
+const CONTACT_MESSAGE_DAYS = 365;
 
 $dryRun = in_array('--dry-run', $argv, true);
 
 $db = Connection::getInstance();
 $readings = new ReadingRepository(new ReadingData($db));
+$contacts = new ContactRepository(new ContactData($db));
 $drawKeys = new DrawKeyRepository(new DrawKeyData($db));
 
 ['expired' => $expired, 'aged' => $aged] = $readings->purgeGuests(GUEST_READING_DAYS, $dryRun);
+$messages = $contacts->purgeOlderThan(CONTACT_MESSAGE_DAYS, $dryRun);
 $codes = $drawKeys->purgeUnredeemedCodes($dryRun);
 
 $report = "{$expired} guest reading(s) past their chosen expiry, "
-    . "{$aged} guest reading(s) older than " . GUEST_READING_DAYS . ' days and '
+    . "{$aged} guest reading(s) older than " . GUEST_READING_DAYS . ' days, '
+    . "{$messages} contact message(s) older than " . CONTACT_MESSAGE_DAYS . ' days and '
     . "{$codes} unredeemed draw-key code(s)";
 
 if ($dryRun) {

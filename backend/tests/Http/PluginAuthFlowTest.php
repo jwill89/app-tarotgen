@@ -10,6 +10,7 @@ use Routes\Internal\PluginAuthController;
 use Tarot\Repository\PluginAuthCodeRepository;
 use Tarot\Repository\PluginTokenRepository;
 use Tarot\Service\PluginTokenService;
+use Tarot\Utility\Clock;
 
 /**
  * Linking the Dalamud plugin to an account (PKCE): the signed-in browser
@@ -286,6 +287,24 @@ final class PluginAuthFlowTest extends HttpTestCase
         $this->assertEqualsCanonicalizing(['Laptop', 'Desktop'], array_column($list, 'label'));
         $this->assertSame([$this->userId, $this->userId], array_column($list, 'user_id'));
         $this->assertArrayNotHasKey('token_hash', $list[0]);
+    }
+
+    public function testATokenUnusedFor180DaysIsRefusedAndListedAsEnded(): void
+    {
+        $tokens = $this->service(PluginTokenService::class);
+        $ended = $tokens->issueToken($this->userId, label: 'Old install');
+        $this->db->exec("UPDATE plugin_tokens SET last_used_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-181 days')");
+        $inUse = $tokens->issueToken($this->userId, label: 'Laptop');
+
+        $this->assertProblem(401, $this->get('/account/readings', ['Authorization' => "Bearer {$ended}"]));
+        $this->assertJsonResponse(200, $this->get('/account/readings', ['Authorization' => "Bearer {$inUse}"]));
+
+        $this->signInAs($this->userId);
+        $list = $this->assertJsonResponse(200, $this->get('/account/tokens'));
+        $this->assertDocumented('get', '/account/tokens', 200, $list);
+        $expires = array_column($list, 'expires_at', 'label');
+        $this->assertLessThan(Clock::now(), $expires['Old install']);
+        $this->assertGreaterThan(Clock::in(179 * 86400), $expires['Laptop']);
     }
 
     public function testRevokingATokenUnlinksThatPluginOnly(): void

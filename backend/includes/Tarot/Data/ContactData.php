@@ -3,6 +3,7 @@
 namespace Tarot\Data;
 
 use Tarot\Structure\Contact;
+use Tarot\Utility\Clock;
 
 class ContactData extends AbstractData
 {
@@ -80,5 +81,22 @@ class ContactData extends AbstractData
     public function countUnread(): int
     {
         return (int) $this->query("SELECT COUNT(*) FROM contacts WHERE is_read = 0")->fetchColumn();
+    }
+
+    /**
+     * The nightly retention run (scripts/retention.php): delete the messages sent
+     * more than $days days ago, whoever sent them, read or not. (One from an
+     * account goes with the account before that: ON DELETE CASCADE.)
+     *
+     * @return int Number of rows deleted.
+     */
+    public function purgeOlderThan(int $days, bool $dryRun): int
+    {
+        return $this->purging($dryRun, function () use ($days): int {
+            $stmt = $this->db->prepare('DELETE FROM contacts WHERE submitted_at < :cutoff');
+            $stmt->execute([':cutoff' => Clock::in(-$days * 86400)]);
+
+            return $stmt->rowCount();
+        });
     }
 }

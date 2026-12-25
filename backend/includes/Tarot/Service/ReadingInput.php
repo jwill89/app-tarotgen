@@ -27,7 +27,8 @@ final class ReadingInput
     public const int QUERENT_MAX = 100;
     public const int TAG_MAX = 30;
     public const int TAGS_MAX = 10;
-    public const int PASSWORD_MIN = 4;
+    /** For a password being set. A reading that has a shorter one, from before this, still opens with it. */
+    public const int PASSWORD_MIN = 8;
 
     /** The days a guest may keep a reading for, instead of the usual year. */
     public const array EXPIRY_DAYS = [1, 7, 30];

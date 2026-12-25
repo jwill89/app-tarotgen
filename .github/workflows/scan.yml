@@ -13,4 +13,4 @@ permissions:
 
 jobs:
   osv:
-    uses: jwill89/shared-tooling/.github/workflows/osv.yml@v4.12.0
+    uses: jwill89/shared-tooling/.github/workflows/osv.yml@v4.13.0

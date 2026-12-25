@@ -1341,7 +1341,7 @@ describe('ReadingView', () => {
       loads(mine(), {
         'PATCH /account/readings/abc123': {
           status: 422,
-          body: problem('Choose a password of at least 4 characters for this reading.'),
+          body: problem('Choose a password of at least 8 characters for this reading.'),
         },
       })
       await openReading()
@@ -1352,7 +1352,7 @@ describe('ReadingView', () => {
       await click('Save')
 
       expect(editDialog()?.textContent).toContain(
-        'Choose a password of at least 4 characters for this reading.',
+        'Choose a password of at least 8 characters for this reading.',
       )
       await click('Cancel')
       await click('Discard Changes')

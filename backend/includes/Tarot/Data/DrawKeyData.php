@@ -3,8 +3,8 @@
 namespace Tarot\Data;
 
 use Tarot\Structure\DrawKeyCode;
+use Tarot\Utility\BearerToken;
 use Tarot\Utility\Clock;
-use Throwable;
 
 /**
  * Storage for the plugin's draw keys (`plugin_draw_keys`): what lets an
@@ -56,13 +56,20 @@ class DrawKeyData extends AbstractData
         return $stmt->rowCount() === 1;
     }
 
-    /** The id of the live (issued, not revoked) key matching the hash, or null. */
+    /**
+     * The id of the live key matching the hash, or null. Live is issued, not
+     * revoked, and used in the last BearerToken::UNUSED_DAYS days (or issued in
+     * them, if it never was).
+     */
     public function findActiveKeyId(string $keyHash): ?int
     {
         $stmt = $this->db->prepare(
-            'SELECT id FROM plugin_draw_keys WHERE key_hash = :hash AND revoked_at IS NULL LIMIT 1'
+            'SELECT id FROM plugin_draw_keys
+             WHERE key_hash = :hash AND revoked_at IS NULL
+               AND COALESCE(last_used_at, issued_at, created_at) > :since
+             LIMIT 1'
         );
-        $stmt->execute([':hash' => $keyHash]);
+        $stmt->execute([':hash' => $keyHash, ':since' => Clock::in(-BearerToken::UNUSED_DAYS * 86400)]);
         $id = $stmt->fetchColumn();
 
         return $id === false ? null : (int) $id;
@@ -78,31 +85,19 @@ class DrawKeyData extends AbstractData
      * The nightly retention run (scripts/retention.php): delete the rows of codes
      * that expired without being redeemed, a key page passed but the plugin never
      * collected. Nothing can redeem them, and they would otherwise pile up. Issued
-     * keys, revoked ones included, stay. A dry run deletes and rolls back, so its
-     * count is what a real run would delete.
+     * keys, the revoked and the long unused included, stay.
      *
      * @return int Number of rows deleted.
      */
     public function purgeUnredeemedCodes(bool $dryRun): int
     {
-        $this->db->beginTransaction();
-        try {
+        return $this->purging($dryRun, function (): int {
             $stmt = $this->db->prepare(
                 'DELETE FROM plugin_draw_keys WHERE key_hash IS NULL AND code_expires_at <= :now'
             );
             $stmt->execute([':now' => Clock::now()]);
-            $deleted = $stmt->rowCount();
-        } catch (Throwable $e) {
-            $this->db->rollBack();
-            throw $e;
-        }
 
-        if ($dryRun) {
-            $this->db->rollBack();
-        } else {
-            $this->db->commit();
-        }
-
-        return $deleted;
+            return $stmt->rowCount();
+        });
     }
 }

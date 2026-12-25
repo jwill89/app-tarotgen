@@ -19,7 +19,8 @@ use Tarot\Utility\Pkce;
  *      plugin's PKCE `code_challenge`, and redirects the code back to the plugin's
  *      loopback listener.
  *   2. The plugin calls {@see exchangeCode()} with the code + its `code_verifier`;
- *      on a valid PKCE match we mint a long-lived Bearer token (returned once).
+ *      on a valid PKCE match we mint a Bearer token (returned once), which works
+ *      until it is revoked or goes unused for BearerToken::UNUSED_DAYS days.
  *   3. Every authenticated request resolves via {@see resolveBearer()}.
  *
  * Only hashes are persisted; raw codes/tokens live only in transit. Revocation is
@@ -114,7 +115,8 @@ class PluginTokenService
     /**
      * Resolve an `Authorization: Bearer …` header to a user id, or null when the
      * header is absent/malformed or the token is unknown/revoked/expired. Bumps
-     * the token's last-used timestamp on success.
+     * the token's last-used timestamp on every success, so a plugin in use keeps
+     * its link.
      */
     public function resolveBearer(string $authorizationHeader): ?int
     {

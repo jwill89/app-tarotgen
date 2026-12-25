@@ -79,7 +79,7 @@ onMounted(() => {
 <template>
   <AdminListPage
     title="Contact Submissions"
-    subtitle="Review messages submitted through the contact form."
+    subtitle="Review messages submitted through the contact form. Each is deleted a year after it was sent."
     :list="contacts"
   >
     <template #actions>

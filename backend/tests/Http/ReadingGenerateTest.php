@@ -119,7 +119,7 @@ final class ReadingGenerateTest extends HttpTestCase
             'reading_name' => '  Morning  ',
             'reading_notes' => "First line\n\n    indented",
             'hide_user' => 'true',
-            'password' => 'abcd',
+            'password' => 'moonrise',
         ]));
 
         $this->assertTrue($created['is_owner']);
@@ -133,13 +133,13 @@ final class ReadingGenerateTest extends HttpTestCase
         $this->assertSame("First line\n\n    indented", $row['reading_notes']);
         $this->assertSame(1, $row['hide_user']);
         $this->assertIsString($row['password_hash']);
-        $this->assertTrue(password_verify('abcd', $row['password_hash']));
+        $this->assertTrue(password_verify('moonrise', $row['password_hash']));
     }
 
     public function testAGuestCannotNameHideOrProtectAReading(): void
     {
         $created = $this->assertJsonResponse(201, $this->post('/readings/generate', [
-            'deck_id' => $this->deckId, 'reading_name' => 'Mine', 'hide_user' => true, 'password' => 'abcd',
+            'deck_id' => $this->deckId, 'reading_name' => 'Mine', 'hide_user' => true, 'password' => 'moonrise',
         ]));
 
         $this->assertFalse($created['is_owner']);
@@ -151,13 +151,13 @@ final class ReadingGenerateTest extends HttpTestCase
         $this->assertFalse($this->assertJsonResponse(200, $this->get("/readings/{$created['reading_id']}"))['locked']);
     }
 
-    public function testAReadingPasswordNeedsFourCharacters(): void
+    public function testAReadingPasswordNeedsEightCharacters(): void
     {
         $this->signInAs($this->createUser('owner@example.test')->user_id);
 
-        $response = $this->post('/readings/generate', ['deck_id' => $this->deckId, 'password' => 'abc']);
+        $response = $this->post('/readings/generate', ['deck_id' => $this->deckId, 'password' => 'seven77']);
 
-        $this->assertSame('Reading password must be at least 4 characters.', $this->assertProblem(422, $response));
+        $this->assertSame('Reading password must be at least 8 characters.', $this->assertProblem(422, $response));
         $this->assertSame(0, $this->rowCount('readings'));
     }
 

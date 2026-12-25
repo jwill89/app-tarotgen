@@ -117,7 +117,7 @@ final class ReadingChangesTest extends HttpTestCase
         $owner = $this->createUser('owner@example.test');
         $bearer = ['Authorization' => 'Bearer ' . $this->service(PluginTokenService::class)->issueToken($owner->user_id)];
 
-        $created = $this->assertJsonResponse(201, $this->post('/readings/generate', ['deck_id' => $this->deckId, 'password' => 'abcd'], $bearer));
+        $created = $this->assertJsonResponse(201, $this->post('/readings/generate', ['deck_id' => $this->deckId, 'password' => 'moonrise'], $bearer));
         $this->assertTrue($created['is_owner']);
         $id = $created['reading_id'];
         $this->assertIsString($id);

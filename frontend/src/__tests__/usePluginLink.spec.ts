@@ -18,7 +18,7 @@ const token = (id: number, label: string): PluginToken => ({
   scope: 'plugin',
   created_at: '2026-09-01T10:00:00Z',
   last_used_at: null,
-  expires_at: null,
+  expires_at: '2027-02-28T10:00:00Z',
   revoked_at: null,
 })
 

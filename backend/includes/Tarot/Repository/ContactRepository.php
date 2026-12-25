@@ -39,4 +39,10 @@ readonly class ContactRepository
     {
         return $this->data->countUnread();
     }
+
+    /** Delete messages older than $days (see {@see ContactData::purgeOlderThan()}). */
+    public function purgeOlderThan(int $days, bool $dryRun = false): int
+    {
+        return $this->data->purgeOlderThan($days, $dryRun);
+    }
 }

@@ -91,22 +91,6 @@ CREATE INDEX idx_sessions_user ON sessions (user_id);
 
 CREATE INDEX idx_spreads_category ON spreads (category_id);
 
-CREATE TABLE "contacts" (
-    contact_id   INTEGER  PRIMARY KEY AUTOINCREMENT,
-    user_id      INTEGER  DEFAULT NULL,
-    name         TEXT     NOT NULL,
-    email        TEXT     NOT NULL,
-    message      TEXT     NOT NULL,
-    is_read      INTEGER  NOT NULL DEFAULT 0,
-    submitted_at DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-                 CHECK (submitted_at IS strftime('%Y-%m-%dT%H:%M:%SZ', submitted_at)),
-    FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE SET NULL
-);
-
-CREATE INDEX idx_contacts_is_read ON contacts (is_read);
-
-CREATE INDEX idx_contacts_user ON contacts (user_id);
-
 CREATE TABLE "pending_spreads" (
     pending_id   INTEGER  PRIMARY KEY AUTOINCREMENT,
     name         TEXT     NOT NULL DEFAULT '',
@@ -334,3 +318,19 @@ CREATE UNIQUE INDEX idx_users_display_name ON users (display_name COLLATE NOCASE
 CREATE UNIQUE INDEX idx_users_email ON users (email COLLATE NOCASE);
 
 CREATE UNIQUE INDEX idx_users_google_id ON users (google_id);
+
+CREATE TABLE "contacts" (
+    contact_id   INTEGER  PRIMARY KEY AUTOINCREMENT,
+    user_id      INTEGER  DEFAULT NULL,
+    name         TEXT     NOT NULL,
+    email        TEXT     NOT NULL,
+    message      TEXT     NOT NULL,
+    is_read      INTEGER  NOT NULL DEFAULT 0,
+    submitted_at DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+                 CHECK (submitted_at IS strftime('%Y-%m-%dT%H:%M:%SZ', submitted_at)),
+    FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_contacts_is_read ON contacts (is_read);
+
+CREATE INDEX idx_contacts_user ON contacts (user_id);

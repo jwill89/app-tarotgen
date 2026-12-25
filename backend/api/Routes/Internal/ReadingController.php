@@ -32,6 +32,15 @@ class ReadingController extends AbstractController
     private const int UNLOCK_MAX_PER_WINDOW   = 10;   // password attempts (brute-force guard)
     private const int RATE_WINDOW_SECONDS     = 60;
 
+    // Wrong passwords for one reading, wherever they come from, so that many
+    // addresses together get no more guesses than this: 4,320 a day. While they are
+    // used up the right password is refused too, so the window is short, and one
+    // address gets only a third of them: a single visitor guessing shuts out
+    // nobody but themselves.
+    private const int WRONG_PASSWORDS_PER_READING = 15;
+    private const int WRONG_PASSWORDS_PER_ADDRESS = 5;
+    private const int WRONG_PASSWORDS_WINDOW      = 300;
+
     // Readings made with an unlinked plugin's draw key (when Turnstile guards
     // drawing): per key, a person's pace in a minute and a busy evening's worth
     // in a day, so a key lifted from an install can't feed a bot; per IP, the 30
@@ -61,7 +70,7 @@ class ReadingController extends AbstractController
     private const string TURNSTILE_DOC = "A passed challenge's token, from a signed-out visitor when Turnstile is configured.";
     private const string DRAW_REFUSED_DOC = 'or, with Turnstile on, neither a signed-in user nor a draw key nor a passed '
         . 'challenge ("' . self::CAPTCHA_FAILED . '"; from a plugin too old for draw keys: "' . self::PLUGIN_NEEDS_KEY . '")';
-    private const string DRAW_CREDENTIAL_DOC = 'With Turnstile on: a draw key that is unknown or revoked ("' . self::KEY_INVALID
+    private const string DRAW_CREDENTIAL_DOC = 'With Turnstile on: a draw key that is unknown, revoked or unused for ' . BearerToken::UNUSED_DAYS . ' days ("' . self::KEY_INVALID
         . '"), or a plugin account token that no longer is ("' . self::ACCOUNT_LINK_INVALID . '")';
     private const string KEY_LIMITS_DOC = 'with a draw key, 10/key/minute, 300/key/day and 30/IP/minute ("' . self::KEY_LIMITED . '")';
 
@@ -164,7 +173,7 @@ class ReadingController extends AbstractController
             new OAS\Response(response: 403, description: 'Incorrect password'),
             new OAS\Response(response: 404, description: "InvalidReadingID: no such reading, one past its expiry, or someone else's private reading"),
             new OAS\Response(response: 422, description: 'The password is not text'),
-            new OAS\Response(response: 429, description: 'Too many password attempts: 10/IP/minute, every attempt counted'),
+            new OAS\Response(response: 429, description: 'Too many password attempts: 10/IP/minute, every attempt counted, or 5 wrong ones/reading/IP/5 minutes and 15/reading/5 minutes from every address together'),
         ]
     )]
     public function unlockReading(Request $request, Response $response, array $args): Response|ResponseInterface
@@ -200,10 +209,26 @@ class ReadingController extends AbstractController
                 ->withHeader('Cache-Control', 'private, no-store');
         }
 
+        // Counted before the password is checked and given back by the right one, so
+        // a burst sent at once gets no more guesses than the same one in a row.
+        $share     = "{$reading_id} {$ip}";
+        $byAddress = new RateLimiter('reading_unlock_address', self::WRONG_PASSWORDS_PER_ADDRESS, self::WRONG_PASSWORDS_WINDOW);
+        $byReading = new RateLimiter('reading_unlock_reading', self::WRONG_PASSWORDS_PER_READING, self::WRONG_PASSWORDS_WINDOW);
+        if (!$byAddress->take($share)) {
+            return self::tooManyWrongPasswords($response, $byAddress->retryAfter($share));
+        }
+        if (!$byReading->take($reading_id)) {
+            $byAddress->giveBack($share); // Refused unchecked, so it was no guess.
+
+            return self::tooManyWrongPasswords($response, $byReading->retryAfter($reading_id));
+        }
+
         $unlock = $this->readings->unlock($reading_id, $password);
         if ($unlock === null) {
             return Problem::respond($response, 403, 'Incorrect password.');
         }
+        $byAddress->giveBack($share);
+        $byReading->giveBack($reading_id);
 
         // Remember the unlock for this session so refreshes keep working, until
         // the owner changes the password.
@@ -211,6 +236,11 @@ class ReadingController extends AbstractController
 
         return $response->withJson($this->accessiblePayload($reading, $viewerId))
             ->withHeader('Cache-Control', 'private, no-store');
+    }
+
+    private static function tooManyWrongPasswords(Response $response, int $retryAfter): ResponseInterface
+    {
+        return Problem::tooManyRequests($response, 'Too many wrong passwords have been tried for this reading. Please try again in a few minutes.', $retryAfter);
     }
 
     /**
@@ -667,13 +697,20 @@ class ReadingController extends AbstractController
     private function refuseDraw(Request $request, Response $response, ?int $userId): ?ResponseInterface
     {
         $token = Input::string($this->parsedBody($request)['turnstile_token'] ?? null, 'body.turnstile_token');
-        if ($userId !== null || !$this->turnstile->isConfigured()) {
+        if ($userId !== null) {
             return null;
         }
 
+        // Looked up without Turnstile too: the draw is a use of the key, and one
+        // in use must not end because Turnstile was off for a while.
         $authorization = $request->getHeaderLine('Authorization');
-        if ($this->drawKeys->presentsKey($authorization)) {
-            $fingerprint = $this->drawKeys->resolve($authorization);
+        $presentsKey   = $this->drawKeys->presentsKey($authorization);
+        $fingerprint   = $presentsKey ? $this->drawKeys->resolve($authorization) : null;
+        if (!$this->turnstile->isConfigured()) {
+            return null;
+        }
+
+        if ($presentsKey) {
             if ($fingerprint === null) {
                 return Problem::respond($response, 401, self::KEY_INVALID);
             }
@@ -682,7 +719,7 @@ class ReadingController extends AbstractController
         }
 
         // Any other Bearer credential is an account token that resolves to no one:
-        // revoked from Connected Apps, or its account deleted.
+        // revoked from Connected Apps, unused for too long, or its account deleted.
         if (BearerToken::from($authorization) !== null) {
             return Problem::respond($response, 401, self::ACCOUNT_LINK_INVALID);
         }

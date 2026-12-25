@@ -20,7 +20,7 @@ use Tarot\Service\SpreadInput;
  * response/request schemas are the `#[OA\Schema]`-annotated Structure classes.
  */
 #[OAS\Info(
-    version: '3.0.0',
+    version: '3.1.0',
     title: 'TarotGen.io API',
     description: <<<'MD'
         The backend for **TarotGen.io** — a PHP 8.6 / Slim 4 hybrid-REST API.

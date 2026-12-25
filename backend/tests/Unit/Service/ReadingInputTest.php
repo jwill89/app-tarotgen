@@ -133,15 +133,15 @@ final class ReadingInputTest extends TestCase
 
     public function testPrivateAndLinkBothDropAnyPassword(): void
     {
-        $this->assertSame(['is_private' => true, 'password_hash' => null], ReadingInput::access(['visibility' => 'private', 'password' => 'abcd']));
+        $this->assertSame(['is_private' => true, 'password_hash' => null], ReadingInput::access(['visibility' => 'private', 'password' => 'moonrise']));
         $this->assertSame(['is_private' => false, 'password_hash' => null], ReadingInput::access(['visibility' => 'link'], true));
     }
 
     public function testPasswordSetsANewOneOrKeepsTheOneThereIs(): void
     {
-        $set = ReadingInput::access(['visibility' => 'password', 'password' => 'abcd']);
+        $set = ReadingInput::access(['visibility' => 'password', 'password' => 'moonrise']);
         $this->assertFalse($set['is_private'] ?? null);
-        $this->assertTrue(password_verify('abcd', $set['password_hash'] ?? ''));
+        $this->assertTrue(password_verify('moonrise', $set['password_hash'] ?? ''));
 
         $this->assertSame(['is_private' => false], ReadingInput::access(['visibility' => 'password'], true));
 
@@ -150,19 +150,19 @@ final class ReadingInputTest extends TestCase
             $this->fail('Password with no password was accepted.');
         } catch (ApiException $e) {
             $this->assertSame(
-                [422, 'body.password', 'Choose a password of at least 4 characters for this reading.'],
+                [422, 'body.password', 'Choose a password of at least 8 characters for this reading.'],
                 [$e->getStatusCode(), $e->getLocation(), $e->getMessage()]
             );
         }
 
-        $this->expectExceptionObject(new ApiException('Reading password must be at least 4 characters.', 422, location: 'body.password'));
-        ReadingInput::access(['visibility' => 'password', 'password' => 'abc']);
+        $this->expectExceptionObject(new ApiException('Reading password must be at least 8 characters.', 422, location: 'body.password'));
+        ReadingInput::access(['visibility' => 'password', 'password' => 'seven77']);
     }
 
     public function testRemovePasswordMustBeTrueOrFalseWhateverIsSentWithIt(): void
     {
         $this->expectExceptionObject(new ApiException('remove_password must be true or false.', 422, location: 'body.remove_password'));
-        ReadingInput::access(['visibility' => 'link', 'password' => 'abcd', 'remove_password' => 'maybe']);
+        ReadingInput::access(['visibility' => 'link', 'password' => 'moonrise', 'remove_password' => 'maybe']);
     }
 
     public function testWithoutVisibilityTheOlderFieldsWorkAsBefore(): void
@@ -170,9 +170,9 @@ final class ReadingInputTest extends TestCase
         $this->assertSame([], ReadingInput::access([]));
         $this->assertSame([], ReadingInput::access(['password' => '']));
         // Removing wins over a password sent with it.
-        $this->assertSame(['password_hash' => null], ReadingInput::access(['remove_password' => 'true', 'password' => 'abcd']));
+        $this->assertSame(['password_hash' => null], ReadingInput::access(['remove_password' => 'true', 'password' => 'moonrise']));
         // A password alone makes it a password reading.
-        $legacy = ReadingInput::access(['password' => 'abcd']);
+        $legacy = ReadingInput::access(['password' => 'moonrise']);
         $this->assertFalse($legacy['is_private'] ?? null);
         $this->assertArrayHasKey('password_hash', $legacy);
     }

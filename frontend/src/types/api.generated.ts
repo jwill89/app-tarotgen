@@ -1842,7 +1842,7 @@ export interface components {
              * @enum {string|null}
              */
             visibility?: "link" | "password" | "private" | null;
-            /** @description At least 4 characters. Sent without `visibility`, it makes it a password reading. */
+            /** @description At least 8 characters. Sent without `visibility`, it makes it a password reading. */
             password?: string | null;
             /**
              * @description When to delete it; after the usual year when left out.
@@ -2349,9 +2349,10 @@ export interface components {
             last_used_at: string | null;
             /**
              * Format: date-time
+             * @description When it stops working unless it is used before then: 180 days after its last use, or after it was made if it never was. In the past, it has ended.
              * @example 2026-11-07T09:18:09Z
              */
-            expires_at: string | null;
+            expires_at: string;
             /**
              * Format: date-time
              * @example 2026-11-07T09:18:09Z
@@ -6359,7 +6360,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Too many password attempts: 10/IP/minute, every attempt counted */
+            /** @description Too many password attempts: 10/IP/minute, every attempt counted, or 5 wrong ones/reading/IP/5 minutes and 15/reading/5 minutes from every address together */
             429: {
                 headers: {
                     /** @description Seconds until the limit lets the caller in again. */
@@ -6412,7 +6413,7 @@ export interface operations {
                     "application/json": components["schemas"]["ReadingView"];
                 };
             };
-            /** @description With Turnstile on: a draw key that is unknown or revoked ("This draw key is no longer valid. Get a new one from the plugin."), or a plugin account token that no longer is ("This account link is no longer valid. Link your account again in the plugin.") */
+            /** @description With Turnstile on: a draw key that is unknown, revoked or unused for 180 days ("This draw key is no longer valid. Get a new one from the plugin."), or a plugin account token that no longer is ("This account link is no longer valid. Link your account again in the plugin.") */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -6486,7 +6487,7 @@ export interface operations {
                     "application/json": components["schemas"]["Reading"];
                 };
             };
-            /** @description With Turnstile on: a draw key that is unknown or revoked ("This draw key is no longer valid. Get a new one from the plugin."), or a plugin account token that no longer is ("This account link is no longer valid. Link your account again in the plugin.") */
+            /** @description With Turnstile on: a draw key that is unknown, revoked or unused for 180 days ("This draw key is no longer valid. Get a new one from the plugin."), or a plugin account token that no longer is ("This account link is no longer valid. Link your account again in the plugin.") */
             401: {
                 headers: {
                     [name: string]: unknown;

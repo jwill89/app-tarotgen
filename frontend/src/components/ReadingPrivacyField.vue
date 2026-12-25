@@ -69,7 +69,7 @@ watch(visibility, (now) => {
       :type="showPassword ? 'text' : 'password'"
       autocomplete="new-password"
       :placeholder="
-        props.hasPassword ? 'Leave blank to keep the current password' : 'At least 4 characters'
+        props.hasPassword ? 'Leave blank to keep the current password' : 'At least 8 characters'
       "
     />
     <ToggleSwitch v-if="password" v-model="showPassword" class="mt-2">Show password</ToggleSwitch>

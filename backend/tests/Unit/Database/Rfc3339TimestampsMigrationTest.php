@@ -162,7 +162,7 @@ final class Rfc3339TimestampsMigrationTest extends TestCase
         $this->assertSame([], $this->rows($db, "SELECT reading_id FROM readings WHERE user_id = 1"));
         $this->assertSame([], $this->rows($db, 'SELECT * FROM daily_cards'));
         $this->assertSame([], $this->rows($db, "SELECT tag FROM reading_tags WHERE reading_id = 'mine000001'"));
-        $this->assertSame([['user_id' => null], ['user_id' => null]], $this->rows($db, 'SELECT user_id FROM contacts'));
+        $this->assertSame([['name' => 'Guest']], $this->rows($db, 'SELECT name FROM contacts'));
         $this->assertSame([], $this->rows($db, 'SELECT * FROM plugin_tokens'));
     }
 

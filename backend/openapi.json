@@ -3,7 +3,7 @@
     "info": {
         "title": "TarotGen.io API",
         "description": "The backend for **TarotGen.io** — a PHP 8.6 / Slim 4 hybrid-REST API.\n\n- Resources are plural nouns (`/decks`, `/readings`); items are `/{id}`.\n- `GET` reads, `POST` creates (→`201`) or runs a command, `PUT` replaces,\n  `PATCH` applies a partial update / flag toggle, `DELETE` removes (→`204`).\n- State transitions that aren't a plain field-set are `POST …/{id}/{verb}`\n  (e.g. `…/finalize`, `…/approve`, `…/draw`).\n- Every error is RFC 9457 problem details (`application/problem+json`, the\n  `ProblemDetails` schema), whatever the request's `Accept`: `detail` says\n  why, in words to show the user. A failed validation answers `422` and lists\n  each field it refused in `errors` (`message`, and `location` such as\n  `body.email` or `query.limit`); `400` is only for a body that isn't a JSON\n  object, and for a plugin code exchange's `invalid_grant` (RFC 6749). `401`\n  is not signed in, `403` signed in but not allowed, `404` an\n  unknown id or one the requester may not see, `409` a conflict, and `429` a\n  rate limit, with `Retry-After`.\n- Auth is a session cookie (`__Host-tarotgen`) set by the `/auth/*` endpoints —\n  there are no API keys or bearer tokens for first-party calls.",
-        "version": "3.0.0"
+        "version": "3.1.0"
     },
     "servers": [
         {
@@ -6210,7 +6210,7 @@
                         }
                     },
                     "429": {
-                        "description": "Too many password attempts: 10/IP/minute, every attempt counted",
+                        "description": "Too many password attempts: 10/IP/minute, every attempt counted, or 5 wrong ones/reading/IP/5 minutes and 15/reading/5 minutes from every address together",
                         "headers": {
                             "Retry-After": {
                                 "description": "Seconds until the limit lets the caller in again.",
@@ -6327,7 +6327,7 @@
                         }
                     },
                     "401": {
-                        "description": "With Turnstile on: a draw key that is unknown or revoked (\"This draw key is no longer valid. Get a new one from the plugin.\"), or a plugin account token that no longer is (\"This account link is no longer valid. Link your account again in the plugin.\")",
+                        "description": "With Turnstile on: a draw key that is unknown, revoked or unused for 180 days (\"This draw key is no longer valid. Get a new one from the plugin.\"), or a plugin account token that no longer is (\"This account link is no longer valid. Link your account again in the plugin.\")",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -6486,7 +6486,7 @@
                         }
                     },
                     "401": {
-                        "description": "With Turnstile on: a draw key that is unknown or revoked (\"This draw key is no longer valid. Get a new one from the plugin.\"), or a plugin account token that no longer is (\"This account link is no longer valid. Link your account again in the plugin.\")",
+                        "description": "With Turnstile on: a draw key that is unknown, revoked or unused for 180 days (\"This draw key is no longer valid. Get a new one from the plugin.\"), or a plugin account token that no longer is (\"This account link is no longer valid. Link your account again in the plugin.\")",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -7723,7 +7723,7 @@
                             "string",
                             "null"
                         ],
-                        "description": "At least 4 characters. Sent without `visibility`, it makes it a password reading."
+                        "description": "At least 8 characters. Sent without `visibility`, it makes it a password reading."
                     },
                     "expires_in_days": {
                         "type": [
@@ -9123,11 +9123,9 @@
                         ]
                     },
                     "expires_at": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
+                        "type": "string",
                         "format": "date-time",
+                        "description": "When it stops working unless it is used before then: 180 days after its last use, or after it was made if it never was. In the past, it has ended.",
                         "examples": [
                             "2026-11-07T09:18:09Z"
                         ]

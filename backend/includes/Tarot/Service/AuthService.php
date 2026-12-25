@@ -497,10 +497,10 @@ class AuthService
     }
 
     /**
-     * Delete an account and end its sessions. Its readings, spreads, passkeys
-     * and plugin tokens go with it by the ON DELETE CASCADE foreign keys; the
-     * sessions table has none (a request still in flight must be able to save
-     * its session), so they're ended here.
+     * Delete an account and end its sessions. Its readings, spreads, passkeys,
+     * plugin tokens and contact messages go with it by the ON DELETE CASCADE
+     * foreign keys; the sessions table has none (a request still in flight must
+     * be able to save its session), so they're ended here.
      */
     public function removeAccount(int $userId): void
     {

@@ -292,14 +292,14 @@ Run only the lines for the parts that went wrong. The previous vhost comes back 
 
 ## Logs
 
-- PHP and Apache errors: `/var/log/apache2/error.log` (`AH01071 … PHP message:` lines) and `/var/log/php8.6-fpm.log`, beside the droplet's other sites': filter by `<site folder>`. Requests: `/var/log/apache2/access.log`.
+- PHP and Apache errors: `/var/log/apache2/error.log` (`AH01071 … PHP message:` lines) and `/var/log/php8.6-fpm.log`, beside the droplet's other sites': filter by `<site folder>`. Requests: `/var/log/apache2/access.log`, where one whose address, or whose referring page's, carries a `token` or a `code` (an account link, the way back from Google) is logged without its query and that page.
 - The daily backup: `journalctl -u tarotgen-backup`.
 - Retention: `journalctl -t tarotgen-retention` (a run, or a skip when that day's backup is missing).
 - A deploy prints its own steps; the host keeps nothing of them beyond the release it recorded (`~/.shared-deploy/tarotgen-backend` and `-frontend` of the SSH user).
 
 ## Retention
 
-`/etc/cron.d/tarotgen` (from `deploy/tarotgen.cron`) runs `scripts/retention.php` as `<service user>` at 10:30 UTC, after the backup's window, and only when that day's backup exists. It deletes guest readings (`user_id IS NULL`) older than 365 days and those past the expiry a guest chose, deletes plugin draw-key codes that expired unredeemed, then runs `ANALYZE`. Preview a run without changing anything (the same DELETEs in a transaction that is rolled back), also under cron's bare environment:
+`/etc/cron.d/tarotgen` (from `deploy/tarotgen.cron`) runs `scripts/retention.php` as `<service user>` at 10:30 UTC, after the backup's window, and only when that day's backup exists. It deletes guest readings (`user_id IS NULL`) older than 365 days and those past the expiry a guest chose, contact messages older than 365 days (one from an account goes with the account before that) and plugin draw-key codes that expired unredeemed, then runs `ANALYZE`. Preview a run without changing anything (the same DELETEs in a transaction that is rolled back), also under cron's bare environment:
 
 ```sh
 cd '<site folder>' && runuser -u '<service user>' -- env TAROT_DATA_DIR='<data folder>' php scripts/retention.php --dry-run

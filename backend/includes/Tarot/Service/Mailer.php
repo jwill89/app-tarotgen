@@ -14,7 +14,8 @@ use Tarot\Config\Env;
  * SMTP_PASS, SMTP_SECURE, MAIL_FROM, MAIL_FROM_NAME). When SMTP isn't
  * configured — e.g. local dev — sending degrades gracefully: the message is
  * written to the PHP error log instead of thrown, so flows keep working and the
- * activation link is still recoverable.
+ * activation link is still recoverable. In production only its subject and
+ * address are: the link in it would sign in whoever reads the log.
  */
 class Mailer
 {
@@ -128,7 +129,8 @@ class Mailer
     private function send(string $toEmail, string $toName, string $subject, string $html, string $text): bool
     {
         if (!$this->isConfigured()) {
-            error_log("[Mailer] SMTP not configured; would send \"{$subject}\" to {$toEmail}. Body: {$text}");
+            $body = Env::isProduction() ? '' : " Body: {$text}";
+            error_log("[Mailer] SMTP not configured; would send \"{$subject}\" to {$toEmail}.{$body}");
             return false;
         }
 

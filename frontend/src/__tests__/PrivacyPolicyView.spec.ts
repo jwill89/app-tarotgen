@@ -17,6 +17,7 @@ async function repoFile(path: string): Promise<string> {
 }
 
 const retentionPhp = await repoFile('backend/scripts/retention.php')
+const bearerTokenPhp = await repoFile('backend/includes/Tarot/Utility/BearerToken.php')
 const readingInputPhp = await repoFile('backend/includes/Tarot/Service/ReadingInput.php')
 const deployScript = await repoFile('scripts/deploy.ps1')
 
@@ -30,7 +31,7 @@ function section(heading: string): string {
   return parts.join(' ')
 }
 
-// The retention window is stated here and enforced by the daily jobs; change
+// How long things are kept is stated here and enforced by the backend; change
 // both together. These fail when one moves without the other.
 describe('PrivacyPolicyView', () => {
   afterEach(cleanup)
@@ -41,6 +42,24 @@ describe('PrivacyPolicyView', () => {
 
     expect(days).toBe(365)
     expect(section('Data Retention')).toContain('kept for one year from the day they were created')
+  })
+
+  it('states how long contact messages are kept, as retention.php deletes them', async () => {
+    const days = Number(/CONTACT_MESSAGE_DAYS = (\d+);/.exec(retentionPhp)?.[1])
+    await mountWithApp(PrivacyPolicyView, { path: '/privacy' })
+
+    expect(days).toBe(365)
+    expect(section('Data Retention')).toContain(
+      'Messages sent through the contact form are kept for one year from the day they were sent',
+    )
+  })
+
+  it("states when the plugin's unused link or key stops working, as the backend has it", async () => {
+    const days = /UNUSED_DAYS = (\d+);/.exec(bearerTokenPhp)?.[1]
+    await mountWithApp(PrivacyPolicyView, { path: '/privacy' })
+
+    expect(days).toBe('180')
+    expect(section('Data Retention')).toContain(`has not been used for ${days} days`)
   })
 
   it('states the earlier expiry a guest may choose, as the API offers it', async () => {

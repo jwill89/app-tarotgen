@@ -102,15 +102,8 @@ cookie. Both of its credentials come from the same browser round trip (OAuth-sty
 PKCE**, no copy-paste: the site page hands a one-time code back to a local loopback listener, and the
 plugin swaps it, with its PKCE verifier, for the credential).
 
-- **Account token** (`tg_pat_…`) — linking an account opens the site's `/authorize` page. The plugin then uses the token for the account routes it needs (locking a reading, My Readings) and draws as that account. It can be revoked at any time from the site's *Connected Apps* screen, and a password change revokes it too; once the site turns it down (a 401), the plugin forgets it and says to connect again. Any other failure keeps it.
-- **Draw key** (`tg_dk_…`, since 0.8.0) — the site asks a signed-out draw to pass a Cloudflare
-  Turnstile challenge, which a game client can't show. So when the plugin isn't linked and has no
-  key, New Reading offers **Get a draw key**: it opens the site's `/draw-key` page, the player passes
-  the challenge once, and the key comes back the same way (`POST /api/plugin/draw-keys/token`). The
-  plugin sends it as `Authorization: Bearer tg_dk_…` on draws only; it opens nothing else (no account
-  routes), names no account (its readings are a guest's), and is rate-limited per key. If the site
-  ever turns it down (a 401: revoked), the plugin forgets it and offers to get a new one. A linked
-  account doesn't need one, and keeps it in case it is unlinked later.
+- **Account token** (`tg_pat_…`) — linking an account opens the site's `/authorize` page. The plugin then uses the token for the account routes it needs (locking a reading, My Readings) and draws as that account. It can be revoked at any time from the site's *Connected Apps* screen, a password change revokes it too, and it ends after 180 days without use; once the site turns it down (a 401), the plugin forgets it and says to connect again. Any other failure keeps it.
+- **Draw key** (`tg_dk_…`, since 0.8.0) — the site asks a signed-out draw to pass a Cloudflare Turnstile challenge, which a game client can't show. So when the plugin isn't linked and has no key, New Reading offers **Get a draw key**: it opens the site's `/draw-key` page, the player passes the challenge once, and the key comes back the same way (`POST /api/plugin/draw-keys/token`). The plugin sends it as `Authorization: Bearer tg_dk_…` on draws only; it opens nothing else (no account routes), names no account (its readings are a guest's), and is rate-limited per key. If the site ever turns it down (a 401: revoked, or not used for 180 days), the plugin forgets it and offers to get a new one. A linked account doesn't need one, and keeps it in case it is unlinked later.
 
 Viewing readings needs neither. Both credentials are **DPAPI-encrypted** at rest, separately
 (plaintext fallback under Wine).

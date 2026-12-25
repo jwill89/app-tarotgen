@@ -8,6 +8,7 @@ use PDOStatement;
 use RuntimeException;
 use Tarot\Database\Transaction;
 use Tarot\Utility\Input;
+use Throwable;
 
 /**
  * Shared database plumbing for the Data layer: a PDO handle plus a couple of
@@ -55,6 +56,34 @@ abstract class AbstractData
     protected function atomically(Closure $work): mixed
     {
         return new Transaction($this->db)->run($work);
+    }
+
+    /**
+     * Run a nightly retention job's deletes (scripts/retention.php) as one change.
+     * A dry run does exactly that and rolls it back, so its count is what a real
+     * run would delete.
+     *
+     * @template T
+     * @param Closure(): T $deletes
+     * @return T
+     */
+    protected function purging(bool $dryRun, Closure $deletes): mixed
+    {
+        $this->db->beginTransaction();
+        try {
+            $deleted = $deletes();
+        } catch (Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
+
+        if ($dryRun) {
+            $this->db->rollBack();
+        } else {
+            $this->db->commit();
+        }
+
+        return $deleted;
     }
 
     /**

@@ -123,8 +123,8 @@ final class ReadingPrivacyTest extends HttpTestCase
 
         // Password: a password is needed, then it locks rather than hides.
         $refused = $this->request('PATCH', "/account/readings/{$id}", ['visibility' => 'password']);
-        $this->assertSame('Choose a password of at least 4 characters for this reading.', $this->assertProblem(422, $refused));
-        $locked = $this->assertJsonResponse(200, $this->request('PATCH', "/account/readings/{$id}", ['visibility' => 'password', 'password' => 'abcd']));
+        $this->assertSame('Choose a password of at least 8 characters for this reading.', $this->assertProblem(422, $refused));
+        $locked = $this->assertJsonResponse(200, $this->request('PATCH', "/account/readings/{$id}", ['visibility' => 'password', 'password' => 'moonrise']));
         $this->assertSame(['password', true], [$locked['visibility'], $locked['password_protected']]);
         $this->assertTrue($this->assertJsonResponse(200, $this->asGuest(fn() => $this->get("/readings/{$id}")))['locked']);
         // Choosing Password again keeps the one it has.
@@ -139,7 +139,7 @@ final class ReadingPrivacyTest extends HttpTestCase
         $this->assertFalse($this->assertJsonResponse(200, $this->asGuest(fn() => $this->get("/readings/{$id}")))['locked']);
 
         // A password sent without visibility still means Password.
-        $legacy = $this->assertJsonResponse(200, $this->request('PATCH', "/account/readings/{$id}", ['password' => 'efgh']));
+        $legacy = $this->assertJsonResponse(200, $this->request('PATCH', "/account/readings/{$id}", ['password' => 'moonfall']));
         $this->assertSame('password', $legacy['visibility']);
     }
 
@@ -147,7 +147,7 @@ final class ReadingPrivacyTest extends HttpTestCase
     {
         $this->signInAs($this->ownerId);
         $created = $this->assertJsonResponse(201, $this->post('/readings/generate', [
-            'deck_id' => $this->deckId, 'visibility' => 'private', 'password' => 'abcd',
+            'deck_id' => $this->deckId, 'visibility' => 'private', 'password' => 'moonrise',
         ]));
 
         $this->assertSame('private', $created['visibility']);
@@ -160,7 +160,7 @@ final class ReadingPrivacyTest extends HttpTestCase
 
         $response = $this->post('/readings/generate', ['deck_id' => $this->deckId, 'visibility' => 'password']);
 
-        $this->assertSame('Choose a password of at least 4 characters for this reading.', $this->assertProblem(422, $response));
+        $this->assertSame('Choose a password of at least 8 characters for this reading.', $this->assertProblem(422, $response));
         $this->assertSame(0, $this->rowCount('readings'));
     }
 

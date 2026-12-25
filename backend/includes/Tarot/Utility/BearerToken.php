@@ -10,6 +10,13 @@ namespace Tarot\Utility;
  */
 final class BearerToken
 {
+    /**
+     * The days either works without being used, counted from its last use, or from
+     * when it was made if it never was. Every use is recorded, so one in use never
+     * ends. The privacy page states it: change both together.
+     */
+    public const int UNUSED_DAYS = 180;
+
     /** The raw credential, or null when the header is absent or not a Bearer one. */
     public static function from(string $authorizationHeader): ?string
     {

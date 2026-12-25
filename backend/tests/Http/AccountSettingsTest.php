@@ -278,6 +278,8 @@ final class AccountSettingsTest extends HttpTestCase
         $tokens = $this->service(PluginTokenService::class);
         $token = $tokens->issueToken($this->userId);
         $tokens->createAuthorizationCode($this->userId, 'challenge');
+        $this->assertJsonResponse(201, $this->post('/contacts', ['name' => 'Me', 'email' => 'me@example.test', 'message' => 'Hello']));
+        $this->assertSame([['user_id' => $this->userId]], $this->rows('SELECT user_id FROM contacts'));
 
         $response = $this->request('DELETE', '/account', ['password' => self::PASSWORD]);
 
@@ -289,6 +291,7 @@ final class AccountSettingsTest extends HttpTestCase
         $this->assertSame(0, $this->rowCount('user_favorite_decks'));
         $this->assertSame(0, $this->rowCount('plugin_tokens'));
         $this->assertSame(0, $this->rowCount('plugin_auth_codes'));
+        $this->assertSame(0, $this->rowCount('contacts'));
         // A spread already sent for review stays in the queue, no longer credited.
         $this->assertSame([['name' => 'Mine', 'user_id' => null]], $this->rows('SELECT name, user_id FROM pending_spreads'));
 

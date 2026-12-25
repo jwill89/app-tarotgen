@@ -193,6 +193,8 @@ final class AdminUsersTest extends HttpTestCase
         $this->service(PasskeyData::class)->create($id, 'cred-1', '-----PEM-----', 'Laptop', 0);
         $this->service(PluginTokenService::class)->issueToken($id);
         $this->service(ContactData::class)->store(['user_id' => $id, 'name' => 'Typed Name', 'email' => 'typed@example.test', 'message' => 'Hello']);
+        $this->service(ContactData::class)->store(['user_id' => $staying->user_id, 'name' => 'Staying', 'email' => 'staying@example.test', 'message' => 'Still here']);
+        $this->service(ContactData::class)->store(['name' => 'Visitor', 'email' => 'visitor@example.test', 'message' => 'Just passing']);
         $this->service(PendingSpreadData::class)->store(['name' => 'Crossroads'], $id);
 
         $this->assertSame(204, $this->request('DELETE', "/admin/users/{$id}")->getStatusCode());
@@ -203,12 +205,10 @@ final class AdminUsersTest extends HttpTestCase
             $this->assertSame(0, $this->rowCount($table), "{$table} should go with the account");
         }
 
-        // What they sent the site stays, credited to what they typed or to a guest.
+        // Their messages go too, and nobody else's.
         $contacts = $this->assertJsonResponse(200, $this->get('/admin/contacts'));
-        $this->assertSame([[null, 'Typed Name', 'typed@example.test', 'Hello']], array_map(
-            static fn(mixed $c): array => is_array($c) ? [$c['user_id'], $c['name'], $c['email'], $c['message']] : [],
-            $contacts
-        ));
+        $this->assertEqualsCanonicalizing(['Still here', 'Just passing'], array_column($contacts, 'message'));
+        // A spread they sent for review stays, credited to a guest.
         $queue = $this->assertJsonResponse(200, $this->get('/admin/pending-spreads'));
         $this->assertSame([['Crossroads', 'Guest', null]], array_map(
             static fn(mixed $p): array => is_array($p) ? [$p['name'], $p['submitter'], $p['user_id']] : [],

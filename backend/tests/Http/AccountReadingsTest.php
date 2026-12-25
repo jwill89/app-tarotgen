@@ -118,13 +118,13 @@ final class AccountReadingsTest extends HttpTestCase
         $this->insertReading('mine000001', $this->userId);
         $this->signInAs($this->userId);
 
-        $protected = $this->assertJsonResponse(200, $this->request('PATCH', '/account/readings/mine000001', ['password' => 'abcd']));
+        $protected = $this->assertJsonResponse(200, $this->request('PATCH', '/account/readings/mine000001', ['password' => 'moonrise']));
         $this->assertTrue($protected['password_protected']);
         $this->assertArrayNotHasKey('password_hash', $protected);
 
         $this->useSessionCookie(null);
         $this->assertTrue($this->assertJsonResponse(200, $this->get('/readings/mine000001'))['locked']);
-        $this->assertJsonResponse(200, $this->post('/readings/mine000001/unlock', ['password' => 'abcd']));
+        $this->assertJsonResponse(200, $this->post('/readings/mine000001/unlock', ['password' => 'moonrise']));
 
         $this->useSessionCookie(null);
         $this->signInAs($this->userId);
@@ -135,18 +135,32 @@ final class AccountReadingsTest extends HttpTestCase
         $this->assertFalse($this->assertJsonResponse(200, $this->get('/readings/mine000001'))['locked']);
     }
 
-    public function testAViewPasswordNeedsFourCharacters(): void
+    public function testAViewPasswordNeedsEightCharacters(): void
     {
         $this->insertReading('mine000001', $this->userId);
         $this->signInAs($this->userId);
 
-        $response = $this->request('PATCH', '/account/readings/mine000001', ['password' => 'abc', 'reading_name' => 'Renamed']);
+        $response = $this->request('PATCH', '/account/readings/mine000001', ['password' => 'seven77', 'reading_name' => 'Renamed']);
 
-        $this->assertSame('Reading password must be at least 4 characters.', $this->assertProblem(422, $response));
+        $this->assertSame('Reading password must be at least 8 characters.', $this->assertProblem(422, $response));
         // Nothing else in the request was applied either.
         $this->assertSame([['reading_name' => null, 'password_hash' => null]], $this->rows(
             "SELECT reading_name, password_hash FROM readings WHERE reading_id = 'mine000001'"
         ));
+    }
+
+    public function testAShorterPasswordFromBeforeStillOpensItsReadingAndIsKept(): void
+    {
+        $this->insertReading('mine000001', $this->userId, passwordHash: password_hash('abcd', PASSWORD_DEFAULT));
+        $this->signInAs($this->userId);
+
+        // Saving the reading with the field left blank keeps the one it has.
+        $renamed = $this->assertJsonResponse(200, $this->request('PATCH', '/account/readings/mine000001', ['visibility' => 'password', 'reading_name' => 'Renamed']));
+        $this->assertTrue($renamed['password_protected']);
+
+        $this->useSessionCookie(null);
+        $this->assertJsonResponse(200, $this->post('/readings/mine000001/unlock', ['password' => 'abcd']));
+        $this->assertFalse($this->assertJsonResponse(200, $this->get('/readings/mine000001'))['locked']);
     }
 
     public function testAnUpdateWithNothingToChangeIsRefused(): void
@@ -169,7 +183,7 @@ final class AccountReadingsTest extends HttpTestCase
 
         $notFound = 'Reading not found.';
         foreach (['theirs0001', 'guest00002', 'unknown003'] as $id) {
-            $patch = $this->request('PATCH', "/account/readings/{$id}", ['reading_name' => 'Mine now', 'password' => 'abcd']);
+            $patch = $this->request('PATCH', "/account/readings/{$id}", ['reading_name' => 'Mine now', 'password' => 'moonrise']);
             $this->assertSame($notFound, $this->assertProblem(404, $patch), $id);
             $this->assertSame($notFound, $this->assertProblem(404, $this->request('DELETE', "/account/readings/{$id}")), $id);
         }

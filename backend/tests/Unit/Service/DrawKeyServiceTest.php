@@ -135,6 +135,26 @@ final class DrawKeyServiceTest extends TestCase
         $this->assertNull($this->value('SELECT last_used_at FROM plugin_draw_keys'));
     }
 
+    public function testAKeyUnusedFor180DaysStopsWorking(): void
+    {
+        $key = $this->issue();
+        [$lately, $longAgo] = [Clock::in(-179 * 86400), Clock::in(-181 * 86400)];
+
+        // Counted from the last use, or from when it was issued if it never was.
+        foreach (["last_used_at = '{$lately}', issued_at = '{$longAgo}'", "last_used_at = NULL, issued_at = '{$lately}'"] as $times) {
+            $this->db->exec("UPDATE plugin_draw_keys SET {$times}");
+            $this->assertSame(hash('sha256', $key), $this->service->resolve("Bearer {$key}"));
+            $this->assertGreaterThan(Clock::in(-60), $this->value('SELECT last_used_at FROM plugin_draw_keys'));
+        }
+
+        foreach (["last_used_at = '{$longAgo}'", "last_used_at = NULL, issued_at = '{$longAgo}'"] as $times) {
+            $this->db->exec("UPDATE plugin_draw_keys SET {$times}");
+            $this->assertNull($this->service->resolve("Bearer {$key}"));
+        }
+        // Trying an ended key isn't a use: it stays ended.
+        $this->assertNull($this->value('SELECT last_used_at FROM plugin_draw_keys'));
+    }
+
     public function testRetentionDeletesOnlyCodesThatExpiredUnredeemedAndADryRunKeepsThem(): void
     {
         $this->data->storeCode(hash('sha256', 'expired'), 'c', Clock::in(-60));

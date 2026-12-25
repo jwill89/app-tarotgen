@@ -103,7 +103,7 @@ const pluginToken = (id: number, label: string, revoked_at: string | null = null
   scope: 'plugin',
   created_at: '2026-09-01T10:00:00Z',
   last_used_at: '2026-10-01T10:00:00Z',
-  expires_at: null,
+  expires_at: '2099-01-01T00:00:00Z',
   revoked_at,
 })
 
@@ -790,6 +790,24 @@ describe('AccountSettingsView', () => {
         `Linked ${formatDate('2026-09-01T10:00:00Z')} · Last used ${formatDate('2026-10-01T10:00:00Z')}`,
       )
       expect(pageText()).toMatch(/Old install.*Revoked/)
+      expect(
+        [...document.body.querySelectorAll('button')].filter((b) => text(b) === 'Revoke'),
+      ).toHaveLength(1)
+    })
+
+    it('says which links have expired unused, with nothing left to revoke', async () => {
+      stub({
+        'GET /account/tokens': {
+          body: [
+            pluginToken(1, 'FFXIV plugin (Lyra)'),
+            { ...pluginToken(2, 'Old install'), expires_at: '2026-10-02T08:00:00Z' },
+          ],
+        },
+      })
+      await mountSettings()
+
+      expect(pageText()).toMatch(/Old install.*Expired/)
+      expect(pageText()).not.toMatch(/Lyra.*Expired.*Old install/)
       expect(
         [...document.body.querySelectorAll('button')].filter((b) => text(b) === 'Revoke'),
       ).toHaveLength(1)

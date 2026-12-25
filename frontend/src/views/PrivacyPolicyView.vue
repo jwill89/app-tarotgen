@@ -7,7 +7,7 @@ import PageHeader from '@/components/PageHeader.vue'
     <div class="container">
       <div class="columns is-centered">
         <div class="column is-8-desktop is-10-tablet">
-          <PageHeader title="Privacy Policy" subtitle="Last updated: November 6, 2026" />
+          <PageHeader title="Privacy Policy" subtitle="Last updated: December 24, 2026" />
 
           <div class="settings-panel">
             <div class="content">
@@ -49,6 +49,13 @@ import PageHeader from '@/components/PageHeader.vue'
                 site once, which lets it draw readings. We keep only a fingerprint of the key, not
                 the key itself, with when it was issued and last used, to limit how fast it can
                 draw. The key is not linked to you, an account or your character.
+              </p>
+
+              <h3 class="title is-5">Contact Form</h3>
+              <p>
+                When you write to us through the contact form, we keep your message with the name
+                and email address you give, so we can answer it. If you are signed in, it is linked
+                to your account.
               </p>
 
               <h2 class="title is-4">3. How We Use Your Information</h2>
@@ -128,6 +135,15 @@ import PageHeader from '@/components/PageHeader.vue'
                 your account is active; you can delete any of those readings at any time. If you
                 delete your account, all associated personal data and readings will be permanently
                 removed from our systems within 30 days.
+              </p>
+              <p>
+                Messages sent through the contact form are kept for <strong>one year</strong> from
+                the day they were sent, then permanently deleted. One you sent while signed in is
+                deleted with your account, if you delete that sooner.
+              </p>
+              <p>
+                An FFXIV plugin's link to your account, or its draw key, stops working once it has
+                not been used for 180 days. The plugin can then link again or get a new key.
               </p>
               <p>
                 Readings made while you are signed in belong to your account and are never deleted

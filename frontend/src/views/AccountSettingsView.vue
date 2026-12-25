@@ -14,7 +14,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import Tooltip from '@/components/Tooltip.vue'
 import { endpoints } from '@/api/endpoints'
 import type { PluginToken } from '@/types'
-import { formatDate } from '@/utils/datetime'
+import { formatDate, parseTimestamp } from '@/utils/datetime'
 
 const router = useRouter()
 const route = useRoute()
@@ -392,6 +392,12 @@ const pluginTokens = ref<PluginToken[]>([])
 const pluginTokensLoading = ref(false)
 const pluginTokensFailed = ref(false)
 
+/** Whether a link has ended by itself, left unused too long: the server says when it does. */
+function hasExpired(token: PluginToken): boolean {
+  const ends = parseTimestamp(token.expires_at)
+  return ends !== null && ends.getTime() <= Date.now()
+}
+
 async function loadPluginTokens() {
   pluginTokensLoading.value = true
   const tokens = await listTokens()
@@ -751,7 +757,7 @@ async function revokePluginToken(token: PluginToken) {
             <p class="mb-3">
               Apps linked to your account, like the TarotGen FFXIV plugin. Revoke access any time; a
               revoked plugin must link again to reconnect. Changing or resetting your password
-              revokes every linked app.
+              revokes every linked app, and a link not used for 180 days expires.
             </p>
             <LoadFailed
               v-if="pluginTokensFailed"
@@ -769,10 +775,11 @@ async function revokePluginToken(token: PluginToken) {
                       · Last used {{ formatDate(t.last_used_at) }}</template
                     >
                     <template v-if="t.revoked_at"> · Revoked</template>
+                    <template v-else-if="hasExpired(t)"> · Expired</template>
                   </span>
                 </div>
                 <div class="passkey-actions">
-                  <Tooltip v-if="!t.revoked_at" text="Revoke">
+                  <Tooltip v-if="!t.revoked_at && !hasExpired(t)" text="Revoke">
                     <button
                       type="button"
                       class="button is-small is-danger is-light"

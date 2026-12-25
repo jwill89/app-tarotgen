@@ -96,7 +96,7 @@ final class ReadingJournalTest extends HttpTestCase
     {
         $this->signInAs($this->ownerId);
         $open = $this->assertJsonResponse(201, $this->post('/readings/generate', ['deck_id' => $this->deckId] + self::JOURNAL))['reading_id'];
-        $locked = $this->assertJsonResponse(201, $this->post('/readings/generate', ['deck_id' => $this->deckId, 'password' => 'abcd'] + self::JOURNAL))['reading_id'];
+        $locked = $this->assertJsonResponse(201, $this->post('/readings/generate', ['deck_id' => $this->deckId, 'password' => 'moonrise'] + self::JOURNAL))['reading_id'];
         $this->assertIsString($open);
         $this->assertIsString($locked);
 
@@ -105,7 +105,7 @@ final class ReadingJournalTest extends HttpTestCase
         $this->assertDocumented('get', '/readings/{reading_id}', 200, $shared);
         $stub = $this->assertJsonResponse(200, $this->get("/readings/{$locked}"));
         $this->assertDocumented('get', '/readings/{reading_id}', 200, $stub);
-        $unlocked = $this->assertJsonResponse(200, $this->post("/readings/{$locked}/unlock", ['password' => 'abcd']));
+        $unlocked = $this->assertJsonResponse(200, $this->post("/readings/{$locked}/unlock", ['password' => 'moonrise']));
         $this->assertDocumented('post', '/readings/{reading_id}/unlock', 200, $unlocked);
         $this->useSessionCookie(null);
         $guest = $this->assertJsonResponse(200, $this->get("/readings/{$open}"));

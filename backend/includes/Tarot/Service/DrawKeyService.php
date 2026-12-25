@@ -79,7 +79,9 @@ class DrawKeyService
     /**
      * The live draw key in an `Authorization: Bearer …` header, as its fingerprint
      * (the SHA-256 it is stored as: what the per-key rate limits count against),
-     * or null when there is none or it is unknown or revoked. Records the use.
+     * or null when there is none or it is unknown, revoked or unused for too long
+     * ({@see DrawKeyRepository::findActiveKeyId()}). Records every use, so a key that is
+     * drawn with keeps working.
      */
     public function resolve(string $authorizationHeader): ?string
     {

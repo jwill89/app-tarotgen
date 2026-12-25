@@ -42,17 +42,12 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      # The Dalamud dev distribution the SDK compiles against (XIVLauncher installs
-      # it locally).
+      # The Dalamud files the SDK compiles against (XIVLauncher installs them locally),
+      # held to one release by its checksum. The script sets DALAMUD_HOME.
       - name: Dalamud
         shell: pwsh
-        env:
-          CHECK: |
-            curl -fsSL -o "$RUNNER_TEMP/dalamud.zip" https://goatcorp.github.io/dalamud-distrib/latest.zip
-            unzip -q "$RUNNER_TEMP/dalamud.zip" -d "$RUNNER_TEMP/dalamud"
-            echo "DALAMUD_HOME=$RUNNER_TEMP/dalamud" >> "$GITHUB_ENV"
         run: |
-          & "$env:CI_TOOLS/Invoke-CiCheck.ps1" -Name 'Dalamud' -Command 'bash -eo pipefail -c "$CHECK"'
+          & "$env:CI_TOOLS/Invoke-CiCheck.ps1" -Name 'Dalamud' -Command 'pwsh -NoProfile -File "$CI_TOOLS/Get-Dalamud.ps1" -Destination "$RUNNER_TEMP/dalamud"'
 
       - name: Build
         shell: pwsh
@@ -88,7 +83,7 @@ jobs:
   report:
     needs: [package]
     if: failure()
-    uses: jwill89/shared-tooling/.github/workflows/report.yml@v4.12.0
+    uses: jwill89/shared-tooling/.github/workflows/report.yml@v4.13.0
     permissions:
       contents: read
       actions: read

@@ -3,6 +3,7 @@
 namespace Tarot\Structure;
 
 use OpenApi\Spec as OAS;
+use Tarot\Utility\BearerToken;
 
 /**
  * A personal access token linking a plugin install to a user account — the
@@ -33,8 +34,8 @@ class PluginToken extends AbstractStructure
     #[OAS\Property(schema: new OAS\Schema(type: 'string', format: 'date-time', nullable: true, examples: ['2026-11-07T09:18:09Z']))]
     public private(set) ?string $last_used_at = null;
 
-    #[OAS\Property(schema: new OAS\Schema(type: 'string', format: 'date-time', nullable: true, examples: ['2026-11-07T09:18:09Z']))]
-    public private(set) ?string $expires_at = null;
+    #[OAS\Property(schema: new OAS\Schema(description: 'When it stops working unless it is used before then: ' . BearerToken::UNUSED_DAYS . ' days after its last use, or after it was made if it never was. In the past, it has ended.', type: 'string', format: 'date-time', examples: ['2026-11-07T09:18:09Z']))]
+    public private(set) string $expires_at = '';
 
     #[OAS\Property(schema: new OAS\Schema(type: 'string', format: 'date-time', nullable: true, examples: ['2026-11-07T09:18:09Z']))]
     public private(set) ?string $revoked_at = null;

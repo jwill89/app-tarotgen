@@ -110,10 +110,9 @@ abstract class HttpTestCase extends TestCase
         $db = $this->db;
         Session::useDatabase(static fn(): PDO => $db);
 
-        // A /64 of its own: the limiters count an IPv6 client by its /64.
-        $this->clientIp = '2001:db8:' . bin2hex(random_bytes(2)) . ':' . bin2hex(random_bytes(2)) . '::1';
-        // These two count by account, and every test makes the same few.
-        foreach (['user_login_account', 'account_password'] as $limiter) {
+        $this->fromAnotherAddress();
+        // These count by account or by reading, and every test makes the same few.
+        foreach (['user_login_account', 'account_password', 'reading_unlock_address', 'reading_unlock_reading'] as $limiter) {
             @unlink(sys_get_temp_dir() . "/tarot_rl_{$limiter}.json");
         }
     }
@@ -135,6 +134,12 @@ abstract class HttpTestCase extends TestCase
 
         ini_set('error_log', $this->savedErrorLog === false ? '' : $this->savedErrorLog);
         @unlink($this->errorLog);
+    }
+
+    /** Send the requests from now on from another address: a /64 of its own, which is what the limiters count an IPv6 client by. */
+    protected function fromAnotherAddress(): void
+    {
+        $this->clientIp = '2001:db8:' . bin2hex(random_bytes(2)) . ':' . bin2hex(random_bytes(2)) . '::1';
     }
 
     /** Set an env value the app reads; applies from the next request on. */

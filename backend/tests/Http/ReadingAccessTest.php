@@ -171,11 +171,14 @@ final class ReadingAccessTest extends HttpTestCase
 
     public function testPasswordGuessesAreLimitedToTenAMinute(): void
     {
-        $id = $this->protectedReading();
+        // Over two readings: one takes only five wrong ones from an address.
+        [$id, $other] = [$this->protectedReading(), $this->anotherProtectedReading()];
         $this->useSessionCookie(null);
 
-        for ($attempt = 1; $attempt <= 10; $attempt++) {
-            $this->assertProblem(403, $this->post("/readings/{$id}/unlock", ['password' => "guess {$attempt}"]));
+        foreach ([$id, $other] as $reading) {
+            for ($attempt = 1; $attempt <= 5; $attempt++) {
+                $this->assertProblem(403, $this->post("/readings/{$reading}/unlock", ['password' => "guess {$attempt}"]));
+            }
         }
 
         // Every attempt counts, so not even the right password gets through now.
@@ -188,6 +191,70 @@ final class ReadingAccessTest extends HttpTestCase
         $this->assertGreaterThanOrEqual(1, (int) $limited->getHeaderLine('Retry-After'));
         $this->assertLessThanOrEqual(61, (int) $limited->getHeaderLine('Retry-After'));
         $this->assertTrue($this->assertJsonResponse(200, $this->get("/readings/{$id}"))['locked']);
+    }
+
+    public function testAReadingTakesFifteenWrongPasswordsInFiveMinutesFromAnyAddress(): void
+    {
+        $id = $this->protectedReading();
+        $other = $this->anotherProtectedReading();
+        $this->useSessionCookie(null);
+        $this->assertJsonResponse(200, $this->post("/readings/{$id}/unlock", ['password' => self::PASSWORD]));
+        $openedBefore = $this->sessionCookie();
+        $this->useSessionCookie(null);
+
+        // Each from an address of its own, so no address uses up its share.
+        for ($attempt = 1; $attempt <= 15; $attempt++) {
+            $this->fromAnotherAddress();
+            $this->assertProblem(403, $this->post("/readings/{$id}/unlock", ['password' => "guess {$attempt}"]));
+        }
+        $this->fromAnotherAddress();
+        $limited = $this->post("/readings/{$id}/unlock", ['password' => self::PASSWORD]);
+
+        $this->assertSame(
+            'Too many wrong passwords have been tried for this reading. Please try again in a few minutes.',
+            $this->assertDocumentedProblem('post', '/readings/{reading_id}/unlock', 429, $limited)
+        );
+        // The window is short, and refused tries don't stretch it.
+        $this->assertGreaterThanOrEqual(1, (int) $limited->getHeaderLine('Retry-After'));
+        $this->assertLessThanOrEqual(301, (int) $limited->getHeaderLine('Retry-After'));
+
+        // Other readings, and whoever had this one open, are left alone.
+        $this->assertJsonResponse(200, $this->post("/readings/{$other}/unlock", ['password' => self::PASSWORD]));
+        $this->useSessionCookie($openedBefore);
+        $this->assertFalse($this->assertJsonResponse(200, $this->get("/readings/{$id}"))['locked']);
+    }
+
+    public function testOneAddressGuessingAtAReadingShutsOutOnlyItself(): void
+    {
+        $id = $this->protectedReading();
+        $this->useSessionCookie(null);
+        for ($attempt = 1; $attempt <= 5; $attempt++) {
+            $this->assertProblem(403, $this->post("/readings/{$id}/unlock", ['password' => "guess {$attempt}"]));
+        }
+
+        $limited = $this->post("/readings/{$id}/unlock", ['password' => self::PASSWORD]);
+        $this->assertSame(
+            'Too many wrong passwords have been tried for this reading. Please try again in a few minutes.',
+            $this->assertDocumentedProblem('post', '/readings/{reading_id}/unlock', 429, $limited)
+        );
+        $this->assertLessThanOrEqual(301, (int) $limited->getHeaderLine('Retry-After'));
+
+        $this->fromAnotherAddress();
+        $this->assertJsonResponse(200, $this->post("/readings/{$id}/unlock", ['password' => self::PASSWORD]));
+    }
+
+    public function testTheRightPasswordNeverCountsAgainstTheReading(): void
+    {
+        $id = $this->protectedReading();
+
+        for ($visitor = 1; $visitor <= 20; $visitor++) {
+            $this->fromAnotherAddress();
+            $this->useSessionCookie(null);
+            $this->assertJsonResponse(200, $this->post("/readings/{$id}/unlock", ['password' => self::PASSWORD]));
+        }
+
+        $this->fromAnotherAddress();
+        $this->assertProblem(403, $this->post("/readings/{$id}/unlock", ['password' => 'a slip']));
     }
 
     public function testReadsAreLimitedTo120AMinute(): void
@@ -222,6 +289,15 @@ final class ReadingAccessTest extends HttpTestCase
         $this->signInAs($this->createUser('owner@example.test')->user_id);
         $id = $this->generate(['reading_name' => 'Private', 'reading_notes' => 'Only mine', 'password' => self::PASSWORD]);
         $this->useSessionCookie(null);
+        return $id;
+    }
+
+    /** One with the same password that belongs to nobody. */
+    private function anotherProtectedReading(): string
+    {
+        $id = $this->generate();
+        $this->db->prepare('UPDATE readings SET password_hash = ? WHERE reading_id = ?')->execute([password_hash(self::PASSWORD, PASSWORD_DEFAULT), $id]);
+
         return $id;
     }
 }

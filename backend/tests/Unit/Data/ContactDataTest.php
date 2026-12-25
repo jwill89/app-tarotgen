@@ -8,8 +8,11 @@ use PDO;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Tarot\Data\ContactData;
+use Tarot\Repository\ContactRepository;
+use Tarot\Structure\Contact;
 
 #[CoversClass(ContactData::class)]
+#[CoversClass(ContactRepository::class)]
 final class ContactDataTest extends TestCase
 {
     private PDO $pdo;
@@ -121,6 +124,24 @@ final class ContactDataTest extends TestCase
 
         $this->data->markRead(1, true);
         $this->assertSame(1, $this->data->countUnread());
+    }
+
+    public function testMessagesOverAYearOldArePurgedReadOrNotAndADryRunKeepsThem(): void
+    {
+        foreach (['old' => '-366 days', 'recent' => '-364 days'] as $message => $sent) {
+            foreach ([0, 1] as $read) {
+                $this->pdo->exec("INSERT INTO contacts (name, email, message, is_read, submitted_at)
+                                  VALUES ('A', 'a@x.com', '{$message}', {$read}, strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '{$sent}'))");
+            }
+        }
+        $repository = new ContactRepository($this->data);
+
+        $this->assertSame(2, $repository->purgeOlderThan(365, dryRun: true));
+        $this->assertCount(4, $this->data->retrieve());
+
+        $this->assertSame(2, $repository->purgeOlderThan(365));
+        $this->assertSame(['recent', 'recent'], array_map(static fn(Contact $c): string => $c->message, $this->data->retrieve()));
+        $this->assertSame(0, $repository->purgeOlderThan(365));
     }
 
     public function testUserDisplayNameIsResolvedLive(): void

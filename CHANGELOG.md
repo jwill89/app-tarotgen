@@ -8,6 +8,21 @@ Releases before 5.0.0 were reconstructed from the Git history; their dates are t
 
 ## [Unreleased]
 
+## [6.5.0] - 2026-12-24
+
+### Changed
+
+- A new reading password needs at least 8 characters. A reading that already has a shorter one still opens with it.
+- The FFXIV plugin's link to an account, and the key it draws with, stop working after 180 days without use. The plugin then links again or gets a new key, and Connected Apps shows which links have expired.
+- Messages sent through the contact form are deleted after a year, or with the account that sent them if that goes sooner. The privacy page says so.
+
+### Security
+
+- Wrong passwords for one reading are limited wherever they come from: 5 from one visitor, and 15 from everyone together, in five minutes. Whoever already has the reading open keeps it.
+- The server's log of requests no longer keeps the code in an activation or password-reset link, or in the address Google sends a sign-in back to.
+- When no mail server is set up, the live site's log no longer holds the text of an email it couldn't send, and so no link that would sign someone in.
+- A file among the card images can't run as code, whatever kind of PHP file its name says it is.
+
 ## [6.4.0] - 2026-12-22
 
 Needs a one-time step at deploy (docs/ops.md, Host setup).
@@ -496,7 +511,8 @@ Initial release.
 
 - A server-rendered PHP tarot reading generator with a jQuery front end and a lightbox card viewer.
 
-[Unreleased]: https://github.com/jwill89/app-tarotgen/compare/v6.4.0...HEAD
+[Unreleased]: https://github.com/jwill89/app-tarotgen/compare/v6.5.0...HEAD
+[6.5.0]: https://github.com/jwill89/app-tarotgen/compare/v6.4.0...v6.5.0
 [6.4.0]: https://github.com/jwill89/app-tarotgen/compare/v6.3.3...v6.4.0
 [6.3.3]: https://github.com/jwill89/app-tarotgen/compare/v6.3.2...v6.3.3
 [6.3.2]: https://github.com/jwill89/app-tarotgen/compare/v6.3.1...v6.3.2

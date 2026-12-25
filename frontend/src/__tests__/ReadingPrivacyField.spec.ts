@@ -59,7 +59,7 @@ describe('ReadingPrivacyField', () => {
     const { wrapper, password } = await mountField('password')
 
     expect(wrapper.get('label[for="pw"]').text()).toBe('View Password')
-    expect(wrapper.get('#pw').attributes('placeholder')).toBe('At least 4 characters')
+    expect(wrapper.get('#pw').attributes('placeholder')).toBe('At least 8 characters')
     await wrapper.get('#pw').setValue('abcd')
 
     expect(password.value).toBe('abcd')

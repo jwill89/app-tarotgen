@@ -150,6 +150,46 @@ final class PluginTokenServiceTest extends TestCase
         $this->assertFalse($this->service->revoke(42, $tokens[0]->id));
     }
 
+    public function testATokenUnusedFor180DaysStopsWorkingAndTheListSaysItEnded(): void
+    {
+        $token = $this->service->issueToken(42);
+        $header = "Bearer {$token}";
+
+        // A day short of it, whether it was last used then or never since it was made.
+        foreach (["last_used_at = '" . Clock::in(-179 * 86400) . "', created_at = '" . Clock::in(-900 * 86400) . "'",
+            "last_used_at = NULL, created_at = '" . Clock::in(-179 * 86400) . "'"] as $times) {
+            $this->pdo->exec("UPDATE plugin_tokens SET {$times}");
+            $this->assertGreaterThan(Clock::now(), $this->service->listForUser(42)[0]->expires_at);
+            $this->assertSame(42, $this->service->resolveBearer($header));
+            // That use starts the 180 days again.
+            $this->assertGreaterThan(Clock::in(179 * 86400), $this->service->listForUser(42)[0]->expires_at);
+        }
+
+        foreach (["last_used_at = '" . Clock::in(-181 * 86400) . "'",
+            "last_used_at = NULL, created_at = '" . Clock::in(-181 * 86400) . "'"] as $times) {
+            $this->pdo->exec("UPDATE plugin_tokens SET {$times}");
+            $this->assertNull($this->service->resolveBearer($header));
+            $this->assertNull($this->service->ownerOf($token));
+            $listed = $this->service->listForUser(42)[0];
+            $this->assertLessThan(Clock::now(), $listed->expires_at);
+            $this->assertNull($listed->revoked_at);
+        }
+        // Trying an ended token isn't a use: it stays ended.
+        $this->assertNull($this->service->listForUser(42)[0]->last_used_at);
+    }
+
+    public function testATokensOwnExpiryStillEndsItSooner(): void
+    {
+        $token = $this->service->issueToken(42);
+        $this->pdo->exec("UPDATE plugin_tokens SET expires_at = '" . Clock::in(60) . "'");
+        $this->assertSame(42, $this->service->resolveBearer("Bearer {$token}"));
+
+        $past = Clock::in(-60);
+        $this->pdo->exec("UPDATE plugin_tokens SET expires_at = '{$past}'");
+        $this->assertNull($this->service->resolveBearer("Bearer {$token}"));
+        $this->assertSame($past, $this->service->listForUser(42)[0]->expires_at);
+    }
+
     public function testRevokeIsScopedToTheOwningUser(): void
     {
         $verifier = 'owner-verifier';
